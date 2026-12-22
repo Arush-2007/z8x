@@ -105,20 +105,26 @@ function readSign(sign: string): Token {
   return { kind: "sign", text };
 }
 
+/** Commas only between groups of digits, as in 100,000 or 1,00,000. */
+const NUMBER =
+  /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{2,3})*,\d{3})(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
 /**
- * Reads a value from an earlier step as a number. Currency signs and the commas
- * in 1,00,000 are left out.
+ * Reads a value from an earlier step as a number. A currency sign before or
+ * after it is left out.
  *
  * An empty value is 0, because an empty cell or form field means “nothing yet”.
  * Anything else that is not one clear number fails, such as `N/A`, `12.5%`, `₹`
- * alone, or `12 34`. A wrong total would be worse than a failed step.
+ * alone, `12 34`, or `1.234,56`. A wrong total would be worse than a failed step.
  */
 function numberFrom(name: string, given: string | number): number {
   const text = String(given).trim();
   if (text === "") return 0;
-  const digits = text.replace(/[$€£₹¥,]/g, "").trim();
-  const value = digits === "" ? Number.NaN : Number(digits);
-  if (!Number.isFinite(value)) {
+  const number = text
+    .replace(/^([+-]?)[$€£₹¥]\s*/, "$1")
+    .replace(/\s*[$€£₹¥]$/, "");
+  const value = Number(number.replaceAll(",", ""));
+  if (!NUMBER.test(number) || !Number.isFinite(value)) {
     throw new PermanentError(`The value “${name}” is not a number: “${text}”`);
   }
   return value;

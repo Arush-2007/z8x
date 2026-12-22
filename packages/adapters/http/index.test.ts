@@ -13,6 +13,7 @@ import { describe, expect, onTestFinished, test } from "vitest";
 import { isPublicAddress } from "./addresses";
 import { callLimit } from "./call-limit";
 import { createHttpClient } from "./index";
+import { redirectRules } from "./redirect";
 
 const connection = {
   id: "connection-1",
@@ -275,6 +276,59 @@ describe("redirects", () => {
       method: "POST",
       body: '{"n":1}',
     });
+  });
+
+  test.for([
+    ["POST", 301, "GET"],
+    ["POST", 302, "GET"],
+    ["POST", 303, "GET"],
+    ["PUT", 301, "PUT"],
+    ["PUT", 302, "PUT"],
+    ["PUT", 303, "GET"],
+    ["PATCH", 301, "PATCH"],
+    ["PATCH", 302, "PATCH"],
+    ["PATCH", 303, "GET"],
+    ["DELETE", 301, "DELETE"],
+    ["DELETE", 302, "DELETE"],
+    ["DELETE", 303, "GET"],
+  ] as const)(
+    "a %s that gets a %d goes on as a %s",
+    async ([method, status, next]) => {
+      const url = await pair(status);
+      const { body } = await send({ method, url, body: { n: 1 } });
+      expect(body).toMatchObject({
+        method: next,
+        body: next === "GET" ? "" : '{"n":1}',
+      });
+    },
+  );
+
+  test("a move to a secure connection sends the same thing again", () => {
+    const rules = (from: string, to: string) =>
+      redirectRules("POST", 301, new URL(from), new URL(to));
+    const from = "http://app.com/orders?a=1";
+
+    expect(rules(from, "https://app.com/orders?a=1")).toEqual({
+      fetchesResult: false,
+      keepsHeaders: true,
+    });
+    expect(rules(from, "https://app.com/done")).toEqual({
+      fetchesResult: true,
+      keepsHeaders: true,
+    });
+    for (const elsewhere of [
+      "https://other.com/orders?a=1",
+      "https://app.com:8443/orders?a=1",
+    ]) {
+      expect(rules(from, elsewhere)).toEqual({
+        fetchesResult: true,
+        keepsHeaders: false,
+      });
+    }
+    // The other way round, the headers would travel in the open.
+    expect(
+      rules("https://app.com/orders", "http://app.com/orders").keepsHeaders,
+    ).toBe(false);
   });
 
   test("headers that may hold a secret do not go to another server", async () => {

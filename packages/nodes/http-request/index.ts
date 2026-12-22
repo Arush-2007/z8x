@@ -8,6 +8,7 @@ import {
   TemporaryError,
   z,
 } from "@z8x/core/node-format";
+import { withNumbers } from "./number-fields";
 
 const most = limits.mostSecondsPerWebRequest;
 
@@ -27,10 +28,17 @@ const input = z.object({
   headers: z.record(z.string(), z.string()).default({}),
   /**
    * Fields, which are always sent as correct JSON, or a text that is sent as it
-   * is. A filled-in value inside fields is sent as text. For a number, write the
-   * JSON as one text: `{"amount": @<order.amount>@}`.
+   * is. A filled-in value can add fields to a JSON text, so write a text only
+   * with values that the customer trusts.
    */
   body: z.json().optional(),
+  /**
+   * Filled-in values are sent as text. The fields listed here are sent as
+   * numbers instead, such as `amount` or `items.0.price`.
+   */
+  numberFields: z
+    .array(z.string("Write the name of a field"), "List the fields by name")
+    .default([]),
   timeoutSeconds: z.coerce
     .number("The time limit must be a number of seconds")
     .min(1, "The time limit must be at least 1 second")
@@ -105,12 +113,15 @@ async function send(settings: Input, http: NodeTools["http"]) {
 }
 
 /** A text without a type of its own must be JSON, which is what apps expect. */
-function content({ headers, body }: Input): Pick<Input, "headers" | "body"> {
+function content(settings: Input): Pick<Input, "headers" | "body"> {
+  const { headers } = settings;
+  if (settings.body === "" || settings.body === undefined) return { headers };
+  const body = withNumbers(settings.body, settings.numberFields);
+  if (typeof body !== "string") return { headers, body };
   const hasType = Object.keys(headers).some(
     (name) => name.toLowerCase() === "content-type",
   );
-  if (body === "" || body === undefined) return { headers };
-  if (typeof body !== "string" || hasType) return { headers, body };
+  if (hasType) return { headers, body };
   try {
     JSON.parse(body);
   } catch {

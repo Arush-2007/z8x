@@ -91,6 +91,57 @@ describe("limits", () => {
     expect(await outputOf("return 1")).toBe(1);
   });
 
+  test("logs, results and errors are limited before they leave the sandbox", async () => {
+    const { logs } = await run(
+      `String.prototype.slice = function () { return this };
+       Array.prototype.join = function () { return this[0] };
+       console.log("a".repeat(3e7))`,
+    );
+    expect(logs.map(({ length }) => length)).toEqual([1_000]);
+
+    await expect(run("return 'a'.repeat(5e7)")).rejects.toThrow(
+      "returned more than 5 MB",
+    );
+    expect(await outputOf("return 'a'.repeat(5e6)")).toHaveLength(5e6);
+
+    for (const code of [
+      "throw new Error('e'.repeat(3e7))",
+      "throw 'e'.repeat(3e7)",
+      "throw { name: 'n'.repeat(1e7), message: 'e'.repeat(1e7), more: 'x' }",
+    ]) {
+      const error = await run(code).catch((thrown) => thrown);
+      expect(error).toBeInstanceOf(PermanentError);
+      expect(error.message.length).toBeLessThan(2_100);
+    }
+    await expect(
+      run("throw { get message() { throw 'x'.repeat(3e7) } }"),
+    ).rejects.toThrow("cannot be shown");
+  });
+
+  test("large logs and results neither fill the memory nor hold up the program", async () => {
+    await outputOf("return 1");
+    const before = process.memoryUsage().rss;
+    let most = before;
+    let longestPause = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      longestPause = Math.max(longestPause, now - last);
+      last = now;
+      most = Math.max(most, process.memoryUsage().rss);
+    }, 5);
+
+    const logging =
+      "const big = 'a'.repeat(3e7); for (let i = 0; i < 100; i++) console.log(big)";
+    const nested = "const b = Array(1000).fill([]); return Array(6000).fill(b)";
+    await Promise.allSettled([run(logging), run(logging)]);
+    for (let item = 0; item < 2; item++) await run(nested).catch(() => {});
+    clearInterval(timer);
+
+    expect((most - before) / 1024 / 1024).toBeLessThan(500);
+    expect(longestPause).toBeLessThan(500);
+  }, 20_000);
+
   test("the rest of the program goes on while code runs", async () => {
     let ticks = 0;
     const timer = setInterval(() => ticks++, 10);

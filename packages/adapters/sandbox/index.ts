@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 import type { CodeRequest, CodeRunner } from "@z8x/core/contracts";
+import { limits } from "@z8x/core/limits";
 import { PermanentError } from "@z8x/core/node-format";
 import type { ThreadAnswer, ThreadRequest } from "./thread";
 
@@ -78,8 +79,12 @@ export function createCodeRunner(): CodeRunner {
   return {
     async run({ input, ...request }: CodeRequest) {
       const answer = await new Promise<ThreadAnswer>((resolve, reject) => {
-        const json = JSON.stringify(input);
-        waiting.push({ request: { ...request, input: json }, resolve, reject });
+        const job = {
+          ...request,
+          input: JSON.stringify(input),
+          mostOutputMb: limits.megabytesPerCodeResult,
+        };
+        waiting.push({ request: job, resolve, reject });
         next();
       });
       if ("problem" in answer) throw new PermanentError(answer.problem);
@@ -94,7 +99,11 @@ function startThread(): Worker {
     ? "./thread.ts"
     : "./sandbox-thread.js";
   // The thread has no use for our settings, so it does not get them.
-  return new Worker(new URL(file, import.meta.url), { env: {} });
+  return new Worker(new URL(file, import.meta.url), {
+    env: {},
+    // A second barrier, for anything that gets past the limits in the sandbox.
+    resourceLimits: { maxOldGenerationSizeMb: 128 },
+  });
 }
 
 function parse(output: string) {

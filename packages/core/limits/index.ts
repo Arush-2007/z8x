@@ -30,6 +30,8 @@ export const limits = {
   /** For one item of a Code step. */
   codeTimeoutMs: 1_000,
   codeMemoryMb: 64,
+  /** What the code may return, as JSON. */
+  megabytesPerCodeResult: 5,
 } as const satisfies Limits;
 
 export type Plan = "basic" | "paid";
@@ -51,4 +53,5 @@ interface Limits {
   redirectsPerWebRequest: number;
   codeTimeoutMs: number;
   codeMemoryMb: number;
+  megabytesPerCodeResult: number;
 }

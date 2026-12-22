@@ -18,6 +18,7 @@ import {
 import { Agent, fetch, Headers, type Response } from "undici";
 import { guardedLookup, isPublicAddress } from "./addresses";
 import { callLimit } from "./call-limit";
+import { redirectRules } from "./redirect";
 
 const DEFAULT_RETRY_AFTER_MS = 30_000;
 const LONGEST_RETRY_AFTER_MS = 60 * 60_000;
@@ -183,18 +184,14 @@ function redirected(sending: Sending, response: Response): Sending | null {
     );
   }
   const url = readAddress(target);
-  let { method, body, delivered } = sending;
+  const { fetchesResult, keepsHeaders } = redirectRules(
+    sending.method,
+    response.status,
+    sending.url,
+    url,
+  );
   const headers = new Headers(sending.headers);
-
-  // As in browsers, these mean “done, fetch the result there”. 307 and 308 mean
-  // “send the same thing there instead”.
-  if (method !== "GET" && response.status < 307) {
-    method = "GET";
-    body = undefined;
-    delivered = true;
-    headers.delete("content-type");
-  }
-  if (url.origin !== sending.url.origin) {
+  if (!keepsHeaders) {
     // Any other header may hold a secret that was meant for the first app.
     for (const name of [...headers.keys()]) {
       if (!["accept", "content-type", "user-agent"].includes(name)) {
@@ -202,7 +199,9 @@ function redirected(sending: Sending, response: Response): Sending | null {
       }
     }
   }
-  return { method, url, headers, body, delivered };
+  if (!fetchesResult) return { ...sending, url, headers };
+  headers.delete("content-type");
+  return { method: "GET", url, headers, body: undefined, delivered: true };
 }
 
 async function readAnswer(

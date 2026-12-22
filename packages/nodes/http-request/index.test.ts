@@ -67,6 +67,47 @@ describe("what it sends", () => {
     });
   });
 
+  test("the listed fields are sent as numbers", async () => {
+    const body = {
+      amount: "1200.50",
+      order: { items: [{ price: " -5 " }], count: 2 },
+      phone: "0123",
+    };
+    const numberFields = ["amount", "order.items.0.price", "order.count"];
+    expect(await sent({ body, numberFields })).toHaveProperty("body", {
+      amount: 1200.5,
+      order: { items: [{ price: -5 }], count: 2 },
+      phone: "0123",
+    });
+  });
+
+  test("a number field accepts nothing but one plain number", async () => {
+    for (const amount of [
+      '1, "to": "attacker"',
+      "",
+      "₹1,200",
+      "0x10",
+      "1e999",
+      "12345678901234567890",
+      ["1"],
+    ]) {
+      await expect(
+        sent({ body: { amount }, numberFields: ["amount"] }),
+      ).rejects.toThrow("The field “amount”");
+    }
+    for (const field of ["missing", "amount.deeper", "__proto__.x", ""]) {
+      await expect(
+        sent({ body: { amount: "1" }, numberFields: [field] }),
+      ).rejects.toThrow("has no field");
+    }
+  });
+
+  test("number fields do not work in a JSON text, and say so", async () => {
+    await expect(
+      sent({ body: '{"amount": "1"}', numberFields: ["amount"] }),
+    ).rejects.toThrow("has no field “amount”");
+  });
+
   test("plain text needs its own content type", async () => {
     await expect(sent({ body: '{"name": "Asha "A""}' })).rejects.toThrow(
       "not correct JSON",

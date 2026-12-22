@@ -72,7 +72,13 @@ describe("values", () => {
   test.for([
     ["1,234.50", 1234.5],
     ["₹1,00,000", 100000],
+    ["₹1,200", 1200],
+    ["100,000.50", 100000.5],
     ["$ 99.99", 99.99],
+    ["99.99 €", 99.99],
+    ["-₹500", -500],
+    ["₹-500", -500],
+    ["1.5e3", 1500],
     [" 42 ", 42],
     ["-17", -17],
     // An empty cell or form field means “nothing yet”.
@@ -82,14 +88,29 @@ describe("values", () => {
     expect(result("x", { x: value })).toBe(expected);
   });
 
-  test.for(["N/A", "12.5%", "--", "Infinity", "12 34", "1 000", "₹", ","])(
-    "“%s” is not a number",
-    (value) => {
-      expect(() => result("x", { x: value })).toThrow(
-        `The value “x” is not a number: “${value}”`,
-      );
-    },
-  );
+  test.for([
+    "N/A",
+    "12.5%",
+    "--",
+    "Infinity",
+    "12 34",
+    "1 000",
+    "₹",
+    ",",
+    // These would be read as another number.
+    "1.234,56",
+    "1,5",
+    "12,34",
+    "1,2345",
+    "1,00,00",
+    "1.5,000",
+    "0x10",
+    "1₹200",
+  ])("“%s” is not a number", (value) => {
+    expect(() => result("x", { x: value })).toThrow(
+      `The value “x” is not a number: “${value}”`,
+    );
+  });
 
   test("can never change what the formula does", () => {
     for (const x of ["1+1", "2) * (9", "round(1.5)"]) {
