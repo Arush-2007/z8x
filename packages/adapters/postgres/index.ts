@@ -2,6 +2,7 @@
 export * from "./channels";
 export * from "./client";
 export * from "./drafts";
+export * from "./plans";
 export { runAgain, type StartAnswer, stopRun } from "./runs-by-hand";
 export { triggerStore } from "./triggers";
 export * from "./workflow-versions";
