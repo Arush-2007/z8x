@@ -1,3 +1,4 @@
+import { brand } from "../../apps/web/brand";
 import { expect, test } from "./setup";
 
 for (const theme of ["light", "dark"] as const) {
@@ -39,4 +40,19 @@ test("a page that does not exist says so", async ({ page }) => {
   const answer = await page.goto("/nothing-here");
   expect(answer?.status()).toBe(404);
   await expect(page.getByText("Page not found")).toBeVisible();
+});
+
+test("the files of the logo and the tab icons are there", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/login");
+  const icons = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  expect(icons).toHaveLength(3);
+  for (const path of [brand.logo.src, brand.mark.src, ...icons]) {
+    const answer = await request.get(path ?? "");
+    expect(answer.headers()["content-type"], `${path}`).toContain("image/");
+  }
 });
