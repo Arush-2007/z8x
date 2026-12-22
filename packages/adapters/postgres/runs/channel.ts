@@ -26,7 +26,7 @@ export function listenForWork(
   let isClosed = false;
 
   const connect = () => {
-    const mine = new ImpatientClient(connectionOptions(url));
+    const mine: pg.Client = new ImpatientClient(connectionOptions(url));
     client = mine;
     let isOver = false;
     const asking = setInterval(
