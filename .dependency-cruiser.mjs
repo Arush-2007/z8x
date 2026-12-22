@@ -1,5 +1,5 @@
 // The layers. `npm run build` fails when one of these rules is broken.
-// A test imports nothing special, except that a node's test may use Vitest.
+// Tests in `core` and `nodes` may also use Vitest.
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 export default {
@@ -11,6 +11,22 @@ export default {
       severity: "error",
       from: { path: "^packages/core/" },
       to: { path: "^(packages/(adapters|nodes)|apps)/|^@z8x/(?!core)" },
+    },
+    {
+      name: "core-uses-only-zod",
+      comment: "Database, AWS and other packages belong in adapters.",
+      severity: "error",
+      from: { path: "^packages/core/", pathNot: "[.]test[.]ts$" },
+      to: { path: "(^|/)node_modules/", pathNot: "(^|/)node_modules/zod/" },
+    },
+    {
+      name: "core-tests-use-only-zod-and-vitest",
+      severity: "error",
+      from: { path: "^packages/core/.+[.]test[.]ts$" },
+      to: {
+        path: "(^|/)node_modules/",
+        pathNot: "(^|/)node_modules/(zod|vitest)/",
+      },
     },
     {
       name: "nodes-import-only-core",
@@ -43,7 +59,9 @@ export default {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
-    exclude: { path: "(^|/)([.]next|dist|generated)/" },
+    // Only our own build output. Anything wider would hide npm packages that keep
+    // their code in `dist`, and an excluded import breaks no rule.
+    exclude: { path: "^apps/[^/]+/([.]next|dist)/" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.json" },
     enhancedResolveOptions: {
