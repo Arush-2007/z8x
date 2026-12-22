@@ -1,7 +1,7 @@
 import type { Email, EmailSender } from "../contracts/email-sender";
 import type { EmailStore } from "../contracts/email-store";
 import type { Loop } from "../contracts/loop";
-import { failureOf } from "../node-format/errors";
+import { BusyError, PermanentError } from "../node-format/errors";
 import { messageOf } from "../triggers/message";
 import { repeat } from "../triggers/repeat";
 import { within } from "../triggers/timeout";
@@ -66,8 +66,8 @@ async function sendOne(
   try {
     await within(LONGEST_SEND_MS, sender.send(email));
   } catch (error) {
-    const failure = failureOf(error, "read");
-    const isOver = failure.kind === "permanent";
+    // Any other error may pass, such as a connection that was refused.
+    const isOver = error instanceof PermanentError;
     // Without the address or the text, which are nobody else's business.
     console.error(
       `Email ${email.id} was not sent${isOver ? " and is given up" : ""}:`,
@@ -77,7 +77,7 @@ async function sendOne(
       FIRST_RETRY_MS * 2 ** (tries - 1),
       LONGEST_RETRY_MS,
     );
-    const asked = failure.kind === "busy" ? failure.retryAfterMs : 0;
+    const asked = error instanceof BusyError ? error.retryAfterMs : 0;
     await emails.emailFailed(email.id, {
       error: messageOf(error),
       retryInMs: isOver ? null : Math.max(growing, asked),

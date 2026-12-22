@@ -5,14 +5,16 @@ import { CONFIRMED } from "../../auth/pages";
 import { authRequest } from "../../auth/request";
 import { toast } from "../toast";
 import { Button } from "../ui/button";
-import { AuthCard } from "./auth-card";
+import { AuthCard, LinkInTerminal } from "./auth-card";
 
 /** After signing up, until the person has opened the link in their email. */
 export function CheckInbox({
   email,
+  areEmailsShown,
   onBack,
 }: {
   email: string;
+  areEmailsShown: boolean;
   onBack: () => void;
 }) {
   const [isPending, setIsPending] = useState(false);
@@ -36,6 +38,7 @@ export function CheckInbox({
           We sent a link to {email}. Open it, and then log in. The link expires
           in 1 hour.
         </p>
+        {areEmailsShown && <LinkInTerminal />}
         <Button
           variant="outline"
           className="h-10 w-full rounded-xl"

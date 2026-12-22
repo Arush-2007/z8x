@@ -32,7 +32,6 @@ export async function saveFailureEmails(
 /** What the profile page shows about the person who opens it. */
 export interface Profile {
   createdAt: Date;
-  emailVerified: boolean;
   /** False for somebody who only ever signed in with Google or GitHub. */
   hasPassword: boolean;
   sessions: SignedIn[];
@@ -55,7 +54,6 @@ export async function readProfile(
     where: { id: userId },
     select: {
       createdAt: true,
-      emailVerified: true,
       accounts: {
         where: { password: { not: null } },
         select: { id: true },

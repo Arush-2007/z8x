@@ -26,6 +26,8 @@ test("a person signs up, signs out and signs in again", async ({
   await page.getByRole("button", { name: "Sign up" }).click();
 
   await expect(page.getByText("Confirm your email")).toBeVisible();
+  // The tests run on this computer, without a service that sends emails.
+  await expect(page.getByText("The link is in the terminal")).toBeVisible();
   await page.getByRole("button", { name: "Use another address" }).click();
   await page.goto("/login");
   await page.getByLabel("Email").fill(emailOf("asha"));
@@ -87,6 +89,7 @@ test("a forgotten password is replaced by the link in the email", async ({
   await page.getByLabel("Email").fill(emailOf("forgot"));
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("reset link is on its way")).toBeVisible();
+  await expect(page.getByText("The link is in the terminal")).toBeVisible();
 
   const link = await linkTo(database, emailOf("forgot"));
   await page.goto(link);

@@ -11,7 +11,7 @@ import {
 } from "./postgres";
 import { postgresConnectionStore } from "./postgres/connections";
 import { postgresRunStore } from "./postgres/runs";
-import { resendEmailSender, resendSettings } from "./resend";
+import { areEmailsShown, resendEmailSender, resendSettings } from "./resend";
 import { createCodeRunner } from "./sandbox";
 
 export interface ConnectedAdapters {
@@ -50,16 +50,15 @@ export function connectAdapters(
   };
 }
 
-/** Without a service, a developer reads the emails and their links in the terminal. */
 function chooseEmailSender(
   env: Record<string, string | undefined>,
 ): EmailSender {
   const settings = resendSettings(env);
   if (settings) return resendEmailSender(settings);
-  if (env.NODE_ENV === "production") {
-    throw new Error("RESEND_API_KEY and EMAIL_FROM are not set");
-  }
-  return keepingEmailSender(console.log);
+  if (areEmailsShown(env)) return keepingEmailSender(console.log);
+  throw new Error(
+    "RESEND_API_KEY and EMAIL_FROM are not set. Emails are shown here instead only while BETTER_AUTH_URL is on localhost",
+  );
 }
 
 /** Stands in for an adapter that does not exist yet. Using it says so. */

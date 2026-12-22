@@ -4,7 +4,7 @@ import {
   TemporaryError,
 } from "@z8x/core/node-format";
 import { afterEach, expect, test, vi } from "vitest";
-import { resendEmailSender, resendSettings } from ".";
+import { areEmailsShown, resendEmailSender, resendSettings } from ".";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -68,6 +68,22 @@ test.each([
   expect(String(error)).not.toContain("asha@example.com");
 });
 
+test.each([
+  [
+    422,
+    "invalid_from_address",
+    "Invalid `from` field. Use `email@example.com`",
+  ],
+  [400, "validation_error", "Invalid `from` field"],
+  [422, "missing_required_field", "Missing `subject` field"],
+])(
+  "%i %s waits until the setting is corrected",
+  async (status, name, message) => {
+    const { error } = await send(status, { name, message });
+    expect(error).toBeInstanceOf(TemporaryError);
+  },
+);
+
 test("an email that was accepted under another setting is done", async () => {
   const answer = { name: "invalid_idempotent_request", message: "Different" };
   expect((await send(409, answer)).error).toBeUndefined();
@@ -76,6 +92,31 @@ test("an email that was accepted under another setting is done", async () => {
 test("Resend says how long to wait", async () => {
   const { error } = await send(429, {}, { "retry-after": "7" });
   expect(error).toMatchObject({ retryAfterMs: 7_000 });
+});
+
+test.each([
+  ["hello@example.com", true],
+  ["Guideboard <hello@example.com>", true],
+  ["Guideboard", false],
+  ["Guideboard hello@example.com", false],
+  ["Guideboard <hello@example>", false],
+])("EMAIL_FROM %s", (from, isRight) => {
+  const read = () =>
+    resendSettings({ RESEND_API_KEY: "key", EMAIL_FROM: from });
+  if (isRight) expect(read()).toEqual({ apiKey: "key", from });
+  else expect(read).toThrow("EMAIL_FROM must be an address");
+});
+
+test.each([
+  ["http://localhost:3000", true],
+  ["http://127.0.0.1:3001", true],
+  ["https://app.example.com", false],
+  ["https://localhost.example.com", false],
+  [undefined, false],
+])("emails are shown in the terminal at %s: %s", (address, isShown) => {
+  const env = { BETTER_AUTH_URL: address };
+  expect(areEmailsShown(env)).toBe(isShown);
+  expect(areEmailsShown({ ...env, RESEND_API_KEY: "key" })).toBe(false);
 });
 
 test("half of the settings is a mistake", () => {

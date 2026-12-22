@@ -7,7 +7,8 @@ import pg from "pg";
 import { expect, test, vi } from "vitest";
 import { address, password, signInTest } from "./sign-in-setup";
 
-const { database, browser, signUp, signIn, linkTo, join } = signInTest();
+const { database, browser, signUp, signIn, signInWithGoogle, linkTo, join } =
+  signInTest();
 
 test("signing up makes the person a workspace of their own", async () => {
   const asha = await join("asha@example.com");
@@ -160,50 +161,6 @@ test("only the listed addresses may sign up, and old accounts still sign in", as
   expect((await signIn("old@example.com")).status).toBe(200);
 });
 
-/** Goes through the sign-in with Google, with Google's answers made up here. */
-async function signInWithGoogle(email: string, isVerified = true) {
-  const person = browser();
-  const start = await person.post("/sign-in/social", {
-    provider: "google",
-    callbackURL: "/workflows",
-  });
-  const google = new URL(((await start.json()) as { url: string }).url);
-  const token = (part: object) =>
-    Buffer.from(JSON.stringify(part)).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const idToken = [
-    token({ alg: "none" }),
-    token({
-      iss: "https://accounts.google.com",
-      aud: "google-id",
-      sub: `google-${email}`,
-      email,
-      email_verified: isVerified,
-      name: "Asha",
-      iat: now,
-      exp: now + 600,
-    }),
-    "signature",
-  ].join(".");
-  vi.stubGlobal("fetch", async () =>
-    Response.json({
-      access_token: "google-access-token",
-      id_token: idToken,
-      token_type: "Bearer",
-      expires_in: 3600,
-    }),
-  );
-  try {
-    const back = new URL(`${address}/api/auth/callback/google`);
-    back.searchParams.set("code", "code");
-    back.searchParams.set("state", google.searchParams.get("state") ?? "");
-    const response = await person.open(back.href);
-    return { person, google, location: response.headers.get("location") };
-  } finally {
-    vi.unstubAllGlobals();
-  }
-}
-
 test("Google is asked for the name and email only, and makes a workspace too", async () => {
   const { person, google, location } =
     await signInWithGoogle("asha@example.com");
@@ -241,7 +198,6 @@ test("a person who uses Google can add a password", async () => {
   const { person } = await signInWithGoogle(email);
   const userId = (await person.visitor())?.user.id ?? "";
   expect(await readProfile(database(), userId)).toMatchObject({
-    emailVerified: true,
     hasPassword: false,
   });
   await person.post("/request-password-reset", {
@@ -258,13 +214,4 @@ test("a person who uses Google can add a password", async () => {
     hasPassword: true,
   });
   expect((await signIn(email)).status).toBe(200);
-});
-
-test("an address that Google has not checked must be confirmed first", async () => {
-  const email = "asha@example.com";
-  const { person, location } = await signInWithGoogle(email, false);
-  expect(location).toContain("/login?error=email_not_verified");
-  expect(await person.visitor()).toBeNull();
-  await browser().open(await linkTo(email));
-  expect((await signInWithGoogle(email, false)).location).toBe("/workflows");
 });

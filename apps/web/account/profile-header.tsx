@@ -22,11 +22,9 @@ export interface Person {
 
 export function ProfileHeader({
   person,
-  isConfirmed,
   memberSince,
 }: {
   person: Person;
-  isConfirmed: boolean;
   /** Such as “22 December 2026”. */
   memberSince: string;
 }) {
@@ -44,19 +42,14 @@ export function ProfileHeader({
               <p className="truncate text-sm text-muted-foreground">
                 {person.email}
               </p>
-              {isConfirmed ? (
-                <Badge
-                  variant="secondary"
-                  className="gap-1 text-emerald-600 dark:text-emerald-400"
-                >
-                  <BadgeCheckIcon className="size-3.5" />
-                  Verified
-                </Badge>
-              ) : (
-                <Badge variant="outline" className="text-muted-foreground">
-                  Unverified
-                </Badge>
-              )}
+              {/* Nobody is signed in with an address that is not confirmed. */}
+              <Badge
+                variant="secondary"
+                className="gap-1 text-emerald-600 dark:text-emerald-400"
+              >
+                <BadgeCheckIcon className="size-3.5" />
+                Verified
+              </Badge>
             </div>
           </div>
         </div>

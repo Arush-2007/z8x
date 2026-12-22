@@ -88,6 +88,53 @@ export function signInTest() {
       callbackURL: "/login",
     });
 
+  /** Goes through the sign-in with Google, with Google's answers made up here. */
+  async function signInWithGoogle(
+    email: string,
+    { isVerified = true, account = "own" } = {},
+  ) {
+    const person = browser();
+    const start = await person.post("/sign-in/social", {
+      provider: "google",
+      callbackURL: "/workflows",
+    });
+    const google = new URL(((await start.json()) as { url: string }).url);
+    const token = (part: object) =>
+      Buffer.from(JSON.stringify(part)).toString("base64url");
+    const now = Math.floor(Date.now() / 1000);
+    const idToken = [
+      token({ alg: "none" }),
+      token({
+        iss: "https://accounts.google.com",
+        aud: "google-id",
+        sub: `google-${account}-${email}`,
+        email,
+        email_verified: isVerified,
+        name: "Asha",
+        iat: now,
+        exp: now + 600,
+      }),
+      "signature",
+    ].join(".");
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        access_token: "google-access-token",
+        id_token: idToken,
+        token_type: "Bearer",
+        expires_in: 3600,
+      }),
+    );
+    try {
+      const back = new URL(`${address}/api/auth/callback/google`);
+      back.searchParams.set("code", "code");
+      back.searchParams.set("state", google.searchParams.get("state") ?? "");
+      const response = await person.open(back.href);
+      return { person, google, location: response.headers.get("location") };
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
   /** Every email about signing in that this address was sent, newest first. */
   const emailsTo = (to: string) =>
     database().email.findMany({
@@ -105,6 +152,7 @@ export function signInTest() {
     browser,
     signUp,
     signIn,
+    signInWithGoogle,
     emailsTo,
     linkTo,
     /** Signs up, opens the link in the email, and signs in. */

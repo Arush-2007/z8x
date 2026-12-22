@@ -59,7 +59,7 @@ If something else already uses port 3000, Next.js picks another one and signing 
 - `WEBHOOK_DIRECT_URL` and `WEBHOOK_INBOX_URL`, the addresses that webhooks are sent to. Both lead to the web app, and may be the same.
 - `SIGN_UP_EMAILS`, who may sign up.
 
-The worker does not start without `BETTER_AUTH_URL`, and in production not without `RESEND_API_KEY` and `EMAIL_FROM`.
+The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either.
 
 This makes a real secret:
 

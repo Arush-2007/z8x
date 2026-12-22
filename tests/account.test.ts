@@ -8,13 +8,33 @@ import { limits } from "@z8x/core/limits";
 import { expect, test, vi } from "vitest";
 import { password, signInTest } from "./sign-in-setup";
 
-const { database, browser, signUp, signIn, emailsTo, linkTo, join } =
-  signInTest();
+const {
+  database,
+  browser,
+  signUp,
+  signIn,
+  signInWithGoogle,
+  emailsTo,
+  linkTo,
+  join,
+} = signInTest();
 
 const asha = "asha@example.com";
 const statusOf = async (response: Promise<Response>) => (await response).status;
 const locationOf = async (response: Promise<Response>) =>
   (await response).headers.get("location");
+/** Opens a link for a new password, and chooses one. */
+async function choosePassword(link: string, newPassword: string) {
+  const person = browser();
+  const page = new URL((await locationOf(person.open(link))) ?? "", link);
+  const token = page.searchParams.get("token") ?? "";
+  return statusOf(person.post("/reset-password", { newPassword, token }));
+}
+const forget = (email: string) =>
+  browser().post("/request-password-reset", {
+    email,
+    redirectTo: "/reset-password",
+  });
 const confirmed = () =>
   database().user.count({ where: { emailVerified: true } });
 
@@ -213,7 +233,7 @@ test("a person sees and ends only their own sessions", async () => {
   if (!mine || !others || !theirs) throw new Error("Nobody is signed in");
 
   const profile = await readProfile(database(), mine.user.id);
-  expect(profile).toMatchObject({ emailVerified: true, hasPassword: true });
+  expect(profile).toMatchObject({ hasPassword: true });
   expect(profile.sessions.map(({ id }) => id)).toEqual(
     expect.arrayContaining([mine.sessionId, others.sessionId]),
   );
@@ -233,4 +253,94 @@ test("a person sees and ends only their own sessions", async () => {
   expect(await ravi.visitor()).not.toBeNull();
   await endSession(database(), { userId, sessionId: mine.sessionId });
   expect(await first.visitor()).toBeNull();
+});
+
+test("a Google account whose address is not checked leaves nothing behind", async () => {
+  const stranger = { isVerified: false, account: "stranger" };
+  const first = await signInWithGoogle(asha, stranger);
+  expect(first.location).toContain("/login?error=ADDRESS_NOT_CHECKED");
+  expect(await database().user.count()).toBe(0);
+  expect(await database().account.count()).toBe(0);
+
+  // The owner signs up, and the stranger tries again.
+  const owner = await join(asha);
+  const again = await signInWithGoogle(asha, stranger);
+  expect(await again.person.visitor()).toBeNull();
+  expect(await owner.visitor()).not.toBeNull();
+  expect(await database().account.count()).toBe(1);
+});
+
+test("Google is never added to an account that somebody else may have made", async () => {
+  // A stranger signed up, and the owner of the address opened the link.
+  await signUp(asha);
+  await browser().open(await linkTo(asha));
+  const { person, location } = await signInWithGoogle(asha);
+  expect(location).toContain("/login?error=account_not_linked");
+  expect(await person.visitor()).toBeNull();
+
+  // The message says to choose a password, which ends the stranger's.
+  await forget(asha);
+  expect(await choosePassword(await linkTo(asha), "a new password")).toBe(200);
+  expect(await statusOf(signIn(asha))).toBe(401);
+});
+
+test("signing up with somebody's address does not block their new password", async () => {
+  await join(asha);
+  for (let at = 0; at <= limits.accountEmailsPerHour; at += 1) {
+    await signUp(asha);
+  }
+  await forget(asha);
+  const link = await linkTo(asha);
+  expect(link).toContain("/reset-password/");
+  expect(await choosePassword(link, "a new password")).toBe(200);
+});
+
+test("one link for a new password ends the others", async () => {
+  await join(asha);
+  await forget(asha);
+  const first = await linkTo(asha);
+  await forget(asha);
+  const second = await linkTo(asha);
+  expect(await choosePassword(second, "a new password")).toBe(200);
+  expect(await choosePassword(first, "another password")).toBe(400);
+  expect(await statusOf(signIn(asha, browser(), "a new password"))).toBe(200);
+});
+
+test("a link in the old mailbox does nothing once the address has changed", async () => {
+  const person = await join(asha);
+  const newEmail = "new@example.com";
+  await forget(asha);
+  const old = await linkTo(asha);
+  await person.post("/change-email", { newEmail, callbackURL: "/profile" });
+  await person.open(await linkTo(asha));
+  // Until then, the address is still the old one.
+  expect(await locationOf(browser().open(old))).toContain("token=");
+  await person.open(await linkTo(newEmail));
+  expect(await choosePassword(old, "a new password")).toBe(400);
+  expect(await statusOf(signIn(newEmail))).toBe(200);
+
+  // Another name is no reason to end a link.
+  await forget(newEmail);
+  await person.post("/update-user", { name: "Asha" });
+  expect(await choosePassword(await linkTo(newEmail), "a new password")).toBe(
+    200,
+  );
+});
+
+test("confirming the address does not end the link for a new password", async () => {
+  await signUp(asha);
+  const confirm = await linkTo(asha);
+  await forget(asha);
+  await browser().open(confirm);
+  expect(await choosePassword(await linkTo(asha), "a new password")).toBe(200);
+});
+
+test("a session from before addresses had to be confirmed is over", async () => {
+  const person = await join(asha);
+  await database().user.updateMany({ data: { emailVerified: false } });
+  expect(await person.visitor()).toBeNull();
+  expect((await signIn(asha, person)).status).toBe(403);
+  await person.open(await linkTo(asha));
+  await signIn(asha, person);
+  expect(await person.visitor()).not.toBeNull();
 });

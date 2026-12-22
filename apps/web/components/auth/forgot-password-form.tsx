@@ -6,9 +6,14 @@ import { RESET_PASSWORD } from "../../auth/pages";
 import { authRequest } from "../../auth/request";
 import { toast } from "../toast";
 import { Button } from "../ui/button";
-import { AuthCard, Field, isEmail } from "./auth-card";
+import { AuthCard, Field, isEmail, LinkInTerminal } from "./auth-card";
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({
+  areEmailsShown,
+}: {
+  /** In the terminal of the worker, instead of being sent. */
+  areEmailsShown: boolean;
+}) {
   const [problem, setProblem] = useState<string>();
   const [isPending, setIsPending] = useState(false);
   const [isSent, setIsSent] = useState(false);
@@ -46,6 +51,7 @@ export function ForgotPasswordForm() {
             If an account exists for that email, a password reset link is on its
             way. The link expires in 1 hour.
           </p>
+          {areEmailsShown && <LinkInTerminal />}
           <Button asChild variant="outline" className="h-10 w-full rounded-xl">
             <Link href="/login">Back to login</Link>
           </Button>

@@ -1,4 +1,8 @@
-import { ensureWorkspace, markEmailVerified } from "@z8x/adapters/postgres";
+import {
+  endPasswordLinks,
+  ensureWorkspace,
+  markEmailVerified,
+} from "@z8x/adapters/postgres";
 import { type BetterAuthPlugin, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthEndpoint } from "better-auth/api";
@@ -27,6 +31,9 @@ const tokenReader = {
   },
 } satisfies BetterAuthPlugin;
 
+/** The requests that give a person another address. */
+const newAddresses = new WeakSet<object>();
+
 const create = () =>
   betterAuth({
     baseURL: setting("BETTER_AUTH_URL"),
@@ -43,7 +50,10 @@ const create = () =>
       // Whoever knew the old password is signed out.
       revokeSessionsOnPasswordReset: true,
       // The link was in an email to this address, so it is theirs.
-      onPasswordReset: ({ user }) => markEmailVerified(database(), user.id),
+      onPasswordReset: async ({ user }) => {
+        await markEmailVerified(database(), user.id);
+        await endPasswordLinks(database(), user.id);
+      },
       // The page says “check your inbox” either way, so it never tells who has
       // an account. If the first person never confirmed the address, they may
       // have been somebody else. So a new password decides whose it is.
@@ -75,7 +85,12 @@ const create = () =>
     },
     // Asks for the name and email only. Connecting Google Sheets is separate.
     socialProviders: providers(process.env),
-    account: { encryptOAuthTokens: true },
+    account: {
+      encryptOAuthTokens: true,
+      // Somebody else may have made the account with the same address, and would
+      // still know its password.
+      accountLinking: { disableImplicitLinking: true },
+    },
     onAPIError: { errorURL: "/login" },
     // Pages only read the session, so its end is fixed when it begins.
     session: { expiresIn: 30 * DAY_SECONDS, disableSessionRefresh: true },
@@ -83,7 +98,15 @@ const create = () =>
       user: {
         create: {
           // Every way of signing up comes through here.
-          before: async ({ email }) => {
+          before: async ({ email, emailVerified }, context) => {
+            // Google or GitHub did not check whose address it is. Saving the
+            // person would let them in once the owner confirms the address.
+            if (!emailVerified && context?.path !== "/sign-up/email") {
+              throw new APIError("UNPROCESSABLE_ENTITY", {
+                code: "ADDRESS_NOT_CHECKED",
+                message: "This email address is not confirmed there.",
+              });
+            }
             if (maySignUp(email, process.env.SIGN_UP_EMAILS)) return;
             // Better Auth hides a 403 behind “check your inbox”.
             throw new APIError("UNPROCESSABLE_ENTITY", {
@@ -98,6 +121,17 @@ const create = () =>
             } catch (error) {
               // The person exists now. Their first page makes it instead.
               console.error("A new person has no workspace yet", error);
+            }
+          },
+        },
+        update: {
+          // Whoever still reads the old mailbox must not get in with a link there.
+          before: async ({ email }, context) => {
+            if (email && context) newAddresses.add(context);
+          },
+          after: async ({ id }, context) => {
+            if (context && newAddresses.has(context)) {
+              await endPasswordLinks(database(), id);
             }
           },
         },

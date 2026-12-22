@@ -35,9 +35,12 @@ const texts = {
 export function AuthForm({
   kind,
   providers,
+  areEmailsShown,
 }: {
   kind: keyof typeof texts;
   providers: Provider[];
+  /** In the terminal of the worker, instead of being sent. */
+  areEmailsShown: boolean;
 }) {
   const [problems, setProblems] = useState<Problems>({});
   const [isPending, setIsPending] = useState(false);
@@ -97,6 +100,7 @@ export function AuthForm({
     return (
       <CheckInbox
         email={unconfirmed}
+        areEmailsShown={areEmailsShown}
         onBack={() => setUnconfirmed(undefined)}
       />
     );

@@ -30,6 +30,16 @@ export function AuthCard({
   );
 }
 
+/** On a developer's own computer, where no email arrives anywhere. */
+export function LinkInTerminal() {
+  return (
+    <p>
+      This computer sends no emails. The link is in the terminal where{" "}
+      <code>npm run dev</code> or <code>npm start</code> runs.
+    </p>
+  );
+}
+
 export const isEmail = (text: string) => /^\S+@\S+\.\S+$/.test(text);
 
 export function Field({

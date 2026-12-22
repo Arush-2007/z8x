@@ -31,7 +31,8 @@ const TELL_PLAN_END_FOR = sql`interval '7 days'`;
 /**
  * Saves an email about signing in, which the worker sends within a second or two.
  * Nobody can fill a stranger's inbox: above the limit for one address, nothing
- * is saved.
+ * is saved. Each kind, which is each subject, has a limit of its own. Otherwise
+ * signing up with an address would use up its “forgot password”.
  */
 export async function saveAccountEmail(
   database: Database,
@@ -48,7 +49,7 @@ export async function saveAccountEmail(
     SELECT ${to}, ${subject}, ${text}, ${html}, ${sendBefore}
     WHERE ${limits.accountEmailsPerHour} > (
       SELECT count(*) FROM emails
-      WHERE to_address = ${to} AND about IS NULL
+      WHERE to_address = ${to} AND about IS NULL AND subject = ${subject}
         AND created_at > now() - interval '1 hour')`;
 }
 

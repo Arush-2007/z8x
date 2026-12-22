@@ -50,10 +50,10 @@ export function resendEmailSender({
           (seconds > 0 ? seconds : DEFAULT_RETRY_AFTER_SECONDS) * 1_000,
         );
       }
-      // Only these are about the email. A wrong key or a domain that is not
-      // checked yet can be corrected while the email waits.
+      // Only this is about the one email. A wrong key, or an `EMAIL_FROM` that
+      // Resend does not accept, can be corrected while the emails wait.
       const isRefused = status === 400 || status === 422;
-      throw isRefused && !/api key/i.test(message)
+      throw isRefused && /`to`/.test(message)
         ? new PermanentError(message)
         : new TemporaryError(message);
     },
@@ -62,10 +62,31 @@ export function resendEmailSender({
 
 type Env = Record<string, string | undefined>;
 
-/** Null when neither setting is there. Throws when only one of them is. */
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/**
+ * Whether the worker shows emails in its terminal and sends none. Their links open
+ * accounts, so this is only for a web app that nobody else can reach.
+ */
+export function areEmailsShown(env: Env): boolean {
+  const address = URL.parse(env.BETTER_AUTH_URL ?? "");
+  const isSending = Boolean(env.RESEND_API_KEY || env.EMAIL_FROM);
+  return LOCAL_HOSTS.includes(address?.hostname ?? "") && !isSending;
+}
+
+/** `hello@example.com`, or `Guideboard <hello@example.com>`. */
+const SENDER =
+  /^([^<>]*<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/;
+
+/** Null when neither setting is there. Throws when they cannot be right. */
 export function resendSettings({ RESEND_API_KEY, EMAIL_FROM }: Env) {
   if (!RESEND_API_KEY && !EMAIL_FROM) return null;
   if (!RESEND_API_KEY) throw new Error("RESEND_API_KEY is not set");
   if (!EMAIL_FROM) throw new Error("EMAIL_FROM is not set");
-  return { apiKey: RESEND_API_KEY, from: EMAIL_FROM };
+  if (!SENDER.test(EMAIL_FROM.trim())) {
+    throw new Error(
+      "EMAIL_FROM must be an address, such as “Guideboard <hello@example.com>”",
+    );
+  }
+  return { apiKey: RESEND_API_KEY, from: EMAIL_FROM.trim() };
 }

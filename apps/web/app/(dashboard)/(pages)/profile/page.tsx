@@ -35,7 +35,6 @@ export default async function ProfilePage({
       )}
       <ProfileHeader
         person={user}
-        isConfirmed={profile.emailVerified}
         memberSince={format(profile.createdAt, "d MMMM yyyy")}
       />
       <AccountCard

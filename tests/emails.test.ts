@@ -5,6 +5,7 @@ import {
   type RunStatus,
   saveAccountEmail,
 } from "@z8x/adapters/postgres";
+import { resendEmailSender } from "@z8x/adapters/resend";
 import type { EmailSender, EmailStore } from "@z8x/core/contracts";
 import { newsEmail, startEmailLoop } from "@z8x/core/emails";
 import { limits } from "@z8x/core/limits";
@@ -454,6 +455,31 @@ test("a service that is down is tried again, and nothing personal is logged", as
   expect(sender.kept).toHaveLength(1);
   expect((await emails())[0]?.error).toBeNull();
   expect(JSON.stringify(errors.mock.calls)).not.toContain("asha@example.com");
+});
+
+test("a lost connection to the service loses no email", async () => {
+  quiet();
+  await saveOne();
+  const delivered: unknown[] = [];
+  let tries = 0;
+  // What `fetch` throws when the service cannot be reached.
+  vi.stubGlobal("fetch", async (_url: string, { body }: { body: string }) => {
+    tries += 1;
+    if (tries === 1) throw new TypeError("fetch failed");
+    delivered.push(JSON.parse(body));
+    return Response.json({ id: "1" });
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  start(resendEmailSender({ apiKey: "key", from: "hello@example.com" }));
+  await until(async () => (await emails())[0]?.error === "fetch failed");
+  const [waiting] = await emails();
+  expect(waiting?.text).toContain("https://");
+  expect(waiting?.nextTryAt?.getTime()).toBeGreaterThan(Date.now());
+  await t.database().email.updateMany({ data: { nextTryAt: new Date() } });
+  await allSent();
+  expect(delivered).toMatchObject([{ to: ["asha@example.com"] }]);
 });
 
 test("an address that cannot exist is given up, with the reason", async () => {

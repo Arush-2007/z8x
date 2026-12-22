@@ -12,7 +12,7 @@ const FIRST_NAME = "Automation Hub";
 
 /**
  * Finds the person behind a session, and their workspace, in one query. Returns
- * null when the session has ended.
+ * null when the session has ended, or began before addresses had to be confirmed.
  */
 export async function readVisitor(
   database: Database,
@@ -33,6 +33,7 @@ export async function readVisitor(
     LEFT JOIN members m ON m.user_id = u.id
     LEFT JOIN workspaces w ON w.id = m.workspace_id
     WHERE s.token = ${sessionToken} AND s.expires_at > now()
+      AND u.email_verified
     ORDER BY m.created_at, m.workspace_id
     LIMIT 1`;
   if (!found) return null;
@@ -54,6 +55,17 @@ export async function markEmailVerified(
   await database.user.updateMany({
     where: { id: userId, emailVerified: false },
     data: { emailVerified: true },
+  });
+}
+
+/** The links for a new password that this person was sent stop working. */
+export async function endPasswordLinks(
+  database: Database,
+  userId: string,
+): Promise<void> {
+  // Better Auth saves them like this.
+  await database.verification.deleteMany({
+    where: { value: userId, identifier: { startsWith: "reset-password:" } },
   });
 }
 

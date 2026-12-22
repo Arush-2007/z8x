@@ -8,7 +8,9 @@ const problems: Record<string, string> = {
   SIGN_UP_NOT_ALLOWED:
     "This email address is not invited yet. Ask us to add it, then sign in again.",
   account_not_linked:
-    "You already have an account with this email address. Login with your password instead.",
+    "You already have an account with this email address. Login the way you did before, or choose a password with “Forgot password?”.",
+  ADDRESS_NOT_CHECKED:
+    "This email address is not confirmed at Google or GitHub yet. Confirm it there, or sign up with a password.",
   access_denied: "You cancelled the sign-in.",
   email_not_verified: "Confirm your email address first. We sent you a link.",
   TOKEN_EXPIRED: "This link has expired. Login, and we send you a new one.",
