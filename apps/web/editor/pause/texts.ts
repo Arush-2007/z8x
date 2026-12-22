@@ -14,11 +14,11 @@ export const runs = (count: number) =>
 export const PAUSE_TEXTS = {
   /** What Pause does, before the person confirms it. */
   effects: [
-    "No new run starts. A step that is being worked on is still finished.",
+    "No new run starts. A run that is being worked on right now goes on, also with its next steps, until it ends or has to wait.",
     "Form answers, webhooks and sheet rows that arrive while you have paused it are not kept.",
   ],
   cancelling:
-    "Every run of this workflow that has not ended is stopped. This cannot be undone.",
+    "Every run of this workflow that has not ended is stopped. One that is being worked on stops after the step it is doing. This cannot be undone.",
   changesNotPublished:
     "This workflow has changes that are not published. If you resume it now, it goes on with the version that was published before.",
   notPublished: "Only a published workflow can be paused.",
