@@ -13,10 +13,13 @@
     "migrate:new": "prisma migrate dev --name"
   },
   "dependencies": {
+    "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@z8x/core": "^0.0.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "quickjs-emscripten-core": "^0.32.0",
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

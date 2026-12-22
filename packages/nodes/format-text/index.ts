@@ -16,8 +16,10 @@ export default defineNode({
   version: 1,
   name: "Format text",
   input: z.object({
-    text: z.string(),
-    change: z.enum(["none", "upper", "lower", "trim"]).default("none"),
+    text: z.string("Write a text"),
+    change: z
+      .enum(["none", "upper", "lower", "trim"], "Choose a change from the list")
+      .default("none"),
   }),
   output: z.object({ text: z.string() }),
   sideEffect: "none",
