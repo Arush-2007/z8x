@@ -5,3 +5,5 @@ export * from "./drafts";
 export { runAgain, type StartAnswer, stopRun } from "./runs-by-hand";
 export { triggerStore } from "./triggers";
 export * from "./workflow-versions";
+export * from "./workflows";
+export * from "./workspaces";
