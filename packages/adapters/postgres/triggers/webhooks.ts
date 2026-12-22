@@ -2,7 +2,7 @@ import type { TriggerStore, WebhookTrigger } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
-import { addRuns, isActive, wantedRun } from "./add-runs";
+import { addRuns, isListening, wantedRun } from "./add-runs";
 import { jsonFor } from "./json";
 
 const thisMinute = Prisma.sql`date_trunc('minute', now())`;
@@ -16,7 +16,7 @@ export function webhookQueries(
       const [trigger] = await database.$queryRaw<WebhookTrigger[]>`
         SELECT t.id, t.workspace_id AS "workspaceId",
           t.workflow_id AS "workflowId", t.type, t.version, t.settings,
-          ${isActive} AS active
+          ${isListening} AS active
         FROM triggers t
         JOIN workflows w ON w.id = t.workflow_id
         JOIN workspaces s ON s.id = t.workspace_id
@@ -26,7 +26,7 @@ export function webhookQueries(
 
     async startFromWebhook({ id, workspaceId }, run) {
       const [answer] = await database.$queryRaw<
-        { received: boolean; allowed: boolean; added: boolean }[]
+        { received: boolean; allowed: boolean; added: string | null }[]
       >`
         WITH received AS (
           UPDATE triggers SET
@@ -42,14 +42,15 @@ export function webhookQueries(
           SELECT x.* FROM jsonb_to_record(${jsonFor(run)}::jsonb) AS x ${wantedRun}
           JOIN received ON received.id = x."triggerId"
         ),
-        ${addRuns}
+        ${addRuns("keep")}
         SELECT EXISTS (SELECT 1 FROM received) AS received,
           EXISTS (SELECT 1 FROM allowed) AS allowed,
-          EXISTS (SELECT 1 FROM added) AS added,
+          (SELECT status::text FROM added) AS added,
           (SELECT count(*)::int FROM woken) AS woken`;
       if (!answer?.received) return "too-many";
       if (!answer.allowed) return "ignored";
-      return answer.added ? "started" : "duplicate";
+      if (!answer.added) return "duplicate";
+      return answer.added === "kept" ? "kept" : "started";
     },
   };
 }

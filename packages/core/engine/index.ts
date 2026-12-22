@@ -1,3 +1,4 @@
+export { checkMove, type MoveAnswer, type StepTrace } from "./move";
 export {
   arrivingItems,
   type PlannedStep,

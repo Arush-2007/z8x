@@ -40,7 +40,7 @@ export function scheduleQueries(
           SELECT x.* FROM moved, jsonb_to_record(moved.run) AS x ${wantedRun}
           WHERE jsonb_typeof(moved.run) = 'object'
         ),
-        ${addRuns}
+        ${addRuns("skip")}
         SELECT (SELECT count(*)::int FROM woken) AS woken`;
     },
   };

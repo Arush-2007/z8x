@@ -1,4 +1,5 @@
 import { connectDatabase, triggerStore } from "@z8x/adapters/postgres";
+import { limits } from "@z8x/core/limits";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { testDatabase } from "./database";
 import { testServer } from "./server";
@@ -78,21 +79,33 @@ test("many schedules that are due together all start", async () => {
   );
 });
 
-test("a paused or expired schedule moves on without a run", async () => {
+test("a schedule that is stopped for any reason moves on without a run", async () => {
   const paused = await makeSchedule();
   await database().workflow.update({
     where: { id: paused.workflowId },
     data: { pausedAt: new Date() },
   });
+  const failed = await makeSchedule();
+  await database().workflow.update({
+    where: { id: failed.workflowId },
+    data: { pausedAt: new Date(), pauseReason: "failures" },
+  });
   const expired = await makeSchedule({ paidUntil: new Date(Date.now() - 1) });
-  await makeDue(paused, 1000);
-  await makeDue(expired, 1000);
+  const usedUp = await makeSchedule();
+  await database().$executeRaw`
+    INSERT INTO usage (workspace_id, month, runs) VALUES (
+      ${usedUp.workspaceId}::uuid,
+      date_trunc('month', now() AT TIME ZONE 'UTC')::date,
+      ${limits.runsPerMonth.basic})`;
+  const all = [paused, failed, expired, usedUp];
+  for (const schedule of all) await makeDue(schedule, 1000);
   startLoop(database(), testNodes());
 
-  await movedOn(paused);
-  await movedOn(expired);
-  expect(await runsOf(database(), paused)).toEqual([]);
-  expect(await runsOf(database(), expired)).toEqual([]);
+  for (const schedule of all) {
+    await movedOn(schedule);
+    // A missed time is no event, so it is not kept either.
+    expect(await runsOf(database(), schedule)).toEqual([]);
+  }
 });
 
 test("a schedule that breaks does not stop the others", async () => {

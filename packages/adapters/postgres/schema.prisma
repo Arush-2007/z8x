@@ -143,6 +143,8 @@ model Workflow {
   pausedAt        DateTime? @map("paused_at") @db.Timestamptz(3)
   /// Such as `failures`, `unpaid` or `person`.
   pauseReason     String?   @map("pause_reason")
+  /// Only failures after this count toward the next pause.
+  resumedAt       DateTime? @map("resumed_at") @db.Timestamptz(3)
   /// How many of its runs may go at once. Null means the limit in `packages/core/limits`.
   runsAtOnce      Int?      @map("runs_at_once")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -262,6 +264,9 @@ enum RunStatus {
   failed
   /// By a person.
   stopped
+  /// An event that arrived while its workflow was stopped. Nothing starts it but
+  /// a person.
+  kept
 
   @@map("run_status")
 }
@@ -279,8 +284,14 @@ model Run {
   id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId       String    @map("workspace_id") @db.Uuid
   workflowId        String    @map("workflow_id") @db.Uuid
+  /// Another one after a pause, if the run went on with a newer version.
   workflowVersionId String    @map("workflow_version_id") @db.Uuid
+  /// The number of the version it began with, once it has gone on with another.
+  firstVersion      Int?      @map("first_version")
   status            RunStatus @default(queued)
+  /// Why its event did not start it at once: `failures`, `unpaid` or `limit`. It
+  /// stays after the run was started or discarded.
+  keptBecause       String?   @map("kept_because")
   /// The items the run starts with.
   triggerData       Json      @map("trigger_data")
   /// The run this one was split from.
@@ -324,6 +335,8 @@ model Run {
   @@index([workspaceId, status])
   @@index([workspaceId, createdAt])
   @@index([workflowId, createdAt])
+  // Counting failures in a row reads the runs that ended last.
+  @@index([workflowId, finishedAt])
   @@index([workflowVersionId])
   @@index([parentRunId])
   @@map("runs")

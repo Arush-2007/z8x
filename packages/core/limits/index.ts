@@ -9,6 +9,10 @@ export const limits = {
   runsAtOncePerWorkflow: 1,
   /** The keys are the plans that `workspaces.plan` can hold. */
   runsPerMonth: { basic: 1_000, paid: 10_000 },
+  /** Events that arrive while a workflow is stopped. Later ones are not kept. */
+  keptEventsPerWorkflow: 1_000,
+  /** An unpaid workspace's resources are watched for as long. */
+  daysEventsAreKept: 30,
   /** Above this, the sender hears “try later”. */
   webhooksPerMinutePerAddress: 60,
   /** A larger webhook is refused. */
@@ -60,6 +64,8 @@ interface Limits {
   runsAtOncePerWorker: number;
   runsAtOncePerWorkflow: number;
   runsPerMonth: Record<Plan, number>;
+  keptEventsPerWorkflow: number;
+  daysEventsAreKept: number;
   webhooksPerMinutePerAddress: number;
   webhookBodyBytes: number;
   checksAtOncePerWorker: number;

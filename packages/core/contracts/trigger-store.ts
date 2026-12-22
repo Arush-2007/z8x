@@ -24,17 +24,22 @@ export interface WantedRun {
 }
 
 export interface WebhookTrigger extends SavedTrigger {
-  /** False while the workflow is paused, or its workspace has expired. */
+  /**
+   * False while a person has paused the workflow, so what arrives is ignored. One
+   * that is stopped for another reason keeps its events.
+   */
   active: boolean;
 }
 
 export type WebhookAnswer =
   | "started"
+  /** Saved until a person starts or discards it, because the workflow is stopped. */
+  | "kept"
   /** The same event started a run before. */
   | "duplicate"
   /** More than the address may receive in a minute. Nothing was saved. */
   | "too-many"
-  /** Paused, expired, or out of runs for this month. */
+  /** Paused by a person, or too many events are kept already. */
   | "ignored";
 
 export interface DueSchedule extends SavedTrigger {
@@ -64,7 +69,7 @@ export interface ClaimedCheck extends CheckClaim {
   failures: number;
   /** The plan of the workspace, which decides how often to look. */
   plan: string;
-  /** Every trigger watching the resource, without paused workflows. */
+  /** Every trigger watching the resource whose events are started or kept. */
   watchers: SavedTrigger[];
 }
 
@@ -88,15 +93,17 @@ export interface Health {
  * The trigger loop, the webhook intake and the health address reach them only
  * through this.
  *
- * Every method that adds runs leaves out those of a paused workflow, of an
- * expired workspace and above the plan's runs per month. It counts the others in
- * `usage` and wakes the run loop, all in one statement.
+ * Every method that adds runs counts them in `usage` and wakes the run loop, all
+ * in one statement. A workflow may be stopped: a person or ten failures paused it,
+ * its workspace has expired, or the plan's runs of this month are used up. A
+ * webhook or a change of a resource is then kept, unless a person paused the
+ * workflow. A schedule is no event, so its missed time is skipped.
  */
 export interface TriggerStore {
   /** Finds a trigger by the last part of its address. */
   findWebhook(token: string): Promise<WebhookTrigger | null>;
 
-  /** Counts the request for the limit per address, and adds its run. */
+  /** Counts the request for the limit per address, and adds or keeps its run. */
   startFromWebhook(
     trigger: { workspaceId: string; id: string },
     run: WantedRun,
@@ -110,7 +117,8 @@ export interface TriggerStore {
 
   /**
    * Moves each schedule to its next time and adds its run, or no run when `run`
-   * is null. Skips one that another worker has moved, or is moving.
+   * is null or the workflow is stopped. Skips one that another worker has moved,
+   * or is moving.
    */
   startSchedules(
     schedules: {
@@ -122,8 +130,9 @@ export interface TriggerStore {
   ): Promise<void>;
 
   /**
-   * Takes the next checks that are due. One whose triggers are all paused is not
-   * taken, and forgets what it saw, so changes made meanwhile start nothing.
+   * Takes the next checks that are due. One whose workflows were all paused by a
+   * person, or whose workspace expired too long ago, is not taken. It forgets what
+   * it saw, so changes made meanwhile start nothing.
    */
   claimChecks(request: {
     workerId: string;
@@ -141,8 +150,8 @@ export interface TriggerStore {
   }): Promise<OwnChange[]>;
 
   /**
-   * Ends a check: saves what was seen and adds the runs in one statement. Returns
-   * false when another worker holds the check now. Nothing was saved then.
+   * Ends a check: saves what was seen and adds or keeps the runs in one statement.
+   * Returns false when another worker holds the check now. Nothing was saved then.
    *
    * When a workflow was published during the look, the next one follows at once
    * and not after `nextCheckInMs`, because this one did not know its triggers.
@@ -170,7 +179,10 @@ export interface TriggerStore {
   /** Notes that this worker is alive. */
   workerAlive(workerId: string): Promise<void>;
 
-  /** Deletes old workers, old `own_changes`, and checks that nothing watches. */
+  /**
+   * Deletes old workers, old `own_changes`, events that were kept too long, and
+   * checks that nothing watches.
+   */
   removeOld(): Promise<void>;
 
   health(options: { waitingTooLongMs: number }): Promise<Health>;

@@ -1,7 +1,7 @@
 import type { Health, TriggerStore } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
-import { isActive } from "./add-runs";
+import { mayGoOn } from "../stopped";
 
 export function upkeepQueries(
   database: Database,
@@ -19,6 +19,11 @@ export function upkeepQueries(
       await database.$executeRaw`
         DELETE FROM own_changes WHERE created_at < now() - interval '1 day'`;
       await database.$executeRaw`
+        DELETE FROM runs WHERE id IN (
+          SELECT id FROM runs WHERE status = 'kept' AND wake_at
+            < now() - ${limits.daysEventsAreKept}::int * interval '1 day'
+          FOR UPDATE SKIP LOCKED)`;
+      await database.$executeRaw`
         DELETE FROM checks WHERE id IN (
           SELECT c.id FROM checks c
           WHERE NOT EXISTS (SELECT 1 FROM triggers t WHERE t.check_id = c.id)
@@ -33,10 +38,16 @@ export function upkeepQueries(
           SELECT now() - ${waitingTooLongMs}::int * interval '1 millisecond' AS time
         ),
         waiting AS (
-          SELECT workspace_id, workflow_id, count(*) AS runs FROM runs, since
-          WHERE (status IN ('queued', 'waiting') AND wake_at < since.time)
-            OR (status = 'running' AND claim_expires_at < since.time)
-          GROUP BY workspace_id, workflow_id
+          SELECT r.workspace_id, r.workflow_id, count(*) AS runs
+          FROM runs r
+          JOIN workflows w ON w.id = r.workflow_id
+          JOIN workspaces s ON s.id = r.workspace_id
+          JOIN workflow_versions v ON v.id = r.workflow_version_id
+          CROSS JOIN since
+          WHERE ${mayGoOn} AND (
+            (r.status IN ('queued', 'waiting') AND r.wake_at < since.time)
+            OR (r.status = 'running' AND r.claim_expires_at < since.time))
+          GROUP BY r.workspace_id, r.workflow_id
         ),
         taken AS MATERIALIZED (
           SELECT workspace_id, workflow_id FROM runs, since
@@ -50,9 +61,7 @@ export function upkeepQueries(
         free AS (
           SELECT waiting.runs FROM waiting
           JOIN workflows w ON w.id = waiting.workflow_id
-          JOIN workspaces s ON s.id = waiting.workspace_id
-          WHERE ${isActive}
-            AND (SELECT count(*) FROM taken
+          WHERE (SELECT count(*) FROM taken
               WHERE taken.workflow_id = waiting.workflow_id)
               < coalesce(w.runs_at_once, ${limits.runsAtOncePerWorkflow})
             AND (SELECT count(*) FROM taken

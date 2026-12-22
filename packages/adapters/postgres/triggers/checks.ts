@@ -7,18 +7,23 @@ import type {
 import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
-import { addRuns, isActive, wantedRun } from "./add-runs";
+import { addRuns, isListening, wantedRun } from "./add-runs";
 import { jsonFor } from "./json";
 
 /** Any number, the same in every worker. */
 const CLAIM_LOCK = 7_028_214;
 
-/** The triggers of a check `c` that may start their workflow. */
-const activeWatchers = Prisma.sql`
+/**
+ * The triggers of a check `c` whose events are started or kept. After the plan
+ * has ended, it goes on looking for as long as events are kept.
+ */
+const watchers = Prisma.sql`
   FROM triggers t
   JOIN workflows w ON w.id = t.workflow_id
   JOIN workspaces s ON s.id = t.workspace_id
-  WHERE t.check_id = c.id AND ${isActive}`;
+  WHERE t.check_id = c.id AND ${isListening}
+    AND (s.paid_until IS NULL OR s.paid_until
+      > now() - ${limits.daysEventsAreKept}::int * interval '1 day')`;
 
 const isDue = Prisma.sql`(
   c.next_check_at <= now()
@@ -54,14 +59,14 @@ export function checkQueries(
             next_check_at = ${inMs(limits.minutesBetweenChecks.paid * 60_000)}
           WHERE id IN (
             SELECT c.id FROM checks c
-            WHERE ${isDue} AND NOT EXISTS (SELECT 1 ${activeWatchers})
+            WHERE ${isDue} AND NOT EXISTS (SELECT 1 ${watchers})
             FOR UPDATE SKIP LOCKED)`,
         database.$queryRaw<ClaimedCheck[]>`
           WITH due AS (
             SELECT c.id, c.connection_id, row_number() OVER (
               PARTITION BY c.connection_id ORDER BY c.next_check_at) AS place
             FROM checks c
-            WHERE ${isDue} AND EXISTS (SELECT 1 ${activeWatchers})
+            WHERE ${isDue} AND EXISTS (SELECT 1 ${watchers})
           ),
           busy AS (
             SELECT connection_id, count(*) AS checks FROM checks
@@ -94,7 +99,7 @@ export function checkQueries(
               'id', t.id, 'workspaceId', t.workspace_id,
               'workflowId', t.workflow_id, 'type', t.type,
               'version', t.version, 'settings', t.settings) ORDER BY t.id)
-              ${activeWatchers}) AS watchers
+              ${watchers}) AS watchers
           FROM claimed c JOIN workspaces owner ON owner.id = c.workspace_id`,
       ]);
       return claimed;
@@ -124,7 +129,7 @@ export function checkQueries(
           SELECT x.* FROM held,
             jsonb_to_recordset(${jsonFor(runs)}::jsonb) AS x ${wantedRun}
         ),
-        ${addRuns}
+        ${addRuns("keep")}
         SELECT EXISTS (SELECT 1 FROM held) AS held,
           (SELECT count(*)::int FROM woken) AS woken`;
       return answer?.held ?? false;

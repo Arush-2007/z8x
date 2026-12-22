@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
+  pauseWorkflow,
   publishDraft,
   readDraft,
   readPlanEnd,
   runAgain,
   saveDraft,
-  setPaused,
   startTestRun,
   stopRun,
   type WorkflowScope,
@@ -18,7 +18,7 @@ import {
 import { limits } from "@z8x/core/limits";
 import { nodes } from "@z8x/nodes";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { type Answer, engineTest, pause, until } from "./engine/setup";
+import { type Answer, engineTest, until } from "./engine/setup";
 
 const t = engineTest();
 beforeAll(t.findUrl);
@@ -336,7 +336,7 @@ test("a test run also goes while the workflow is paused and unpaid", async () =>
   work();
   const paidUntil = new Date(Date.now() - 1000);
   const scope = await makeWorkflow(greeting(), { paidUntil });
-  await setPaused(db(), scope, true);
+  await pauseWorkflow(db(), scope);
   const runId = await started(testRun(scope));
   await t.settled([runId]);
   expect((await t.run(runId)).status).toBe("succeeded");
@@ -513,29 +513,6 @@ test("stops a run at once when no worker has it", async () => {
   });
 });
 
-test("pausing holds new runs, and resuming starts them at once", async () => {
-  work();
-  const scope = await makeWorkflow();
-  await publish(scope);
-  expect(await setPaused(db(), scope, true)).toEqual({
-    pausedAt: expect.any(Date),
-    pauseReason: "person",
-  });
-  expect(await readDraft(db(), scope)).toMatchObject({ pauseReason: "person" });
-
-  const old = await makeRun(scope, { status: "succeeded" });
-  const runId = await started(runAgain(db(), { ...scope, runId: old }));
-  await pause(300);
-  expect((await t.run(runId)).status).toBe("queued");
-
-  expect(await setPaused(db(), scope, false)).toEqual({
-    pausedAt: null,
-    pauseReason: null,
-  });
-  await t.settled([runId]);
-  expect((await t.run(runId)).status).toBe("succeeded");
-});
-
 test("pausing keeps the reason of an earlier pause", async () => {
   const scope = await makeWorkflow();
   const pausedAt = new Date("2027-01-01T00:00:00Z");
@@ -543,7 +520,7 @@ test("pausing keeps the reason of an earlier pause", async () => {
     where: { id: scope.workflowId },
     data: { pausedAt, pauseReason: "failures" },
   });
-  expect(await setPaused(db(), scope, true)).toEqual({
+  expect(await pauseWorkflow(db(), scope)).toEqual({
     pausedAt,
     pauseReason: "failures",
   });
@@ -578,7 +555,7 @@ test("nothing works on a workflow or run of another workspace", async () => {
     expect(await save(scope, 5, greeting())).toBeNull();
     expect(await publish(scope)).toBeNull();
     expect(await testRun(scope)).toBeNull();
-    expect(await setPaused(db(), scope, true)).toBeNull();
+    expect(await pauseWorkflow(db(), scope)).toBeNull();
     expect(await runAgain(db(), { workspaceId, runId: run })).toBeNull();
     expect(await stopRun(db(), { workspaceId, runId: run })).toBeNull();
   }

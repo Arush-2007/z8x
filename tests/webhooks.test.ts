@@ -171,23 +171,22 @@ test("only an unknown address gets 404, also one of another kind of trigger", as
   expect((await send(token, "{}")).status).toBe(404);
 });
 
-test("a paused workflow or an expired workspace answers 200 and starts nothing", async () => {
-  const paused = await makeForm();
+test("a workflow that a person paused answers 200 and starts nothing", async () => {
+  // A person's pause wins over a plan that has ended.
+  const paused = await makeForm({ paidUntil: new Date(Date.now() - 1000) });
   const pause = (pausedAt: Date | null) =>
     database().workflow.update({
       where: { id: paused.workflowId },
-      data: { pausedAt },
+      data: { pausedAt, pauseReason: pausedAt && "person" },
     });
   await pause(new Date());
-  const expired = await makeForm({ paidUntil: new Date(Date.now() - 1000) });
   const paid = await makeForm({ paidUntil: new Date(Date.now() + 60_000) });
 
-  for (const form of [paused, expired, paid]) {
+  for (const form of [paused, paid]) {
     expect((await form.signed(answer("a"))).status).toBe(200);
   }
   expect(await runsOf(database(), paused)).toEqual([]);
-  expect(await runsOf(database(), expired)).toEqual([]);
-  expect(await runsOf(database(), paid)).toHaveLength(1);
+  expect(await runsOf(database(), paid)).toMatchObject([{ status: "queued" }]);
 
   await pause(null);
   await paused.signed(answer("b"));
@@ -218,7 +217,7 @@ test("a burst over the limit is told to try later, and nothing more is saved", a
   expect((await form.signed(answer("later"))).status).toBe(200);
 });
 
-test("runs over the plan's month are not started, even when they come together", async () => {
+test("runs over the plan's month are kept, even when they come together", async () => {
   const form = await makeForm({ plan: "basic" });
   await form.signed(answer("first"));
   await database().usage.updateMany({
@@ -229,7 +228,14 @@ test("runs over the plan's month are not started, even when they come together",
     ["a", "b", "c", "d", "e"].map((id) => form.signed(answer(id))),
   );
   expect(sent.map(({ status }) => status)).toEqual(Array(5).fill(200));
-  expect(await runsOf(database(), form)).toHaveLength(1 + 2);
+  const runs = await runsOf(database(), form);
+  const count = (wanted: string | null) =>
+    runs.filter(({ keptBecause }) => keptBecause === wanted).length;
+  expect([count(null), count("limit")]).toEqual([1 + 2, 3]);
+  const [usage] = await database().usage.findMany({
+    where: { workspaceId: form.workspaceId },
+  });
+  expect(usage?.runs).toBe(limits.runsPerMonth.basic);
 });
 
 test("a body that is too large or not an answer is refused", async () => {
@@ -337,6 +343,30 @@ test("the script sends an answer that the real route accepts", async () => {
       ],
     },
   ]);
+});
+
+test("answers that arrive while the workflow is stopped are kept once", async () => {
+  const { form, google } = await connectForm();
+  await database().workflow.update({
+    where: { id: form.workflowId },
+    data: { pausedAt: new Date(), pauseReason: "failures" },
+  });
+  await google.submit("one", { Name: "Asha" });
+  // The script sends an answer again if ours was lost on the way.
+  await form.signed(answer("one"));
+  await form.signed(answer("two"));
+  expect(google.waiting()).toBe(0);
+  expect(google.emails).toEqual([]);
+  expect(await runsOf(database(), form)).toMatchObject([
+    {
+      status: "kept",
+      keptBecause: "failures",
+      triggerData: [{ responseId: "one", responses: { Name: "Asha" } }],
+    },
+    { status: "kept", triggerData: [{ responseId: "two" }] },
+  ]);
+  const { workspaceId } = form;
+  expect(await database().usage.count({ where: { workspaceId } })).toBe(0);
 });
 
 test("with the server down for two hours, every answer arrives and starts one run", async () => {

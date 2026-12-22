@@ -12,7 +12,6 @@ import {
   stopsPublishing,
 } from "@z8x/core/references";
 import { triggersOf } from "@z8x/core/triggers";
-import { WORK_CHANNEL } from "./channels";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
 import { addRunByHand, idOf, type StartAnswer } from "./runs-by-hand";
@@ -187,31 +186,6 @@ export async function startTestRun(
     startNode: trigger.id,
     triggerData: sql`'[{}]'::jsonb`,
   });
-}
-
-/**
- * Pauses a workflow, or lets it go on. One that was already paused for another
- * reason, such as ten failures in a row, keeps that reason.
- */
-export async function setPaused(
-  database: Database,
-  scope: WorkflowScope,
-  paused: boolean,
-): Promise<Pick<SavedDraft, "pausedAt" | "pauseReason"> | null> {
-  const change = paused
-    ? sql`paused_at = coalesce(w.paused_at, now()), pause_reason =
-        CASE WHEN w.paused_at IS NULL THEN 'person' ELSE w.pause_reason END`
-    : sql`paused_at = NULL, pause_reason = NULL`;
-  // Runs that were held can start now, so the worker is woken.
-  const [answer] = await database.$queryRaw<
-    Pick<SavedDraft, "pausedAt" | "pauseReason">[]
-  >`
-    UPDATE workflows w SET ${change} WHERE ${isWorkflow(scope)}
-    RETURNING w.paused_at AS "pausedAt", w.pause_reason AS "pauseReason",
-      pg_notify(${WORK_CHANNEL}, '')::text AS woken`;
-  return answer
-    ? { pausedAt: answer.pausedAt, pauseReason: answer.pauseReason }
-    : null;
 }
 
 /** Reads the revision that the editor shows, and checks it. */

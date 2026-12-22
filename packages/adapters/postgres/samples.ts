@@ -3,6 +3,7 @@ import type { Database } from "./client";
 import type { WorkflowScope } from "./drafts";
 import { Prisma } from "./generated/client";
 import { idOf } from "./runs-by-hand";
+import { isUnusedEvent } from "./stopped";
 
 const { sql } = Prisma;
 
@@ -43,6 +44,7 @@ export async function readSamples(
       SELECT r.id, r.workspace_id, r.start_node, r.trigger_data, r.created_at
       FROM runs r JOIN workflow w
         ON w.id = r.workflow_id AND w.workspace_id = r.workspace_id
+      WHERE NOT ${isUnusedEvent}
       ORDER BY r.created_at DESC LIMIT ${LATEST_RUNS}
     ),
     given AS (
