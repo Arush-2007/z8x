@@ -14,6 +14,10 @@ export const limits = {
   stepsPerRun: 5_000,
   /** Time spent working. Waiting for a date or a person does not count. */
   activeMinutesPerRun: 30,
+  /** How often a step, or one item it sends, is tried when something passing goes wrong. */
+  triesPerStep: 5,
+  /** A run whose worker dies this many times without any progress has failed. */
+  crashesPerRun: 5,
   /** After this many, the workflow pauses and its owner gets an email. */
   failuresInARowBeforePause: 10,
   /** How many times workflows may start each other before it stops. */
@@ -30,6 +34,8 @@ interface Limits {
   webhooksPerMinutePerAddress: number;
   stepsPerRun: number;
   activeMinutesPerRun: number;
+  triesPerStep: number;
+  crashesPerRun: number;
   failuresInARowBeforePause: number;
   roundsOfWorkflowsStartingWorkflows: number;
 }
