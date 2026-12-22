@@ -348,10 +348,14 @@ const pauseAfterFailures = sql`, paused_workflow AS (
 
 function pauseChange(pause: RunPause): Prisma.Sql {
   if ("ask" in pause) throw new Error("Asking a person is not built yet");
-  const free = sql`claimed_by = NULL, claim_expires_at = NULL`;
-  return "wakeAt" in pause
-    ? sql`status = ${pause.status}::run_status, wake_at = ${pause.wakeAt}, ${free}`
-    : sql`status = ${pause.status}::run_status, ${free}`;
+  // A person may have asked it to stop during its last step. Nobody would look at
+  // that again once the run has no worker.
+  const change = sql`
+    status = CASE WHEN r.stop_requested THEN 'stopped'
+      ELSE ${pause.status} END::run_status,
+    finished_at = CASE WHEN r.stop_requested THEN now() END,
+    claimed_by = NULL, claim_expires_at = NULL`;
+  return "wakeAt" in pause ? sql`${change}, wake_at = ${pause.wakeAt}` : change;
 }
 
 const firstAnswer = ([answer]: { stopRequested: boolean }[]): SaveAnswer => ({

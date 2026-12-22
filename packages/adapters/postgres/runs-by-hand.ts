@@ -115,9 +115,7 @@ export async function runAgain(
 
 /**
  * Asks a run to stop. A worker that has the run stops it after the step it is
- * working on: `stopping`. But if that step ends with an expired sign-in, or nobody
- * knows whether it was sent, the run is paused instead, and has to be stopped once
- * more. A run that no worker has ends at once: `stopped`. It
+ * working on: `stopping`. A run that no worker has ends at once: `stopped`. It
  * might wait for days, or for a person, so nobody else would end it. `over` means
  * that it had ended already. Null if the workspace has no such run.
  */

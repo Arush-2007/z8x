@@ -24,6 +24,7 @@ const borders: Partial<Record<StepState, ReactNode>> = {
   loading: <LoadingBorder />,
   success: <StatusBorder className="border-green-700/50" />,
   error: <StatusBorder className="border-red-700/50" />,
+  waiting: <StatusBorder className="border-amber-600/50" />,
 };
 
 /** Draws how a step is doing around its box. */

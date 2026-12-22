@@ -6,15 +6,19 @@ import { addWorkflow, draftOf, expect, test } from "./setup";
  * the browser gets it. It counts everything until the page is quiet, so also
  * what Next.js loads ahead for the links.
  */
-const limits = { "/login": 185, "/workflows": 245 };
+const limits = [
+  { path: "/login", limit: 185 },
+  { path: "/workflows", limit: 245, person: "size" },
+  { path: "/executions", limit: 245, person: "sizes" },
+] as const;
 const EDITOR_LIMIT = 250;
 
-for (const [path, limit] of Object.entries(limits)) {
+for (const { path, limit, ...visitor } of limits) {
   test(`${path} downloads at most ${limit} kB of JavaScript`, async ({
     page,
     signedIn,
   }) => {
-    const opened = path === "/login" ? page : await signedIn("size");
+    const opened = "person" in visitor ? await signedIn(visitor.person) : page;
     const bytes = await downloadedJavaScript(opened, path);
     console.log(`${path}: ${Math.round(bytes / 1000)} kB of JavaScript`);
     expect(bytes).toBeGreaterThan(0);

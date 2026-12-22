@@ -1,6 +1,13 @@
 type Sonner = typeof import("sonner");
 type Kind = "success" | "error" | "info";
 
+interface ToastOptions {
+  id?: string;
+  duration?: number;
+  /** A button in the message. */
+  action?: { label: string; onClick: () => void };
+}
+
 let sonner: Promise<Sonner["toast"]> | undefined;
 let draw: (() => void) | undefined;
 let isSent = false;
@@ -13,7 +20,7 @@ export function drawToastsWith(drawIt: () => void) {
 
 const send =
   (kind: Kind) =>
-  (text: string, options?: { id?: string; duration?: number }): void => {
+  (text: string, options?: ToastOptions): void => {
     isSent = true;
     draw?.();
     // A message that comes before the drawing part is there waits for it.

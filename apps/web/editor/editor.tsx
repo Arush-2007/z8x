@@ -18,6 +18,7 @@ import { fromDraft, type StepNode } from "./lib/draft";
 import { earlierSteps } from "./lib/earlier-steps";
 import { type EditorNodes, keyOfNode, newestNodes } from "./lib/nodes";
 import { useValue, Value } from "./lib/value";
+import { LiveSteps } from "./live-steps";
 import { type EditorPage, openSession } from "./session";
 
 const NodePicker = later(() =>
@@ -60,6 +61,7 @@ export function Editor({
             <BottomBar canvas={canvas} />
           </div>
         </div>
+        <LiveSteps />
         <OpenPicker />
         <OpenStep />
       </ReactFlowProvider>

@@ -3,7 +3,7 @@ export type * from "./code-runner";
 export type * from "./connection-store";
 export type * from "./file-store";
 export type * from "./http-client";
-export type * from "./items";
+export * from "./items";
 export type * from "./json";
 export type * from "./key-vault";
 export type * from "./loop";
