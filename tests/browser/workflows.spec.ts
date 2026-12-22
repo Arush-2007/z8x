@@ -14,7 +14,7 @@ test("a person creates, copies and deletes workflows", async ({ signedIn }) => {
     page.getByRole("button", { name: "Unpaid bills" }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Workflows" }).click();
+  await page.getByRole("link", { name: "Workflows" }).first().click();
   await expect(page.getByText("Not published")).toHaveCount(1);
   await pick(page, "Unpaid bills", "Copy");
   const notice = page.getByRole("dialog");
