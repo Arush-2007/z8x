@@ -60,7 +60,7 @@ function onFormSubmit(event) {
 
 // Google calls this every hour. It sends the answers that did not arrive.
 function sendWaiting() {
-  var startedAt = Date.now();
+  var stopAt = Date.now() + WORK_AT_MOST;
   var saved = PropertiesService.getScriptProperties();
   var since = saved.getProperties();
   var keys = Object.keys(since)
@@ -69,55 +69,54 @@ function sendWaiting() {
   if (keys.length === 0) return;
 
   var form = FormApp.getActiveForm();
+  var stopped = false;
+  var problem = null;
   var late = 0;
   var lost = [];
-  var serverIsDown = false;
-  var problem = null;
 
   keys.forEach(function (key) {
+    var id = key.slice(WAITING.length);
     var delivered = false;
-    // After a failure the others would fail as well, so they wait an hour.
-    while (!delivered && !serverIsDown && !problem) {
+    if (!stopped) {
       try {
-        var response = form.getResponse(key.slice(WAITING.length));
-        // Null when the owner has deleted the answer.
-        var result = response ? send(form, response) : { delivered: true };
-        delivered = result.delivered;
-        if (!delivered) {
-          var left = WORK_AT_MOST - (Date.now() - startedAt);
-          if (result.waitMs && result.waitMs < left) {
-            Utilities.sleep(result.waitMs);
-          } else {
-            serverIsDown = true;
-          }
-        } else if (Date.now() - startedAt > WORK_AT_MOST) {
-          serverIsDown = true;
-        }
+        delivered = sendAgain(form, id, stopAt);
+        // The server is still down, so the others wait an hour as well.
+        stopped = !delivered || Date.now() > stopAt;
       } catch (error) {
+        // One answer that cannot be sent must not hold up the others.
         problem = error;
       }
     }
     var age = Date.now() - Number(since[key]);
-    if (delivered) {
-      saved.deleteProperty(key);
-    } else if (age > GIVE_UP_AFTER) {
-      saved.deleteProperty(key);
-      lost.push(key.slice(WAITING.length));
-    } else if (age > REPORT_AFTER) {
-      late++;
-    }
+    if (delivered || age > GIVE_UP_AFTER) saved.deleteProperty(key);
+    if (delivered) return;
+    if (age > GIVE_UP_AFTER) lost.push(id);
+    else if (age > REPORT_AFTER) late++;
   });
 
   // An error here makes Google email the owner of the form.
+  var reason = problem ? ' ' + problem.message : '';
   if (lost.length > 0) {
     throw new Error('Gave up after 7 days. These answers did not start your ' +
-      'workflow: ' + lost.join(', ') + (problem ? '. ' + problem.message : ''));
+      'workflow: ' + lost.join(', ') + '.' + reason);
+  }
+  if (late > 0) {
+    throw new Error('Answers that have not arrived for over 24 hours: ' + late +
+      '. They are sent again every hour, for 7 days.' + reason);
   }
   if (problem) throw problem;
-  if (late > 0) {
-    throw new Error(late + ' answers have not arrived for over 24 hours. ' +
-      'They are sent again every hour, for 7 days.');
+}
+
+// Says whether the answer arrived. Waits while the server is only busy.
+function sendAgain(form, id, stopAt) {
+  var response = form.getResponse(id);
+  if (!response) return true; // The owner has deleted it.
+  var result = send(form, response);
+  while (result.waitMs && Date.now() + result.waitMs < stopAt) {
+    Utilities.sleep(result.waitMs);
+    result = send(form, response);
   }
+  return result.delivered;
 }
 
 // Says whether the answer arrived, and how long to wait if the server is busy.
