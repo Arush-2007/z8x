@@ -7,6 +7,9 @@ import {
 import { type AnyNode, defineNode, nodeList, z } from "../node-format";
 import { PublishError, prepareVersion } from "./publish";
 
+/** What only a screen needs. */
+const picture = { description: "Only for tests", icon: "circle" };
+
 const anything = z.record(z.string(), z.json());
 
 function action(
@@ -20,6 +23,7 @@ function action(
     type,
     version: 1,
     name: type,
+    ...picture,
     input: anything,
     output: anything,
     items,
@@ -34,6 +38,7 @@ const nodes = nodeList({
     type: "form",
     version: 1,
     name: "Form",
+    ...picture,
     input: anything,
     output: anything,
     start: { kind: "manual" },

@@ -4,8 +4,15 @@ import { defineNode, z } from "@z8x/core/node-format";
 export default defineNode({
   type: "manual-trigger",
   version: 1,
-  name: "Start by hand",
-  input: z.object({}),
+  name: "Trigger manually",
+  description:
+    "Runs the flow on clicking a button. Good for getting started quickly",
+  icon: "mouse-pointer",
+  input: z
+    .object({})
+    .describe(
+      "Used to manually execute a workflow, no configuration available.",
+    ),
   output: z.object({}),
   start: { kind: "manual" },
 });

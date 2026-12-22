@@ -5,6 +5,7 @@ import {
   type CheckResult,
   type Connection,
   defineNode,
+  describeNodes,
   failureOf,
   inputItems,
   merge,
@@ -13,6 +14,7 @@ import {
   nodeList,
   PermanentError,
   SignInExpiredError,
+  shown,
   TemporaryError,
   z,
 } from "./index";
@@ -61,6 +63,8 @@ test("items remember where they came from without the node's help", () => {
 const base = {
   type: "example",
   name: "Example",
+  description: "Only for tests",
+  icon: "circle",
   input: z.object({ to: z.string() }),
   output: z.object({ id: z.string() }),
 };
@@ -176,4 +180,85 @@ test("only a node's own settings can be left unfilled", () => {
   defineNode({ ...node, run, neverFilled: ["to"] });
   // @ts-expect-error the node has no setting with this name
   defineNode({ ...node, run, neverFilled: ["code"] });
+});
+
+test("a description is plain JSON with everything a panel needs", () => {
+  const node = defineNode({
+    ...base,
+    version: 1,
+    connection: { app: "mail" },
+    input: z
+      .object({
+        code: z
+          .string()
+          .meta(shown({ title: "Code", field: { kind: "code" } })),
+        tries: z.coerce
+          .number()
+          .max(5)
+          .default(3)
+          .meta(
+            shown({
+              title: "Tries",
+              description: "At most 5",
+              field: { kind: "number", group: "More" },
+            }),
+          ),
+        other: z.custom<Date>(),
+      })
+      .describe("The text at the top"),
+    output: z.object({ id: z.string().meta(shown({ title: "Id" })) }),
+    neverFilled: ["code"],
+    start: { kind: "manual" },
+  });
+
+  const described = describeNodes(nodeList({ example: node }));
+  expect(described).toStrictEqual([
+    {
+      type: "example",
+      version: 1,
+      name: "Example",
+      description: "Only for tests",
+      icon: "circle",
+      start: "manual",
+      connection: { app: "mail" },
+      neverFilled: ["code"],
+      input: {
+        type: "object",
+        description: "The text at the top",
+        properties: {
+          code: { type: "string", title: "Code", field: { kind: "code" } },
+          tries: {
+            type: "number",
+            maximum: 5,
+            default: 3,
+            title: "Tries",
+            description: "At most 5",
+            field: { kind: "number", group: "More" },
+          },
+          other: {},
+        },
+        required: ["code", "other"],
+      },
+      output: {
+        type: "object",
+        properties: { id: { type: "string", title: "Id" } },
+        required: ["id"],
+        additionalProperties: false,
+      },
+    },
+  ]);
+  expect(JSON.parse(JSON.stringify(described))).toStrictEqual(described);
+});
+
+test("the types refuse a setting that is described wrongly", () => {
+  // @ts-expect-error the key is written wrong
+  shown({ titel: "Text", field: { kind: "text" } });
+  // @ts-expect-error there is no such kind
+  shown({ title: "Text", field: { kind: "colour" } });
+  // @ts-expect-error a choice names its options
+  shown({ title: "Text", field: { kind: "choice" } });
+  // @ts-expect-error only a list has items
+  shown({ title: "Text", field: { kind: "text", itemName: "case" } });
+  // @ts-expect-error a placeholder belongs in the field
+  shown({ title: "Text", placeholder: "Asha", field: { kind: "text" } });
 });

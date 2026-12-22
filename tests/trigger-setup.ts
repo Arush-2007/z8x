@@ -28,10 +28,14 @@ import { onTestFinished, vi } from "vitest";
 /** What the watched sheets hold: sheet, then tab, then cell, such as `B2`. */
 export type Sheets = Record<string, Record<string, Record<string, Json>>>;
 
+/** What only a screen needs. */
+const picture = { description: "Only for tests", icon: "circle" };
+
 export const scheduleNode = defineNode({
   type: "test-schedule",
   version: 1,
   name: "Test schedule",
+  ...picture,
   input: z.object({ cron: z.string(), timeZone: z.string().optional() }),
   output: z.object({ time: z.string() }),
   start: { kind: "schedule", schedule: (input) => input },
@@ -48,6 +52,7 @@ export function sheetNode(
     type: "test-sheet",
     version: 1,
     name: "Test sheet",
+    ...picture,
     connection: { app: "google" },
     input: z.object({ sheet: z.string(), tab: z.string() }),
     output: z.object({
