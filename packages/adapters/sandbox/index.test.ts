@@ -77,6 +77,13 @@ describe("limits", () => {
     );
   });
 
+  test("code that cannot be stopped from inside loses its thread", async () => {
+    // One long calculation, in which the sandbox never looks at the time.
+    const code = "return Array(9).fill(7n ** 300000n).join()";
+    await expect(run(code, {}, 100)).rejects.toThrow("so it was ended");
+    expect(await outputOf("return 1")).toBe(1);
+  });
+
   test("code cannot use more than its memory", async () => {
     await expect(run("return Array(1e9).fill(0)")).rejects.toThrow(
       "more than 64 MB",
