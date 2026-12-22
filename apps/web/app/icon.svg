@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Guideboard</title>
+  <!-- The g of the logo, drawn again on a grid of 16 pixels. In a dark window with a light system, its white edge keeps it readable. -->
+  <style>
+    path { fill: #14171c; stroke: #fff; stroke-width: 6; paint-order: stroke }
+    @media (prefers-color-scheme: dark) { path { fill: #f5f7fa; stroke: none } }
+  </style>
+  <path d="M44 0H52V44C52 50.63 46.63 56 40 56H30V64L16 52L30 40V48H40C42.21 48 44 46.21 44 44V32.97C41.14 34.88 37.7 36 34 36C24.06 36 16 27.94 16 18C16 8.06 24.06 0 34 0C37.7 0 41.14 1.12 44 3.03ZM44 18C44 12.48 39.52 8 34 8C28.48 8 24 12.48 24 18C24 23.52 28.48 28 34 28C39.52 28 44 23.52 44 18Z"/>
+</svg>

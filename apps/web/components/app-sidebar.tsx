@@ -14,7 +14,7 @@ import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { authRequest } from "../auth/request";
 import { brand } from "../brand";
-import { Logo } from "./logo";
+import { BrandLogo } from "./logo";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -74,11 +74,17 @@ export function AppSidebar({
               asChild
               className="h-11 gap-x-3 rounded-2xl px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:!h-11 group-data-[collapsible=icon]:!w-8 group-data-[collapsible=icon]:!p-0.5"
             >
-              <Link href="/workflows">
-                <Logo src={brand.logo} size={28} />
-                <span className="text-sm font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
-                  {brand.name}
-                </span>
+              <Link href="/workflows" aria-label={brand.name}>
+                <BrandLogo
+                  shape="logo"
+                  height={33}
+                  className="group-data-[collapsible=icon]:hidden"
+                />
+                <BrandLogo
+                  shape="mark"
+                  height={28}
+                  className="hidden group-data-[collapsible=icon]:block"
+                />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

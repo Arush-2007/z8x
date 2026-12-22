@@ -8,11 +8,11 @@ Built by Arav Jain, with help from Claude.
 
 ## Start it on a new computer
 
-**On Windows, first:** Docker needs WSL 2. Right-click Command Prompt, choose "Run as administrator", type `wsl --install`, and restart the computer.
+**On Windows, first:** Docker needs WSL 2. Right-click Command Prompt or PowerShell, choose "Run as administrator", type `wsl --install`, and restart the computer.
 
 Install [Node 24](https://nodejs.org), [Git](https://git-scm.com) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), and open Docker Desktop so that it is running.
 
-Then type these in a terminal. On Windows, use Command Prompt and not PowerShell, which normally refuses to run `npm`. VS Code opens PowerShell unless you choose Command Prompt from the arrow beside the `+` of its terminal.
+Then type these in a terminal. On Windows, both PowerShell and Command Prompt work. If PowerShell says that "running scripts is disabled on this system", use Command Prompt: in VS Code, choose it from the arrow beside the `+` of the terminal.
 
 ```
 git clone https://github.com/Arush-2007/z8x.git
@@ -42,9 +42,11 @@ npm run dev
 
 Open exactly http://localhost:3000 and sign up with any email address and a password of 8 characters or more. No email is sent. At `127.0.0.1`, or at the "Network" address that `npm run dev` also prints, signing in only says "Invalid origin".
 
-`Ctrl+C` stops both programs. If Command Prompt asks "Terminate batch job (Y/N)?", answer `Y`. `docker compose down` stops Postgres and keeps its data.
+`Ctrl+C` stops both programs. If Windows asks "Terminate batch job (Y/N)?", answer `Y`. `docker compose down` stops Postgres and keeps its data.
 
 The next time, only `docker compose up -d --wait` and `npm run dev` are needed. After pulling changes, run `npm install` and `npm run db:migrate` first.
+
+If Docker says "ports are not available" or "port is already allocated", another program has port 5432, or Windows keeps it for itself. Set `POSTGRES_PORT=15432` in `.env`, or another free number, and start Postgres again. Everything else reads the port from there, unless `.env` also has a `DATABASE_URL` or `TEST_DATABASE_URL`, which come first. Remove those two lines.
 
 If something else already uses port 3000, Next.js picks another one and signing in fails, because `BETTER_AUTH_URL` in `.env` names port 3000. Stop the other program, and start again.
 

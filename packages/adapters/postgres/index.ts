@@ -1,4 +1,5 @@
 /** Tables, queries, `TriggerStore`, and later `RunStore`, `ConnectionStore` and `Memory`. */
+export * from "./address";
 export * from "./channels";
 export * from "./client";
 export * from "./drafts";
