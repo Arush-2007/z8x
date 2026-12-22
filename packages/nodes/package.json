@@ -1,0 +1,15 @@
+{
+  "name": "@z8x/nodes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "scripts": {
+    "generate": "node ../../scripts/list-nodes.mjs"
+  },
+  "dependencies": {
+    "@z8x/core": "^0.0.0"
+  }
+}

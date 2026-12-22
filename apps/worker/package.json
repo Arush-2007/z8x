@@ -1,0 +1,15 @@
+{
+  "name": "@z8x/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env main.ts",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@z8x/adapters": "^0.0.0",
+    "@z8x/core": "^0.0.0",
+    "@z8x/nodes": "^0.0.0"
+  }
+}

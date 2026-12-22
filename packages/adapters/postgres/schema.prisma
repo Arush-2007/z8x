@@ -1,0 +1,496 @@
+// The tables of the platform. A change here only adds: remove old columns in a
+// later deploy, so that old and new code can run side by side.
+//
+// Ids and timestamps have database defaults, because the queue writes rows with
+// plain SQL as well.
+
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- Sign-in
+// The four tables that Better Auth reads and writes. It makes their ids.
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false) @map("email_verified")
+  image         String?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions Session[]
+  accounts Account[]
+  members  Member[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Ways to sign in. Connecting an app such as Google Sheets is separate: those
+/// sign-ins are in `connections`, encrypted.
+model Account {
+  id                    String    @id
+  userId                String    @map("user_id")
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+// -------------------------------------------------------------- Customers
+
+model Workspace {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  /// One of the plans in `packages/core/limits`.
+  plan      String    @default("basic")
+  /// Null until the first payment.
+  paidUntil DateTime? @map("paid_until") @db.Timestamptz(3)
+  /// Schedules follow it unless they name their own.
+  timeZone  String    @default("Asia/Kolkata") @map("time_zone")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  members         Member[]
+  workflows       Workflow[]
+  versions        WorkflowVersion[]
+  triggers        Trigger[]
+  checks          Check[]
+  runs            Run[]
+  runSteps        RunStep[]
+  approvals       Approval[]
+  rememberedItems RememberedItem[]
+  ownChanges      OwnChange[]
+  files           File[]
+  connections     Connection[]
+  usage           Usage[]
+
+  @@map("workspaces")
+}
+
+model Member {
+  workspaceId String   @map("workspace_id") @db.Uuid
+  userId      String   @map("user_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+  @@map("members")
+}
+
+// -------------------------------------------------------------- Workflows
+
+model Workflow {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
+  name            String
+  /// A `WorkflowDraft` from `packages/core/contracts`, saved as people edit.
+  draft           Json
+  /// The version that triggers start. Null while nothing is published.
+  activeVersionId String?   @unique @map("active_version_id") @db.Uuid
+  /// Triggers do not start a paused workflow.
+  pausedAt        DateTime? @map("paused_at") @db.Timestamptz(3)
+  /// Such as `failures`, `unpaid` or `person`.
+  pauseReason     String?   @map("pause_reason")
+  /// How many of its runs may go at once. Null means the limit in `packages/core/limits`.
+  runsAtOnce      Int?      @map("runs_at_once")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  activeVersion   WorkflowVersion?  @relation("active", fields: [activeVersionId], references: [id], onDelete: NoAction)
+  versions        WorkflowVersion[] @relation("versions")
+  triggers        Trigger[]
+  runs            Run[]
+  rememberedItems RememberedItem[]
+  ownChanges      OwnChange[]
+
+  @@index([workspaceId, updatedAt])
+  @@map("workflows")
+}
+
+/// Rows never change after they are saved. The database refuses an update.
+model WorkflowVersion {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  workflowId  String   @map("workflow_id") @db.Uuid
+  number      Int
+  /// A `PublishedWorkflow` from `packages/core/contracts`, with its inputs.
+  document    Json
+  /// Made to test a draft. Triggers never start it.
+  isPrivate   Boolean  @default(false) @map("is_private")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow  Workflow  @relation("versions", fields: [workflowId], references: [id], onDelete: Cascade)
+  activeFor Workflow? @relation("active")
+  runs      Run[]
+
+  @@unique([workflowId, number])
+  @@index([workspaceId])
+  @@map("workflow_versions")
+}
+
+model Trigger {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String    @map("workspace_id") @db.Uuid
+  workflowId    String    @map("workflow_id") @db.Uuid
+  /// The node's type, such as `schedule`.
+  type          String
+  version       Int
+  settings      Json
+  startNode     String    @map("start_node")
+  /// Only for schedules.
+  nextRunAt     DateTime? @map("next_run_at") @db.Timestamptz(3)
+  /// Ends the webhook's address. Replace it if the address leaks.
+  webhookToken  String    @unique @default(dbgenerated("(gen_random_uuid())::text")) @map("webhook_token")
+  /// The minute that `webhook_count` counts, for the limit per address.
+  webhookMinute DateTime? @map("webhook_minute") @db.Timestamptz(3)
+  webhookCount  Int       @default(0) @map("webhook_count")
+  /// Only for triggers that watch a resource.
+  checkId       String?   @map("check_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow  Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  check     Check?    @relation(fields: [checkId], references: [id], onDelete: NoAction)
+
+  /// One row per trigger step, so publishing twice cannot start it twice.
+  @@unique([workflowId, startNode])
+  @@index([nextRunAt])
+  @@index([checkId])
+  @@index([workspaceId])
+  @@map("triggers")
+}
+
+/// One watched resource, such as one spreadsheet. Every trigger that watches it
+/// points here, so ten triggers cost one read.
+model Check {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  connectionId   String    @map("connection_id") @db.Uuid
+  /// Begins with the app, such as `google-sheets:<id>`.
+  resource       String
+  nextCheckAt    DateTime  @default(now()) @map("next_check_at") @db.Timestamptz(3)
+  /// What was last seen. Null until the first look, which starts no runs.
+  snapshot       Json?
+  claimedBy      String?   @map("claimed_by")
+  claimExpiresAt DateTime? @map("claim_expires_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace  Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: NoAction)
+  triggers   Trigger[]
+
+  @@unique([connectionId, resource])
+  @@index([nextCheckAt])
+  @@index([workspaceId])
+  @@map("checks")
+}
+
+// ------------------------------------------------------------------- Runs
+
+enum RunStatus {
+  queued
+  running
+  /// Until a time, or until a person answers.
+  waiting
+  /// Until a person acts, such as signing in again.
+  paused
+  succeeded
+  /// Some items failed, and the others went on to the end.
+  done_with_errors
+  failed
+  /// By a person.
+  stopped
+
+  @@map("run_status")
+}
+
+enum StepStatus {
+  succeeded
+  failed
+  skipped
+  waiting
+
+  @@map("step_status")
+}
+
+model Run {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String    @map("workspace_id") @db.Uuid
+  workflowId        String    @map("workflow_id") @db.Uuid
+  workflowVersionId String    @map("workflow_version_id") @db.Uuid
+  status            RunStatus @default(queued)
+  /// The items the run starts with.
+  triggerData       Json      @map("trigger_data")
+  /// The run this one was split from.
+  parentRunId       String?   @map("parent_run_id") @db.Uuid
+  /// Which item of the split step this run continues. Null for other runs.
+  splitItem         Int?      @map("split_item")
+  /// The trigger, or the split step the run continues from.
+  startNode         String    @map("start_node")
+  /// How many rounds of workflows starting workflows led here.
+  depth             Int       @default(0)
+  /// Blocks a second run for the same event. Null when repeats are wanted.
+  duplicateKey      String?   @map("duplicate_key")
+  /// Do not start or continue before this time.
+  wakeAt            DateTime  @default(now()) @map("wake_at") @db.Timestamptz(3)
+  claimedBy         String?   @map("claimed_by")
+  claimExpiresAt    DateTime? @map("claim_expires_at") @db.Timestamptz(3)
+  attempts          Int       @default(0)
+  /// Time spent working, over every attempt. Waiting does not count.
+  activeMs          Int       @default(0) @map("active_ms")
+  stopRequested     Boolean   @default(false) @map("stop_requested")
+  /// The node and items being sent right now: `InFlight` in `packages/core/contracts`.
+  inFlight          Json?     @map("in_flight")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt         DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  workspace  Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow   Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  version    WorkflowVersion @relation(fields: [workflowVersionId], references: [id], onDelete: NoAction)
+  parent     Run?            @relation("split", fields: [parentRunId], references: [id], onDelete: NoAction)
+  children   Run[]           @relation("split")
+  steps      RunStep[]
+  approvals  Approval[]
+  ownChanges OwnChange[]
+
+  @@unique([workflowId, duplicateKey])
+  // Due work. Runs whose worker died are found by `status` alone, because only
+  // a few are ever running. Leaving `claim_expires_at` out of every index keeps
+  // renewing a claim cheap.
+  @@index([status, wakeAt])
+  @@index([workspaceId, status])
+  @@index([workflowId, createdAt])
+  @@index([workflowVersionId])
+  @@index([parentRunId])
+  @@map("runs")
+}
+
+model RunStep {
+  workspaceId    String     @map("workspace_id") @db.Uuid
+  runId          String     @map("run_id") @db.Uuid
+  nodeId         String     @map("node_id")
+  /// -1 is the whole step. Items have their own rows only when something is sent
+  /// for each of them.
+  itemIndex      Int        @default(-1) @map("item_index")
+  status         StepStatus
+  /// `SavedOutput` in `packages/core/contracts`.
+  output         Json?
+  /// `ItemOrigins` in `packages/core/contracts`.
+  itemOrigins    Json?      @map("item_origins")
+  /// `ItemBranches` in `packages/core/contracts`. Null when the node has no branches.
+  itemBranches   Json?      @map("item_branches")
+  attempts       Int        @default(1)
+  error          Json?
+  /// Only for a failed step. Inputs are not stored otherwise.
+  failedSettings Json?      @map("failed_settings")
+  startedAt      DateTime?  @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?  @map("finished_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  run       Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, nodeId, itemIndex])
+  @@index([workspaceId])
+  @@map("run_steps")
+}
+
+enum ApprovalResult {
+  approved
+  rejected
+  expired
+
+  @@map("approval_result")
+}
+
+model Approval {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String          @map("workspace_id") @db.Uuid
+  runId       String          @map("run_id") @db.Uuid
+  nodeId      String          @map("node_id")
+  content     Json
+  expiresAt   DateTime        @map("expires_at") @db.Timestamptz(3)
+  /// Null while the question is open.
+  answer      ApprovalResult?
+  /// The content as the person changed it.
+  edits       Json?
+  answeredAt  DateTime?       @map("answered_at") @db.Timestamptz(3)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  run       Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([workspaceId, answer])
+  @@map("approvals")
+}
+
+/// Keys that a step has already seen, for skipping repeated items.
+model RememberedItem {
+  workspaceId String   @map("workspace_id") @db.Uuid
+  workflowId  String   @map("workflow_id") @db.Uuid
+  nodeId      String   @map("node_id")
+  key         String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow  Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@id([workflowId, nodeId, key])
+  @@index([workspaceId])
+  @@map("remembered_items")
+}
+
+/// What a workflow wrote to a resource that triggers may watch, so that it does
+/// not start itself. Deleted after a day.
+model OwnChange {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  workflowId  String   @map("workflow_id") @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  resource    String
+  place       String
+  value       Json
+  /// The depth of the run that made the change.
+  depth       Int
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow  Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  run       Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, resource, place])
+  @@index([createdAt])
+  @@index([workflowId])
+  @@index([runId])
+  @@map("own_changes")
+}
+
+// ------------------------------------------------- Files, sign-ins, usage
+
+enum FileOwner {
+  user
+  workflow
+  run
+
+  @@map("file_owner")
+}
+
+model File {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  /// What the file belongs to. `owner_id` is the id of that user, workflow or run.
+  owner       FileOwner
+  ownerId     String    @map("owner_id")
+  name        String
+  contentType String    @map("content_type")
+  s3Key       String    @unique @map("s3_key")
+  /// Null to keep the file.
+  deleteAt    DateTime? @map("delete_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, owner, ownerId])
+  @@index([deleteAt])
+  @@map("files")
+}
+
+/// A saved sign-in or key. Only the worker decrypts it.
+model Connection {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String   @map("workspace_id") @db.Uuid
+  /// Such as `google`.
+  app              String
+  name             String
+  encryptedData    Bytes    @map("encrypted_data")
+  /// This connection's own key, locked by the master key.
+  lockedKey        Bytes    @map("locked_key")
+  masterKeyVersion String   @map("master_key_version")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  checks    Check[]
+
+  @@index([workspaceId, app])
+  @@map("connections")
+}
+
+model Usage {
+  workspaceId String   @map("workspace_id") @db.Uuid
+  /// The first day of the month.
+  month       DateTime @db.Date
+  runs        Int      @default(0)
+  /// Cost of paid steps, in US dollars.
+  costUsd     Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, month])
+  @@map("usage")
+}
+
+// ----------------------------------------------------------------- Health
+
+/// When each worker was last alive, for the health address. No customer data.
+model Worker {
+  /// Different for every start of the worker.
+  id          String   @id
+  startedAt   DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
+  lastAliveAt DateTime @default(now()) @map("last_alive_at") @db.Timestamptz(3)
+
+  @@map("workers")
+}

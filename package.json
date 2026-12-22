@@ -1,0 +1,39 @@
+{
+  "name": "z8x",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "postinstall": "npm run generate",
+    "generate": "npm run generate -w @z8x/adapters && npm run generate -w @z8x/nodes",
+    "dev:web": "npm run dev -w @z8x/web",
+    "dev:worker": "npm run dev -w @z8x/worker",
+    "build": "npm run generate && npm run check:layers && npm run build -w @z8x/worker && npm run build -w @z8x/web",
+    "lint": "biome check --error-on-warnings",
+    "format": "biome check --write",
+    "check:layers": "depcruise --config .dependency-cruiser.mjs apps packages",
+    "typecheck": "npm run generate && tsc -p tsconfig.json && npm run typecheck -w @z8x/web",
+    "test": "vitest run",
+    "db:migrate": "npm run migrate -w @z8x/adapters",
+    "pretest": "npm run generate"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^24.19.5",
+    "dependency-cruiser": "^18.9.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "mysql2": "^3.24.7",
+    "effect": "^3.22.1"
+  }
+}
