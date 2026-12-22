@@ -9,7 +9,7 @@ A workflow automation platform. Read the rules before changing anything.
 - TypeScript in strict mode. One repository, two programs: `web` and `worker`.
 - Postgres is the only queue and the only source of truth. No Redis, no Inngest, no separate scheduler.
 - Only the worker runs workflows or decrypts saved connections. Webhook secrets are calculated in the web app from a separate key, so it can refuse a wrong signature before anything is saved.
-- Layers, modelled on the MIRA browser: `packages/core` holds rules and contracts, `packages/adapters` holds Postgres, AWS and Google code, `packages/nodes` holds one folder per integration, `apps` holds the programs. `core` never imports an adapter, a node or an app, and uses only `zod` from npm. `nodes` imports only `core`.
+- Layers, modelled on the MIRA browser: `packages/core` holds rules and contracts, `packages/adapters` holds Postgres, AWS and Google code, `packages/nodes` holds one folder per integration, `apps` holds the programs. `core` never imports an adapter, a node or an app, and uses only `zod` and `cron-parser` from npm. `nodes` imports only `core`.
 - Outside tools are reached through a contract in `core`, and adapters are supplied at start-up so tests can replace them. Add a contract only where a production version and a test version both exist.
 - Database trips per run depend on what the run sends outside, never on its number of steps. No query inside a loop over steps or items.
 - A saved step is never recalculated or repeated, even if its code has changed since.

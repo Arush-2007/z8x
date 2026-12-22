@@ -13,19 +13,23 @@ export default {
       to: { path: "^(packages/(adapters|nodes)|apps)/|^@z8x/(?!core)" },
     },
     {
-      name: "core-uses-only-zod",
-      comment: "Database, AWS and other packages belong in adapters.",
+      name: "core-uses-only-zod-and-cron-parser",
+      comment:
+        "These two only check and calculate. Packages that reach outside belong in adapters.",
       severity: "error",
       from: { path: "^packages/core/", pathNot: "[.]test[.]ts$" },
-      to: { path: "(^|/)node_modules/", pathNot: "(^|/)node_modules/zod/" },
+      to: {
+        path: "(^|/)node_modules/",
+        pathNot: "(^|/)node_modules/(zod|cron-parser)/",
+      },
     },
     {
-      name: "core-tests-use-only-zod-and-vitest",
+      name: "core-tests-may-add-only-vitest",
       severity: "error",
       from: { path: "^packages/core/.+[.]test[.]ts$" },
       to: {
         path: "(^|/)node_modules/",
-        pathNot: "(^|/)node_modules/(zod|vitest)/",
+        pathNot: "(^|/)node_modules/(zod|cron-parser|vitest)/",
       },
     },
     {
