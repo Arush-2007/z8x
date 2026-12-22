@@ -27,10 +27,8 @@ function resolve(
   outputs: Record<string, StepOutput>,
   inputs: ReferenceSource["inputs"] = {},
 ) {
-  return resolveSettings(text, item, {
-    outputs: new Map(Object.entries(outputs)),
-    inputs,
-  });
+  const source = { outputs: new Map(Object.entries(outputs)), inputs };
+  return resolveSettings({}, { text }, item, source).text;
 }
 
 test("a filtered list keeps each item matched to its row", () => {
@@ -141,7 +139,7 @@ test("values become text inside any setting", () => {
     count: 3,
   };
 
-  expect(resolveSettings(settings, ["http", 0], source)).toEqual({
+  expect(resolveSettings({}, settings, ["http", 0], source)).toEqual({
     body: '{"status":200,"tags":["a","b"]}',
     rows: [{ value: "b by 2027-01-31" }],
     missing: "[]",
@@ -167,6 +165,18 @@ test("a reference inside a value is not filled in", () => {
   expect(resolve("@<form.note>@", ["form", 0], outputs)).toBe(
     "@<secret.key>@ $&",
   );
+});
+
+test("a setting that is never filled in reaches the node as it was written", () => {
+  const source: ReferenceSource = {
+    outputs: new Map([["x", first({ v: "1+1" })]]),
+    inputs: {},
+  };
+  const settings = { formula: "2 * @<x.v>@", v: "@<x.v>@" };
+
+  expect(
+    resolveSettings({ neverFilled: ["formula"] }, settings, ["x", 0], source),
+  ).toEqual({ formula: "2 * @<x.v>@", v: "1+1" });
 });
 
 test("people see step names instead of ids", () => {

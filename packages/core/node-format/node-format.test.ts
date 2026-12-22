@@ -1,12 +1,15 @@
 import { expect, expectTypeOf, test } from "vitest";
+import type { HttpClient } from "../contracts";
 import {
   BusyError,
+  type CheckResult,
   type Connection,
   defineNode,
   failureOf,
   inputItems,
   merge,
   NoAnswerError,
+  type NodeTools,
   nodeList,
   PermanentError,
   SignInExpiredError,
@@ -132,4 +135,45 @@ test("the types refuse a node that breaks the format", () => {
   defineNode({ ...node, sideEffect: "paid", run: () => ({ items: [] }) });
   // @ts-expect-error a trigger has no side effect
   defineNode({ ...node, sideEffect: "none", start: { kind: "manual" } });
+});
+
+test("a check reports every change of a row, so each can be compared", () => {
+  type Found = CheckResult<{ id: string }>["found"][number];
+  const found = { watcherId: "w", key: "row-2", items: [{ id: "2" }] };
+  const cell = {
+    resource: "google-sheets:1",
+    place: "Sheet1!B2",
+    value: "paid",
+  };
+
+  const row = {
+    ...found,
+    changes: [cell, { ...cell, place: "Sheet1!C2", value: 500 }],
+  } satisfies Found;
+  expect(row.changes).toHaveLength(2);
+
+  // @ts-expect-error one value cannot tell a workflow's own change from another
+  ({ ...found, change: cell }) satisfies Found;
+});
+
+test("the engine must say which connection a node's requests are for", () => {
+  type NodeHttp = NodeTools["http"];
+  expectTypeOf<HttpClient>().not.toExtend<NodeHttp>();
+
+  const bind = (
+    client: HttpClient,
+    connection: Connection | null,
+  ): NodeHttp => ({
+    send: (request) => client.send(request, connection),
+  });
+  expect(bind).toBeTypeOf("function");
+});
+
+test("only a node's own settings can be left unfilled", () => {
+  const node = { ...base, version: 1, sideEffect: "none" } as const;
+  const run = () => ({ items: [] });
+
+  defineNode({ ...node, run, neverFilled: ["to"] });
+  // @ts-expect-error the node has no setting with this name
+  defineNode({ ...node, run, neverFilled: ["code"] });
 });

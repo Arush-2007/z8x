@@ -15,7 +15,11 @@ export class BusyError extends NodeError {
   }
 }
 
-/** The app no longer accepts the sign-in. The run pauses and the owner is told. */
+/**
+ * The app no longer accepts the sign-in, and has done nothing. The engine renews
+ * the connection once and tries again. If that fails too, the run pauses and the
+ * owner is told.
+ */
 export class SignInExpiredError extends NodeError {}
 
 /**

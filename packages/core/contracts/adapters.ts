@@ -1,13 +1,17 @@
 import type { CodeRunner } from "./code-runner";
+import type { ConnectionStore } from "./connection-store";
 import type { FileStore } from "./file-store";
 import type { HttpClient } from "./http-client";
 import type { KeyVault } from "./key-vault";
 import type { Memory } from "./memory";
 import type { RunStore } from "./run-store";
+import type { TriggerStore } from "./trigger-store";
 
 /** Every outside tool, supplied once at start-up so tests can replace any of them. */
 export interface Adapters {
   runs: RunStore;
+  triggers: TriggerStore;
+  connections: ConnectionStore;
   keys: KeyVault;
   files: FileStore;
   http: HttpClient;

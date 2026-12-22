@@ -1,5 +1,6 @@
 import type { ItemOrigin, ItemOrigins } from "../contracts/items";
 import type { Json, JsonObject } from "../contracts/json";
+import type { AnyNode } from "../node-format/define-node";
 import { PermanentError } from "../node-format/errors";
 import { INPUTS, type Reference, replaceReferences } from "./reference";
 
@@ -16,7 +17,8 @@ export interface ReferenceSource {
 }
 
 /**
- * Fills in every reference in a step's settings for one of its items.
+ * Fills in every reference in a step's settings for one of its items, except in
+ * the settings that its node never wants filled in.
  *
  * A filled-in value is always text: a missing field becomes empty, and a list or
  * an object becomes JSON. So a node reads a number with `z.coerce.number()`. A
@@ -24,33 +26,38 @@ export interface ReferenceSource {
  *
  * @param item where the item is: the step it comes from, and its place there
  */
-export function resolveSettings<Settings extends Json>(
-  settings: Settings,
-  item: ItemOrigin,
-  source: ReferenceSource,
-): Settings;
 export function resolveSettings(
-  settings: Json,
+  node: Pick<AnyNode, "neverFilled">,
+  settings: JsonObject,
   item: ItemOrigin,
   source: ReferenceSource,
-): Json {
-  if (typeof settings === "string") {
-    return replaceReferences(settings, (reference) =>
+): JsonObject {
+  return Object.fromEntries(
+    Object.entries(settings).map(([name, value]) => [
+      name,
+      node.neverFilled?.includes(name) ? value : fillIn(value, item, source),
+    ]),
+  );
+}
+
+function fillIn(value: Json, item: ItemOrigin, source: ReferenceSource): Json {
+  if (typeof value === "string") {
+    return replaceReferences(value, (reference) =>
       asText(referencedValue(reference, item, source)),
     );
   }
-  if (Array.isArray(settings)) {
-    return settings.map((value) => resolveSettings(value, item, source));
+  if (Array.isArray(value)) {
+    return value.map((inner) => fillIn(inner, item, source));
   }
-  if (settings !== null && typeof settings === "object") {
+  if (value !== null && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(settings).map(([key, value]) => [
+      Object.entries(value).map(([key, inner]) => [
         key,
-        resolveSettings(value, item, source),
+        fillIn(inner, item, source),
       ]),
     );
   }
-  return settings;
+  return value;
 }
 
 function referencedValue(

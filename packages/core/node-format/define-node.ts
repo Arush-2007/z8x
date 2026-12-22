@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { CodeRunner } from "../contracts/code-runner";
-import type { HttpClient, HttpRequest } from "../contracts/http-client";
+import type { Connection } from "../contracts/connection-store";
+import type { HttpRequest, HttpResponse } from "../contracts/http-client";
 import type { ResourceChange } from "../contracts/items";
 import type { Json, JsonObject } from "../contracts/json";
 import type { FailedItem, InputItem, OutputItem } from "./items";
@@ -13,16 +14,10 @@ export interface ConnectionNeed {
   scopes?: string[];
 }
 
-export interface Connection {
-  id: string;
-  app: string;
-  /** Such as an access token or a bot token. Never return or log these. */
-  secrets: Record<string, string>;
-}
-
 /** The only things a node may use to reach the outside. */
 export interface NodeTools {
-  http: HttpClient;
+  /** The engine has already told it which connection the node uses. */
+  http: { send(request: HttpRequest): Promise<HttpResponse> };
   files: {
     /** `id` comes from a workflow input or from `save` in an earlier step. */
     read(id: string): Promise<{ name: string; data: Uint8Array }>;
@@ -141,25 +136,36 @@ export interface CheckResult<Output> {
   snapshot: Json;
   found: (Started<Output> & {
     watcherId: string;
-    /** What changed, so that a workflow's own changes do not start it again. */
-    change: ResourceChange | null;
+    /**
+     * Everything that changed, such as each cell of a row. The trigger loop
+     * compares each one with the workflow's own changes. If all of them are its
+     * own, it does not start. If only some are, it starts one round deeper. An
+     * empty list always starts it.
+     */
+    changes: ResourceChange[];
   })[];
 }
 
 export type Start<Input, Output, Need extends Needed = Needed> =
   | { kind: "manual" }
-  /** `cron` is a five-field expression, read in `timeZone`, such as Asia/Kolkata. */
+  /**
+   * `cron` is a five-field expression, read in `timeZone`, such as Asia/Kolkata.
+   * Without one, it is read in the workspace's own time zone.
+   */
   | {
       kind: "schedule";
-      schedule(input: Input): { cron: string; timeZone: string };
+      schedule(input: Input): { cron: string; timeZone?: string };
     }
   | {
       kind: "webhook";
-      /** Checks that the request came from the app. `secret` is this trigger's own. */
+      /**
+       * Checks that the request came from the app, before anything is saved.
+       * `secret` is this webhook's own. The web app calculates it.
+       */
       verify(args: {
         request: WebhookRequest;
         input: Input;
-        secret: string | null;
+        secret: string;
       }): boolean | Promise<boolean>;
       /** Null when the request is genuine but should not start a run. */
       read(args: {
@@ -168,6 +174,11 @@ export type Start<Input, Output, Need extends Needed = Needed> =
       }): Started<Output> | null;
       /** Whether the app sends a webhook again after we fail to answer. */
       senderTriesAgain: boolean;
+      /**
+       * What the customer needs to set the webhook up, such as a script to paste
+       * into Google Forms. Leave it out when the address alone is enough.
+       */
+      setupText?(webhook: { address: string; secret: string }): string;
     }
   | {
       kind: "check";
@@ -198,6 +209,12 @@ interface Common<Input, Output, Need extends Needed> {
    * Publishing uses this to check that every reference finds a single item.
    */
   items?: "one" | "many" | "merged";
+  /**
+   * Settings that are formulas or code, such as `["code"]`. References in them
+   * are never filled in, because a value could change what the code does.
+   * Publishing refuses them. Take the values in separate settings instead.
+   */
+  neverFilled?: NoInfer<keyof Input & string>[];
 }
 
 type Trigger<Input, Output, Need extends Needed> = {
@@ -216,7 +233,8 @@ type ActionCommon = {
   /**
    * The ways out of a node that chooses a path, such as `["true", "false"]`.
    * Each item then names its branch: `item.output(data, { branch: "true" })`.
-   * Use a function when the ways out depend on the settings.
+   * Use a function when the ways out depend on the settings. It gets them as
+   * saved, so it must cope with one that is missing.
    */
   branches?: string[] | ((settings: JsonObject) => string[]);
 };

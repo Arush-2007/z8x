@@ -3,6 +3,7 @@ import type {
   WorkflowDraft,
   WorkflowStep,
 } from "../contracts/workflow";
+import type { AnyNode } from "../node-format/define-node";
 import type { NodeList } from "../node-format/node-list";
 import { INPUTS, referencesIn } from "./reference";
 
@@ -15,8 +16,9 @@ export class PublishError extends Error {
 }
 
 /**
- * Turns a draft into the document that a version stores. Checks that every
- * reference can find its item, and lists which later steps use each step.
+ * Turns a draft into the document that a version stores. Checks that the lines
+ * make sense and that every reference can find its item, and lists which later
+ * steps use each step.
  */
 export function prepareVersion(
   draft: WorkflowDraft,
@@ -26,11 +28,21 @@ export function prepareVersion(
   const problems = new Set<string>();
   const usedBy = new Map<string, Set<string>>();
 
+  for (const problem of graph.brokenLines()) problems.add(problem);
+
   for (const step of draft.steps) {
-    if (!nodes.find(step.type, step.version)) {
+    const node = nodes.find(step.type, step.version);
+    if (!node) {
       problems.add(
         `“${step.name}” uses the node “${step.type}” version ${step.version}, which does not exist.`,
       );
+    }
+    for (const name of node?.neverFilled ?? []) {
+      if (referencesIn(step.settings[name]).length > 0) {
+        problems.add(
+          `“${step.name}” has a reference inside its setting “${name}”, which is never filled in. Put the reference in a setting of its own, and use that one there.`,
+        );
+      }
     }
     for (const { stepId, path } of referencesIn(step.settings)) {
       if (stepId === INPUTS) {
@@ -65,9 +77,10 @@ class Graph {
   private readonly after = new Map<string, string[]>();
 
   constructor(
-    { steps, lines }: WorkflowDraft,
+    private readonly draft: WorkflowDraft,
     private readonly nodes: NodeList,
   ) {
+    const { steps, lines } = draft;
     this.steps = new Map(steps.map((step) => [step.id, step]));
     for (const { id } of steps) {
       this.before.set(id, []);
@@ -77,6 +90,42 @@ class Graph {
       this.before.get(to)?.push(from);
       this.after.get(from)?.push(to);
     }
+  }
+
+  /** Lines that could never be followed, or never stop being followed. */
+  brokenLines(): string[] {
+    const problems: string[] = [];
+    for (const { from, to, branch } of this.draft.lines) {
+      if (this.nodeOf(to)?.start) {
+        problems.push(
+          `“${this.nameOf(to)}” starts the workflow, so no line can lead into it.`,
+        );
+      }
+      const node = this.nodeOf(from);
+      if (!node) continue;
+      const branches = this.branchesOf(from);
+      if (branch === null ? branches.length > 0 : !branches.includes(branch)) {
+        problems.push(
+          branch === null
+            ? `The line from “${this.nameOf(from)}” to “${this.nameOf(to)}” must say which branch it leaves by.`
+            : `The line from “${this.nameOf(from)}” to “${this.nameOf(to)}” leaves by the branch “${branch}”, which does not exist.`,
+        );
+      }
+    }
+    for (const { id, name } of this.draft.steps) {
+      const after = reach(id, this.after);
+      if (!after.has(id)) continue;
+      // Steps in one loop all give the same text, so it is reported once.
+      const loop = this.draft.steps.filter(
+        (step) => after.has(step.id) && reach(step.id, this.after).has(id),
+      );
+      problems.push(
+        loop.length === 1
+          ? `“${name}” is joined to itself, so it would never end.`
+          : `${loop.map((step) => `“${step.name}”`).join(", ")} make a loop, so they would never end.`,
+      );
+    }
+    return problems;
   }
 
   /** Why `user` cannot refer to the step `sourceId`, or null if it can. */
@@ -96,7 +145,7 @@ class Graph {
       (id) => beforeUser.has(id) && this.itemsOf(id) === "merged",
     );
     if (merger && this.mayGiveMany(sourceId)) {
-      const name = this.steps.get(merger)?.name;
+      const name = this.nameOf(merger);
       return `“${user.name}” uses “${source.name}”, but “${name}” makes one item out of many in between, so there is no single item to use. Use “${name}” instead.`;
     }
     return null;
@@ -115,9 +164,24 @@ class Graph {
     );
   }
 
-  private itemsOf(stepId: string) {
+  private nameOf(stepId: string): string {
+    return this.steps.get(stepId)?.name ?? stepId;
+  }
+
+  private nodeOf(stepId: string): AnyNode | undefined {
     const step = this.steps.get(stepId);
-    return step && (this.nodes.find(step.type, step.version)?.items ?? "one");
+    return step && this.nodes.find(step.type, step.version);
+  }
+
+  private itemsOf(stepId: string) {
+    return this.nodeOf(stepId)?.items ?? "one";
+  }
+
+  private branchesOf(stepId: string): string[] {
+    const branches = this.nodeOf(stepId)?.branches ?? [];
+    return typeof branches === "function"
+      ? branches(this.steps.get(stepId)?.settings ?? {})
+      : branches;
   }
 
   /** Whether a step may give more than one item in a run. */

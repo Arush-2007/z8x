@@ -9,15 +9,18 @@ export type ItemOrigin = readonly [stepId: string, itemIndex: number];
  */
 export type ItemOrigins = readonly (readonly ItemOrigin[])[];
 
+/** The branch each item of a step left by, in the same order as the items. */
+export type ItemBranches = readonly (string | null)[];
+
 /**
- * Something a workflow changed in a resource that triggers may watch, such as
- * one row of a spreadsheet. Checks compare what they find with these, so a
- * workflow does not start itself.
+ * Something that changed in a resource that triggers may watch, such as one cell
+ * of a spreadsheet. A `write` reports what it changed, and a check reports what
+ * it found changed. Comparing the two keeps a workflow from starting itself.
  */
 export interface ResourceChange {
   /** Written the same way as the `resource` of the trigger that watches it. */
   resource: string;
-  /** Where in the resource, such as a tab and row. */
+  /** Where in the resource, such as a tab, row and column. */
   place: string;
   value: Json;
 }

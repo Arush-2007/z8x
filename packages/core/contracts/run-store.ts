@@ -1,5 +1,6 @@
 import type {
   InFlight,
+  ItemBranches,
   ItemOrigins,
   ResourceChange,
   SavedError,
@@ -16,6 +17,7 @@ export interface ClaimRequest {
   /** How many more runs this worker has room for. */
   atMost: number;
   runsAtOncePerWorkspace: number;
+  /** For workflows that do not set their own number in `runs_at_once`. */
   runsAtOncePerWorkflow: number;
   /** After this long without a save, another worker may take the run. */
   claimForMs: number;
@@ -40,11 +42,21 @@ export interface SavedStep {
   /** `waiting` is a step that asked to wait, or asked a person. */
   status: "succeeded" | "failed" | "skipped" | "waiting";
   output: SavedOutput | null;
+  /** Covers every item, even when `output` is only a sample. */
   origins: ItemOrigins | null;
+  /**
+   * Covers every item too, so a resumed run knows where each one goes. Null when
+   * the node has no branches.
+   */
+  branches: ItemBranches | null;
   attempts: number;
   error: SavedError | null;
   /** Only for a failed step: its settings with every reference filled in. */
   failedSettings: JsonObject | null;
+  /** Null for a skipped step. */
+  startedAt: Date | null;
+  /** Null for a skipped step, and while a step waits. */
+  finishedAt: Date | null;
 }
 
 export interface LoadedRun {
@@ -52,9 +64,22 @@ export interface LoadedRun {
   workflow: PublishedWorkflow | null;
   triggerData: JsonObject[];
   parentRunId: string | null;
+  /** The trigger that started the run, or the split step it continues from. */
   startStepId: string;
+  /** Null unless the run was made by a split. */
+  split: {
+    /** Which item of the split step this run continues. */
+    itemIndex: number;
+    /**
+     * The split step and the ones before it, from the parent run and its own
+     * parents. References to them follow origins from `[startStepId, itemIndex]`.
+     */
+    earlierSteps: SavedStep[];
+  } | null;
   depth: number;
   attempts: number;
+  /** Time spent working so far, over every attempt. */
+  activeMs: number;
   /** Set when an earlier worker died while sending: its outcome is unknown. */
   inFlight: InFlight | null;
   steps: SavedStep[];
@@ -78,6 +103,8 @@ export interface RunSave {
   changes: ResourceChange[];
   /** Cost of paid steps since the last save, in US dollars. */
   costUsd: number;
+  /** Time spent working since the last save. The store adds it to the run. */
+  activeMs: number;
 }
 
 /** Gives the run up without ending it. */
@@ -92,10 +119,14 @@ export type RunPause =
   | { status: "paused" };
 
 export interface RunEnd {
-  status: "succeeded" | "failed" | "stopped";
+  /** `done_with_errors`: some items failed, and the others went on to the end. */
+  status: "succeeded" | "done_with_errors" | "failed" | "stopped";
   /** Runs that continue one item each after a split. */
   split: {
+    /** The split step. The run goes on with the steps after it. */
     startStepId: string;
+    /** Which item of the split step the run continues. */
+    itemIndex: number;
     triggerData: JsonObject[];
     duplicateKey: string;
   }[];
@@ -112,6 +143,13 @@ export interface SaveAnswer {
  * update both in a single statement.
  */
 export interface RunStore {
+  /**
+   * Calls back when a run may be ready to claim. It only saves time: a call can
+   * be missed, for example while the connection is down, so keep looking for due
+   * runs every second as well.
+   */
+  onWork(callback: () => void): Promise<{ close(): Promise<void> }>;
+
   /** Takes the next runs that are due, in fair turns between workspaces. */
   claimRuns(request: ClaimRequest): Promise<ClaimedRun[]>;
 

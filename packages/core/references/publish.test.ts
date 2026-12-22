@@ -1,11 +1,21 @@
 import { expect, test } from "vitest";
-import { type WorkflowDraft, workflowDraft } from "../contracts";
+import {
+  type JsonObject,
+  type WorkflowDraft,
+  workflowDraft,
+} from "../contracts";
 import { type AnyNode, defineNode, nodeList, z } from "../node-format";
 import { PublishError, prepareVersion } from "./publish";
 
 const anything = z.record(z.string(), z.json());
 
-function action(type: string, items: AnyNode["items"]) {
+function action(
+  type: string,
+  items: AnyNode["items"],
+  more: Pick<AnyNode, "neverFilled"> & {
+    branches?: string[] | ((settings: JsonObject) => string[]);
+  } = {},
+) {
   return defineNode({
     type,
     version: 1,
@@ -15,6 +25,7 @@ function action(type: string, items: AnyNode["items"]) {
     items,
     sideEffect: "none",
     run: () => ({ items: [] }),
+    ...more,
   });
 }
 
@@ -31,9 +42,17 @@ const nodes = nodeList({
   filter: action("filter", "one"),
   combine: action("combine", "merged"),
   send: action("send", "one"),
+  condition: action("condition", "one", { branches: ["true", "false"] }),
+  switch: action("switch", "one", {
+    branches: (settings) => Object.keys(settings.cases ?? {}),
+  }),
+  calculate: action("calculate", "one", { neverFilled: ["formula"] }),
 });
 
-/** Steps are named after their ids. Lines are written as `form > find > send`. */
+/**
+ * Steps are named after their ids. Lines are written as `form > find > send`, or
+ * as `check:true > send` for a line that leaves by a branch.
+ */
 function draft(
   steps: Record<string, [type: string, text?: string]>,
   ...paths: string[]
@@ -49,7 +68,10 @@ function draft(
     })),
     lines: paths.flatMap((path) => {
       const ids = path.split(" > ");
-      return ids.slice(1).map((to, i) => ({ from: ids[i], to }));
+      return ids.slice(1).map((next, i) => {
+        const [from, branch] = (ids[i] ?? "").split(":");
+        return { from, branch, to: next.split(":")[0] };
+      });
     }),
   });
 }
@@ -154,5 +176,86 @@ test("refuses steps, inputs and nodes that do not exist", () => {
     "“send” uses a step that no longer exists (gone).",
     "“send” uses the workflow input “town”, which does not exist.",
     "“odd” uses the node “missing” version 1, which does not exist.",
+  ]);
+});
+
+test("refuses a reference inside a formula, and allows one beside it", () => {
+  const workflow = (settings: WorkflowDraft["steps"][number]["settings"]) => {
+    const result = draft(
+      { form: ["form"], double: ["calculate"] },
+      "form > double",
+    );
+    for (const step of result.steps) {
+      if (step.id === "double") step.settings = settings;
+    }
+    return result;
+  };
+
+  expect(problems(workflow({ formula: "2 * @<form.price>@" }))).toEqual([
+    "“double” has a reference inside its setting “formula”, which is never filled in. Put the reference in a setting of its own, and use that one there.",
+  ]);
+  expect(
+    problems(workflow({ formula: "2 * price", price: "@<form.price>@" })),
+  ).toEqual([]);
+});
+
+test("refuses loops, and says once which steps are in each", () => {
+  const steps: Record<string, [string]> = {
+    form: ["form"],
+    a: ["filter"],
+    b: ["filter"],
+    c: ["filter"],
+    d: ["filter"],
+  };
+  expect(problems(draft(steps, "form > a > b > c > a", "c > d"))).toEqual([
+    "“a”, “b”, “c” make a loop, so they would never end.",
+  ]);
+  expect(problems(draft(steps, "form > a > a", "b > c > b"))).toEqual([
+    "“a” is joined to itself, so it would never end.",
+    "“b”, “c” make a loop, so they would never end.",
+  ]);
+  expect(
+    problems(draft(steps, "form > a > b > d", "a > c > d")),
+    "two ways that join again are not a loop",
+  ).toEqual([]);
+});
+
+test("refuses a line into a trigger", () => {
+  const workflow = draft(
+    { form: ["form"], send: ["send"], form2: ["form"] },
+    "form > send > form2",
+  );
+  expect(problems(workflow)).toEqual([
+    "“form2” starts the workflow, so no line can lead into it.",
+  ]);
+});
+
+test("refuses a line that leaves by a branch the node does not have", () => {
+  const steps: Record<string, [string]> = {
+    form: ["form"],
+    check: ["condition"],
+    sort: ["switch"],
+    send: ["send"],
+  };
+  const withCases = (...lines: string[]) => {
+    const result = draft(steps, ...lines);
+    for (const step of result.steps) {
+      if (step.id === "sort") step.settings = { cases: { paid: 1, due: 2 } };
+    }
+    return problems(result);
+  };
+
+  expect(
+    withCases("form > check:true > send", "check:false > sort:due > send"),
+  ).toEqual([]);
+  expect(
+    withCases("form > check:maybe > send", "check > sort:late > send"),
+  ).toEqual([
+    "The line from “check” to “send” leaves by the branch “maybe”, which does not exist.",
+    "The line from “check” to “sort” must say which branch it leaves by.",
+    "The line from “sort” to “send” leaves by the branch “late”, which does not exist.",
+  ]);
+  expect(withCases("form:true > send")).toEqual([
+    "The line from “form” to “send” leaves by the branch “true”, which does not exist.",
   ]);
 });
