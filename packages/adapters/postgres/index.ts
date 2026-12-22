@@ -3,3 +3,5 @@ export * from "./channels";
 export * from "./client";
 export { triggerStore } from "./triggers";
 export * from "./workflow-versions";
+export * from "./workflows";
+export * from "./workspaces";

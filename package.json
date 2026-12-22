@@ -12,6 +12,7 @@
   "scripts": {
     "postinstall": "npm run generate",
     "generate": "npm run generate -w @z8x/adapters && npm run generate -w @z8x/nodes",
+    "dev": "concurrently --kill-others --names web,worker --prefix-colors blue,green \"npm run dev:web\" \"npm run dev:worker\"",
     "dev:web": "npm run dev -w @z8x/web",
     "dev:worker": "npm run dev -w @z8x/worker",
     "build": "npm run generate && npm run check:layers && npm run build -w @z8x/worker && npm run build -w @z8x/web",
@@ -25,7 +26,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
+    "concurrently": "^10.1.0",
     "dependency-cruiser": "^18.9.1",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.16",

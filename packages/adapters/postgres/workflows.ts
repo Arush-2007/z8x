@@ -1,0 +1,175 @@
+import type { WorkflowDraft } from "@z8x/core/contracts";
+import type { Database } from "./client";
+
+export interface WorkflowSummary {
+  id: string;
+  name: string;
+  /** Triggers start only a workflow that is published. */
+  isPublished: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** One workflow, as its own workspace names it. */
+export interface WorkflowPlace {
+  workspaceId: string;
+  workflowId: string;
+}
+
+const summary = {
+  id: true,
+  name: true,
+  activeVersionId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const EMPTY_DRAFT: WorkflowDraft = { inputs: [], steps: [], lines: [] };
+
+/** The workflows changed last come first. A page after the last gives the last. */
+export async function listWorkflows(
+  database: Database,
+  {
+    workspaceId,
+    search,
+    page,
+    pageSize,
+  }: { workspaceId: string; search: string; page: number; pageSize: number },
+): Promise<{ workflows: WorkflowSummary[]; page: number; pages: number }> {
+  const where = {
+    workspaceId,
+    name: { contains: asTyped(search), mode: "insensitive" as const },
+  };
+  const count = await database.workflow.count({ where });
+  const pages = Math.max(1, Math.ceil(count / pageSize));
+  const shown = Math.min(Math.max(1, page), pages);
+  const rows = await database.workflow.findMany({
+    where,
+    select: summary,
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    skip: (shown - 1) * pageSize,
+    take: pageSize,
+  });
+  return { workflows: rows.map(asSummary), page: shown, pages };
+}
+
+/** Returns null if the workspace has no such workflow. */
+export async function readWorkflow(
+  database: Database,
+  { workspaceId, workflowId }: WorkflowPlace,
+): Promise<WorkflowSummary | null> {
+  if (!isUuid(workflowId)) return null;
+  const row = await database.workflow.findFirst({
+    where: { id: workflowId, workspaceId },
+    select: summary,
+  });
+  return row && asSummary(row);
+}
+
+export async function createWorkflow(
+  database: Database,
+  { workspaceId, name }: { workspaceId: string; name: string },
+): Promise<{ id: string }> {
+  return database.workflow.create({
+    data: { workspaceId, name, draft: EMPTY_DRAFT },
+    select: { id: true },
+  });
+}
+
+/** Returns false if the workspace has no such workflow. */
+export async function renameWorkflow(
+  database: Database,
+  { workspaceId, workflowId, name }: WorkflowPlace & { name: string },
+): Promise<boolean> {
+  if (!isUuid(workflowId)) return false;
+  const { count } = await database.workflow.updateMany({
+    where: { id: workflowId, workspaceId },
+    data: { name },
+  });
+  return count > 0;
+}
+
+/**
+ * Copies the draft under a new name. The copy is not published, so nothing
+ * starts it. Returns null if the workspace has no such workflow.
+ */
+export async function copyWorkflow(
+  database: Database,
+  { workspaceId, workflowId }: WorkflowPlace,
+): Promise<{ id: string; name: string } | null> {
+  const source = await readWorkflow(database, { workspaceId, workflowId });
+  if (!source) return null;
+  const alike = await database.workflow.findMany({
+    where: {
+      workspaceId,
+      name: { startsWith: asTyped(`${copyBaseName(source.name)}.`) },
+    },
+    select: { name: true },
+  });
+  const name = nextCopyName(
+    source.name,
+    alike.map((workflow) => workflow.name),
+  );
+  const [copy] = await database.$queryRaw<{ id: string; name: string }[]>`
+    INSERT INTO workflows (workspace_id, name, draft, runs_at_once)
+    SELECT workspace_id, ${name}, draft, runs_at_once FROM workflows
+    WHERE id = ${workflowId}::uuid AND workspace_id = ${workspaceId}::uuid
+    RETURNING id::text, name`;
+  return copy ?? null;
+}
+
+/**
+ * Deletes a workflow with its versions, triggers and run history. A worker that
+ * is running it finds its run gone and lets go. Returns false if the workspace
+ * has no such workflow.
+ */
+export async function deleteWorkflow(
+  database: Database,
+  { workspaceId, workflowId }: WorkflowPlace,
+): Promise<boolean> {
+  if (!isUuid(workflowId)) return false;
+  const { count } = await database.workflow.deleteMany({
+    where: { id: workflowId, workspaceId },
+  });
+  return count > 0;
+}
+
+/**
+ * The name that copies are numbered from: `Bills.2` is a copy of `Bills`. `.0`
+ * and `.1` are never given to a copy, so they belong to the name.
+ */
+export function copyBaseName(name: string): string {
+  const [, base, number] = name.match(/^(.+)\.(\d{1,9})$/s) ?? [];
+  return base && Number(number) >= 2 ? base : name;
+}
+
+/**
+ * `Bills`, `Bills.2`, `Bills.3` and so on. The number of a deleted copy is not
+ * given again while a later one exists.
+ */
+export function nextCopyName(name: string, existing: Iterable<string>): string {
+  const base = copyBaseName(name);
+  let highest = 1;
+  for (const other of existing) {
+    if (copyBaseName(other) !== base || other === base) continue;
+    highest = Math.max(highest, Number(other.slice(base.length + 1)));
+  }
+  return `${base}.${highest + 1}`;
+}
+
+const asSummary = ({
+  activeVersionId,
+  ...workflow
+}: Omit<WorkflowSummary, "isPublished"> & {
+  activeVersionId: string | null;
+}): WorkflowSummary => ({
+  ...workflow,
+  isPublished: activeVersionId !== null,
+});
+
+/** Prisma leaves the wildcards of `LIKE` in place, so `_` would match anything. */
+const asTyped = (search: string) => search.replace(/[\\%_]/g, "\\$&");
+
+/** Ids come from addresses, and Postgres refuses to compare any other text. */
+const isUuid = (id: string) =>
+  /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);

@@ -1,7 +1,9 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!apps/web/public"] },
   "formatter": { "indentStyle": "space" },
+  "css": { "parser": { "tailwindDirectives": true } },
   "linter": {
     "domains": { "next": "recommended", "react": "recommended" }
   },
