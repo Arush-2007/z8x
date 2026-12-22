@@ -1,0 +1,288 @@
+import type { z } from "zod";
+import type { CodeRunner } from "../contracts/code-runner";
+import type { HttpClient, HttpRequest } from "../contracts/http-client";
+import type { ResourceChange } from "../contracts/items";
+import type { Json, JsonObject } from "../contracts/json";
+import type { FailedItem, InputItem, OutputItem } from "./items";
+
+/** The saved sign-in a node needs. */
+export interface ConnectionNeed {
+  /** Such as `google` or `telegram`. */
+  app: string;
+  /** Only what this node needs, never more. */
+  scopes?: string[];
+}
+
+export interface Connection {
+  id: string;
+  app: string;
+  /** Such as an access token or a bot token. Never return or log these. */
+  secrets: Record<string, string>;
+}
+
+/** The only things a node may use to reach the outside. */
+export interface NodeTools {
+  http: HttpClient;
+  files: {
+    /** `id` comes from a workflow input or from `save` in an earlier step. */
+    read(id: string): Promise<{ name: string; data: Uint8Array }>;
+    save(file: {
+      name: string;
+      contentType: string;
+      data: Uint8Array;
+    }): Promise<{ id: string }>;
+  };
+  code: CodeRunner;
+  memory: {
+    /** Returns the keys that this step has remembered before. */
+    seen(keys: string[]): Promise<Set<string>>;
+  };
+}
+
+/** Why a step that waited is called again. */
+export type Resumed =
+  | { after: "wait" }
+  | {
+      after: "ask";
+      answer: "approved" | "rejected" | "expired";
+      /** The content as the person changed it, or null if they changed nothing. */
+      edits: Json;
+    };
+
+type Needed = ConnectionNeed | undefined;
+
+/** A connection when the node declares one, otherwise null. */
+type ConnectionFor<Need extends Needed> = Need extends ConnectionNeed
+  ? Connection
+  : null;
+
+export interface RunArgs<Input, Output, Need extends Needed = Needed> {
+  /** Never empty. A `write` receives at most `atOnce` items. */
+  items: InputItem<Input, Output>[];
+  connection: ConnectionFor<Need>;
+  tools: NodeTools;
+  /** Null the first time. Set when the step waited, or asked a person. */
+  resumed: Resumed | null;
+}
+
+/** Saved together with the result. */
+interface Extras {
+  /** Keys that `tools.memory.seen` reports from now on. */
+  remember?: string[];
+}
+
+/** Goes on with these items. An empty list ends this path of the workflow. */
+export interface ItemsResult<Output> {
+  outcome?: undefined;
+  items: (OutputItem<Output> | FailedItem)[];
+}
+
+/** What a node may ask of the engine. This list is fixed. */
+export type Outcome<Output> =
+  /** Sleeps until then, and calls the node again with `resumed`. */
+  | { outcome: "wait"; until: Date }
+  /** Asks a person, and calls the node again with their answer. */
+  | { outcome: "ask"; content: Json; expiresAt: Date }
+  /** Each item continues as its own run. */
+  | { outcome: "split"; items: OutputItem<Output>[] }
+  /** There is nothing to do. The run ends quietly, not as a failure. */
+  | { outcome: "stop" };
+
+export type NodeResult<Output> = (ItemsResult<Output> | Outcome<Output>) &
+  Extras;
+
+type Run<Input, Output, Need extends Needed, More = unknown> = (
+  args: RunArgs<Input, Output, Need>,
+) => Promise<NodeResult<Output> & More> | (NodeResult<Output> & More);
+
+/**
+ * One plain web request, described as data. Texts in it may hold
+ * `@<input.field>@`, `@<connection.secret>@` and `@<item.key>@`, and texts in
+ * `result` may also hold `@<response.body.field>@`. A text that is only one
+ * reference keeps the value's type. The engine sends it once per item.
+ */
+export interface RequestDescription {
+  method: HttpRequest["method"];
+  url: string;
+  query?: Record<string, string>;
+  headers?: Record<string, string>;
+  body?: Json;
+  /** The item to return. It must fit the `output` schema. */
+  result: JsonObject;
+}
+
+export interface WebhookRequest {
+  method: string;
+  headers: Record<string, string>;
+  query: Record<string, string>;
+  /** The exact bytes received, because signatures cover them. */
+  body: Uint8Array;
+}
+
+/** One start of a workflow, with the items its trigger gives. */
+export interface Started<Output> {
+  items: Output[];
+  /** The same if the app reports this event again, so it starts only one run. */
+  key: string;
+}
+
+export interface CheckArgs<Input, Need extends Needed = Needed> {
+  resource: string;
+  /** Every trigger watching this resource, so one read can serve them all. */
+  watchers: { id: string; input: Input }[];
+  /** Null the first time: only record what is there, and start nothing. */
+  snapshot: Json;
+  connection: ConnectionFor<Need>;
+  tools: Pick<NodeTools, "http">;
+}
+
+export interface CheckResult<Output> {
+  /** What was seen this time. The next check compares with it. */
+  snapshot: Json;
+  found: (Started<Output> & {
+    watcherId: string;
+    /** What changed, so that a workflow's own changes do not start it again. */
+    change: ResourceChange | null;
+  })[];
+}
+
+export type Start<Input, Output, Need extends Needed = Needed> =
+  | { kind: "manual" }
+  /** `cron` is a five-field expression, read in `timeZone`, such as Asia/Kolkata. */
+  | {
+      kind: "schedule";
+      schedule(input: Input): { cron: string; timeZone: string };
+    }
+  | {
+      kind: "webhook";
+      /** Checks that the request came from the app. `secret` is this trigger's own. */
+      verify(args: {
+        request: WebhookRequest;
+        input: Input;
+        secret: string | null;
+      }): boolean | Promise<boolean>;
+      /** Null when the request is genuine but should not start a run. */
+      read(args: {
+        request: WebhookRequest;
+        input: Input;
+      }): Started<Output> | null;
+      /** Whether the app sends a webhook again after we fail to answer. */
+      senderTriesAgain: boolean;
+    }
+  | {
+      kind: "check";
+      /** Names the watched resource. Begin with the app: `google-sheets:<id>`. */
+      resource(input: Input): string;
+      check(args: CheckArgs<Input, Need>): Promise<CheckResult<Output>>;
+    };
+
+interface Common<Input, Output, Need extends Needed> {
+  /** The name of the node's folder. */
+  type: string;
+  /**
+   * Raise it when the output changes, and keep the old version in the folder's
+   * list, because saved workflows still use it.
+   */
+  version: number;
+  name: string;
+  connection?: Need;
+  input: z.ZodType<Input>;
+  output: z.ZodType<Output>;
+  /**
+   * How many items the node gives.
+   * - `one` (the default): at most one for each item it receives. For a trigger,
+   *   one per run.
+   * - `many`: any number.
+   * - `merged`: one, made of all the items it receives. Return it with `merge`.
+   *
+   * Publishing uses this to check that every reference finds a single item.
+   */
+  items?: "one" | "many" | "merged";
+}
+
+type Trigger<Input, Output, Need extends Needed> = {
+  start: Start<Input, Output, Need>;
+  items?: "one" | "many";
+  request?: never;
+  run?: never;
+  sideEffect?: never;
+  ifUnsure?: never;
+  atOnce?: never;
+  branches?: never;
+};
+
+type ActionCommon = {
+  start?: never;
+  /**
+   * The ways out of a node that chooses a path, such as `["true", "false"]`.
+   * Each item then names its branch: `item.output(data, { branch: "true" })`.
+   * Use a function when the ways out depend on the settings.
+   */
+  branches?: string[] | ((settings: JsonObject) => string[]);
+};
+
+/** `sideEffect` decides when the engine saves the result. */
+type Action<Input, Output, Need extends Needed> = ActionCommon &
+  (
+    | ({
+        sideEffect: "none" | "read";
+        ifUnsure?: never;
+        atOnce?: never;
+      } & RequestOrRun<Input, Output, Need>)
+    /** Costs money or cannot be repeated, such as AI. Always returns its cost. */
+    | {
+        sideEffect: "paid";
+        ifUnsure?: never;
+        atOnce?: never;
+        request?: never;
+        run: Run<Input, Output, Need, { costUsd: number }>;
+      }
+    | ({
+        sideEffect: "write";
+        /**
+         * When nobody knows whether it was sent: `resend` if sending twice is
+         * harmless or the app ignores repeats, otherwise `ask` a person.
+         */
+        ifUnsure: "resend" | "ask";
+        /** Items sent together. Use 1 when a duplicate would embarrass the customer. */
+        atOnce?: number;
+      } & RequestOrRun<Input, Output, Need, { changed?: ResourceChange[] }>)
+  );
+
+type RequestOrRun<Input, Output, Need extends Needed, More = unknown> =
+  | { request: RequestDescription; run?: never }
+  | { run: Run<Input, Output, Need, More>; request?: never };
+
+export type NodeDefinition<
+  Input,
+  Output,
+  Need extends Needed = undefined,
+> = Common<Input, Output, Need> &
+  (Trigger<Input, Output, Need> | Action<Input, Output, Need>);
+
+/** Any node, for code that handles nodes without knowing their settings. */
+// biome-ignore lint/suspicious/noExplicitAny: each node has its own types
+export type AnyNode = NodeDefinition<any, any, any>;
+
+/** Items a `write` sends together when it does not say. */
+export const DEFAULT_AT_ONCE = 10;
+
+/** Describes one trigger, action or waiting step. Everything else reads this. */
+export function defineNode<
+  Input,
+  Output extends JsonObject,
+  const Need extends Needed = undefined,
+>(
+  node: NodeDefinition<Input, Output, Need>,
+): NodeDefinition<Input, Output, Need> {
+  if (!Number.isInteger(node.version) || node.version < 1) {
+    throw new Error(`${node.type}: version must be 1, 2, 3 and so on`);
+  }
+  if (
+    node.atOnce !== undefined &&
+    (!Number.isInteger(node.atOnce) || node.atOnce < 1)
+  ) {
+    throw new Error(`${node.type}: atOnce must be 1 or more`);
+  }
+  return node;
+}
