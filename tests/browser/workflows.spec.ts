@@ -11,7 +11,7 @@ test("a person creates, copies and deletes workflows", async ({ signedIn }) => {
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page).toHaveURL(/\/workflows\/[0-9a-f-]{36}$/);
   await expect(
-    page.getByRole("heading", { name: "Unpaid bills" }),
+    page.getByRole("button", { name: "Unpaid bills" }),
   ).toBeVisible();
 
   await page.getByRole("link", { name: "Workflows" }).click();

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./setup";
+import { addWorkflow, draftOf, expect, test } from "./setup";
 
 /**
  * The most JavaScript a page may download, in thousands of bytes, compressed as
@@ -7,6 +7,7 @@ import { expect, test } from "./setup";
  * what Next.js loads ahead for the links.
  */
 const limits = { "/login": 185, "/workflows": 245 };
+const EDITOR_LIMIT = 250;
 
 for (const [path, limit] of Object.entries(limits)) {
   test(`${path} downloads at most ${limit} kB of JavaScript`, async ({
@@ -20,6 +21,26 @@ for (const [path, limit] of Object.entries(limits)) {
     expect(bytes / 1000).toBeLessThanOrEqual(limit);
   });
 }
+
+test(`the editor downloads at most ${EDITOR_LIMIT} kB of JavaScript`, async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("large");
+  const draft = draftOf(
+    [
+      ["a", "manual-trigger", "MANUAL_TRIGGER_1"],
+      ["b", "condition", "CONDITION_1"],
+      ["c", "http-request", "HTTP_REQUEST_1"],
+    ],
+    ["a > b", "b:true > c"],
+  );
+  const { path } = await addWorkflow(database, "large", draft);
+  const bytes = await downloadedJavaScript(page, path);
+  console.log(`The editor: ${Math.round(bytes / 1000)} kB of JavaScript`);
+  await expect(page.getByText("HTTP_REQUEST_1")).toBeVisible();
+  expect(bytes / 1000).toBeLessThanOrEqual(EDITOR_LIMIT);
+});
 
 async function downloadedJavaScript(page: Page, path: string): Promise<number> {
   const browser = await page.context().newCDPSession(page);

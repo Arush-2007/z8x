@@ -1,5 +1,5 @@
-import { requireWorkspace } from "../../../auth/workspace";
-import { PageTitle } from "../../../components/page-title";
+import { requireWorkspace } from "../../../../auth/workspace";
+import { PageTitle } from "../../../../components/page-title";
 
 export default async function CredentialsPage() {
   await requireWorkspace();
