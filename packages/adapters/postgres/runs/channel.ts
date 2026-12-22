@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { WORK_CHANNEL } from "../channels";
-import { connectionOptions, impatientClient } from "../client";
+import { connectionOptions, ImpatientClient } from "../client";
 
 /**
  * The `NOTIFY` channel that says a run has saved something. Its message is the
@@ -21,13 +21,12 @@ export function listenForWork(
   url: string,
   callback: () => void,
 ): { close(): Promise<void> } {
-  const Client = impatientClient();
   let client: pg.Client | null = null;
   let timer: NodeJS.Timeout | undefined;
   let isClosed = false;
 
   const connect = () => {
-    const mine = new Client(connectionOptions(url));
+    const mine = new ImpatientClient(connectionOptions(url));
     client = mine;
     let isOver = false;
     const asking = setInterval(

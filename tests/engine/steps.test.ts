@@ -437,19 +437,23 @@ test("a write that threw cannot start another request", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const w = await t.workflow(
     await t.workspace(),
-    [["send", "late", n("begin")]],
-    ["begin > send"],
+    [
+      ["send", "late", n("begin")],
+      ["read", "rows", { count: "1", size: "1" }],
+    ],
+    ["begin > send", "begin > read"],
   );
-  let sent = 0;
+  const methods: string[] = [];
   work({
-    answer: () => {
-      sent += 1;
+    // The run is still busy with the next step when the node tries to send.
+    answer: async ({ method }) => {
+      methods.push(method);
+      await pause(200);
       return undefined;
     },
   });
-  expect((await runToEnd(w)).run.status).toBe("failed");
-  await pause(100);
-  expect(sent).toBe(0);
+  expect((await runToEnd(w)).run.status).toBe("done_with_errors");
+  expect(methods).toEqual(["GET"]);
 });
 
 test("what was paid for is saved before the wait for a retry", async () => {

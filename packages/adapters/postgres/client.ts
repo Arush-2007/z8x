@@ -17,7 +17,10 @@ const LONGEST_STATEMENT_MS = 8_000;
 export function connectDatabase(url: string): Database {
   const config: pg.PoolConfig = {
     ...connectionOptions(url),
-    Client: impatientClient(),
+    // When the first query on a dead connection gives up, the ones that were
+    // idle all that time are gone too. Otherwise each would cost another wait.
+    idleTimeoutMillis: LONGEST_QUERY_MS,
+    Client: ImpatientClient,
   };
   return new PrismaClient({ adapter: new PrismaPg(config) });
 }
@@ -30,55 +33,34 @@ export const connectionOptions = (url: string) => ({
 });
 
 /**
- * A client that closes its connection when a query gets no answer in time, so
- * that a broken one never goes back to the pool. The idle ones that were last
- * heard from before that query are most likely broken as well. They are closed
- * too, or each would cost another wait.
+ * Closes its connection when a query gets no answer in time, so that a broken
+ * one never goes back to the pool.
  */
-export function impatientClient(limitMs = LONGEST_QUERY_MS): typeof pg.Client {
-  const open = new Set<ImpatientClient>();
+export class ImpatientClient extends pg.Client {
+  private timer: NodeJS.Timeout | undefined;
 
-  class ImpatientClient extends pg.Client {
-    private timer: NodeJS.Timeout | undefined;
-    private lastHeardAt = Date.now();
-
-    constructor(config?: string | pg.ClientConfig) {
-      super(config);
-      open.add(this);
-      // Every query has its answer.
-      this.on("drain", () => {
-        clearTimeout(this.timer);
-        this.timer = undefined;
-        this.lastHeardAt = Date.now();
-      });
-      this.on("end", () => {
-        clearTimeout(this.timer);
-        open.delete(this);
-      });
-    }
-
-    // `query` can be called in many ways, and all of them go through unchanged.
-    override query(...args: unknown[]): never {
-      const askedAt = Date.now();
-      this.timer ??= setTimeout(() => {
-        for (const client of open) {
-          if (client === this || client.isSilentSince(askedAt)) client.drop();
-        }
-      }, limitMs);
-      return Reflect.apply(super.query, this, args) as never;
-    }
-
-    private isSilentSince(time: number): boolean {
-      return this.timer === undefined && this.lastHeardAt < time;
-    }
-
-    /** Closes the connection without asking the other side. */
-    private drop() {
-      const { connection } = this as unknown as {
-        connection: { stream: { destroy(): void } };
-      };
-      connection.stream.destroy();
-    }
+  constructor(config?: string | pg.ClientConfig) {
+    super(config);
+    const stopWaiting = () => {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    };
+    // Every query has its answer, or none can come any more.
+    this.on("drain", stopWaiting);
+    this.on("end", stopWaiting);
   }
-  return ImpatientClient;
+
+  // `query` can be called in many ways, and all of them go through unchanged.
+  override query(...args: unknown[]): never {
+    this.timer ??= setTimeout(() => this.drop(), LONGEST_QUERY_MS);
+    return Reflect.apply(super.query, this, args) as never;
+  }
+
+  /** Closes the connection without asking the other side. */
+  private drop() {
+    const { connection } = this as unknown as {
+      connection: { stream: { destroy(): void } };
+    };
+    connection.stream.destroy();
+  }
 }
