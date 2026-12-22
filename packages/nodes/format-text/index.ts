@@ -1,4 +1,4 @@
-import { defineNode, z } from "@z8x/core/node-format";
+import { defineNode, shown, z } from "@z8x/core/node-format";
 
 const changes = {
   none: (text: string) => text,
@@ -15,13 +15,47 @@ export default defineNode({
   type: "format-text",
   version: 1,
   name: "Format text",
-  input: z.object({
-    text: z.string("Write a text"),
-    change: z
-      .enum(["none", "upper", "lower", "trim"], "Choose a change from the list")
-      .default("none"),
-  }),
-  output: z.object({ text: z.string() }),
+  description:
+    "Write a text with values from earlier steps, and change its case",
+  icon: "case-sensitive",
+  input: z
+    .object({
+      text: z.string("Write a text").meta(
+        shown({
+          title: "Text",
+          description:
+            "Type a text, or insert a reference to a previous node with the { } button.",
+          field: {
+            kind: "long-text",
+            placeholder: "Hello @<GOOGLE_FORM_1.responses.Name>@",
+          },
+        }),
+      ),
+      change: z
+        .enum(
+          ["none", "upper", "lower", "trim"],
+          "Choose a change from the list",
+        )
+        .default("none")
+        .meta(
+          shown({
+            title: "Change",
+            field: {
+              kind: "choice",
+              names: {
+                none: "Leave as it is",
+                upper: "UPPER CASE",
+                lower: "lower case",
+                trim: "Remove spaces at both ends",
+              },
+            },
+          }),
+        ),
+    })
+    .describe(
+      "Write a text for the next steps. It is available downstream as text.",
+    ),
+  output: z.object({ text: z.string().meta(shown({ title: "Text" })) }),
   sideEffect: "none",
   run: ({ items }) => ({
     items: items.map((item) =>

@@ -5,6 +5,7 @@ import {
   NodeError,
   type NodeTools,
   PermanentError,
+  shown,
   TemporaryError,
   z,
 } from "@z8x/core/node-format";
@@ -12,53 +13,154 @@ import { withNumbers } from "./number-fields";
 
 const most = limits.mostSecondsPerWebRequest;
 
-const input = z.object({
-  method: z.enum(
-    ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    "Choose a method, such as GET or POST",
-  ),
-  url: z
-    .string("Write the web address to call")
-    .regex(
-      /^https?:\/\/\S/i,
-      "The web address must start with https:// or http://",
-    ),
-  /** Added to the address, with special characters made safe. */
-  query: z.record(z.string(), z.string()).default({}),
-  headers: z.record(z.string(), z.string()).default({}),
-  /**
-   * Fields, which are always sent as correct JSON, or a text that is sent as it
-   * is. A filled-in value can add fields to a JSON text, so write a text only
-   * with values that the customer trusts.
-   */
-  body: z.json().optional(),
-  /**
-   * Filled-in values are sent as text. The fields listed here are sent as
-   * numbers instead, such as `amount` or `items.0.price`.
-   */
-  numberFields: z
-    .array(z.string("Write the name of a field"), "List the fields by name")
-    .default([]),
-  timeoutSeconds: z.coerce
-    .number("The time limit must be a number of seconds")
-    .min(1, "The time limit must be at least 1 second")
-    .max(most, `The time limit can be at most ${most} seconds`)
-    .default(limits.secondsPerWebRequest),
-});
+/** These settings do nothing for a GET, because it sends no body. */
+const withBody = {
+  setting: "method",
+  values: ["POST", "PUT", "PATCH", "DELETE"],
+};
+
+const input = z
+  .object({
+    method: z
+      .enum(
+        ["GET", "POST", "PUT", "PATCH", "DELETE"],
+        "Choose a method, such as GET or POST",
+      )
+      .meta(
+        shown({
+          title: "Method",
+          description: "The HTTP method to use for this request",
+          field: {
+            kind: "choice",
+            names: {
+              GET: "GET",
+              POST: "POST",
+              PUT: "PUT",
+              PATCH: "PATCH",
+              DELETE: "DELETE",
+            },
+          },
+        }),
+      ),
+    url: z
+      .string("Write the web address to call")
+      .regex(
+        /^https?:\/\/\S/i,
+        "The web address must start with https:// or http://",
+      )
+      .meta(
+        shown({
+          title: "Endpoint URL",
+          description:
+            "Type a fixed URL, or insert references to previous nodes with the { } button.",
+          field: {
+            kind: "text",
+            placeholder:
+              "https://api.example.com/users/@<HTTP_REQUEST_1.body.id>@",
+          },
+        }),
+      ),
+    /**
+     * Fields, which are always sent as correct JSON, or a text that is sent as it
+     * is. A filled-in value can add fields to a JSON text, so write a text only
+     * with values that the customer trusts.
+     */
+    body: z
+      .json()
+      .optional()
+      .meta(
+        shown({
+          title: "Request Body",
+          description:
+            "JSON with values from previous nodes, inserted with the { } button.",
+          field: {
+            kind: "json",
+            placeholder:
+              '{\n  "userId": "@<HTTP_REQUEST_1.body.id>@",\n  "name": "@<HTTP_REQUEST_1.body.name>@"\n}',
+            showWhen: withBody,
+          },
+        }),
+      ),
+    timeoutSeconds: z.coerce
+      .number("The time limit must be a number of seconds")
+      .min(1, "The time limit must be at least 1 second")
+      .max(most, `The time limit can be at most ${most} seconds`)
+      .default(limits.secondsPerWebRequest)
+      .meta(
+        shown({
+          title: "Timeout (seconds)",
+          description: `How long to wait for this API before giving up. Raise it for slow APIs. Max ${most}s.`,
+          field: { kind: "number" },
+        }),
+      ),
+    /** Added to the address, with special characters made safe. */
+    query: z
+      .record(z.string(), z.string())
+      .default({})
+      .meta(
+        shown({
+          title: "Query parameters",
+          description: "Added to the end of the URL.",
+          field: { kind: "name-and-value", group: "More options" },
+        }),
+      ),
+    headers: z
+      .record(z.string(), z.string())
+      .default({})
+      .meta(
+        shown({
+          title: "Headers",
+          field: { kind: "name-and-value", group: "More options" },
+        }),
+      ),
+    /**
+     * Filled-in values are sent as text. The fields listed here are sent as
+     * numbers instead, such as `amount` or `items.0.price`.
+     */
+    numberFields: z
+      .array(
+        z.string("Write the name of a field").meta(
+          shown({
+            title: "Field",
+            field: { kind: "text", placeholder: "items.0.price" },
+          }),
+        ),
+        "List the fields by name",
+      )
+      .default([])
+      .meta(
+        shown({
+          title: "Send as numbers",
+          description:
+            "Values from previous nodes are sent as text. The fields of the body listed here are sent as numbers instead.",
+          field: {
+            kind: "list",
+            itemName: "field",
+            group: "More options",
+            showWhen: withBody,
+          },
+        }),
+      ),
+  })
+  .describe("Configure settings for the HTTP Request node.");
 type Input = z.infer<typeof input>;
 
 /** Calls any web address, once for each item. */
 export default defineNode({
   type: "http-request",
   version: 1,
-  name: "HTTP request",
+  name: "HTTP Request",
+  description: "Makes an HTTP request",
+  icon: "globe",
   input,
   output: z.object({
-    status: z.number(),
+    status: z.number().meta(shown({ title: "Status code" })),
     /** The names are in lower case. */
-    headers: z.record(z.string(), z.string()),
+    headers: z
+      .record(z.string(), z.string())
+      .meta(shown({ title: "Response headers" })),
     /** Parsed when the answer is JSON, otherwise its text. */
-    body: z.json(),
+    body: z.json().meta(shown({ title: "Response body" })),
   }),
   sideEffect: "write",
   ifUnsure: "ask",

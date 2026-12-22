@@ -1,6 +1,8 @@
 /** Tables, queries, `TriggerStore`, and later `RunStore`, `ConnectionStore` and `Memory`. */
 export * from "./channels";
 export * from "./client";
+export * from "./drafts";
+export { runAgain, type StartAnswer, stopRun } from "./runs-by-hand";
 export { triggerStore } from "./triggers";
 export * from "./workflow-versions";
 export * from "./workflows";

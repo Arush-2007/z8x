@@ -33,7 +33,7 @@ apps/web                      Next.js: the website, the editor and incoming webh
 apps/worker                   Starts startRunLoop and startTriggerLoop. Needs no change to fill them in
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
-packages/core/triggers        The trigger loop (empty)
+packages/core/triggers        The trigger loop, the webhook intake and schedule times
 packages/core/limits          Every limit, one entry each
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
 packages/core/references      @<step.field>@: filling them in, and checking them and the lines at publish time
@@ -42,7 +42,9 @@ packages/adapters/postgres    Prisma schema, migrations, client, queries and the
 packages/adapters/postgres/runs         The queue and the step results, in single statements
 packages/adapters/postgres/connections  Reads saved sign-ins, still sealed
 packages/adapters/local       Files on disk
-packages/adapters/aws, google, http, sandbox   Empty until their adapters are built
+packages/adapters/http        The web client that every node uses
+packages/adapters/sandbox     Runs customer code on threads of its own
+packages/adapters/aws, google   Empty until their adapters are built
 packages/nodes/<type>         One node. The folder's name is the node's type
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
 tests                         Tests that need a database or several packages
@@ -66,4 +68,5 @@ Other tests sit next to the code they test, as `*.test.ts`.
 1. Make the folder `packages/nodes/<type>` with an `index.ts` that exports `defineNode({...})` by default. `format-text` is an example.
 2. Import only from `@z8x/core`, including `z`. The build fails otherwise.
 3. Name every setting that is a formula or code in `neverFilled`, and take the values it uses in separate settings.
-4. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.
+4. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app.
+5. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.

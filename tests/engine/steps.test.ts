@@ -573,10 +573,10 @@ test("saves keys, changes and cost together with the result", async () => {
     await t.workspace(),
     [
       ["think", "think", n("begin")],
-      ["think-more", "think", n("begin")],
+      ["think_more", "think", n("begin")],
       ["write", "write", n("begin")],
     ],
-    ["begin > think", "think > think-more", "think-more > write"],
+    ["begin > think", "think > think_more", "think_more > write"],
   );
   work();
   const { id, run } = await runToEnd(w, numbers(2));
@@ -937,7 +937,7 @@ test("a stop request ends the run before the next send", async () => {
 
 test("ten failures in a row pause the workflow, but not those of test runs", async () => {
   const workspace = await t.workspace();
-  const steps = [["pass", "pass", { n: "none" }]] as never;
+  const steps = [["pass", "pass", { n: "none @<begin.n>@" }]] as never;
   const real = await t.workflow(workspace, steps, ["begin > pass"]);
   const tried = await t.workflow(workspace, steps, ["begin > pass"], {
     isPrivate: true,

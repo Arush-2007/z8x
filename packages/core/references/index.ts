@@ -1,3 +1,5 @@
+export * from "./check-settings";
 export * from "./publish";
 export * from "./reference";
 export * from "./resolve";
+export * from "./step-names";

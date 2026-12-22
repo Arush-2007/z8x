@@ -1,4 +1,4 @@
-import { defineNode, z } from "@z8x/core/node-format";
+import { defineNode, shown, z } from "@z8x/core/node-format";
 
 const SIGNATURE = "x-z8x-signature";
 
@@ -13,18 +13,36 @@ const NOT_KEPT = ["authorization", "proxy-authorization", "cookie", SIGNATURE];
 export default defineNode({
   type: "webhook-trigger",
   version: 1,
-  name: "Webhook",
-  input: z.object({
-    checkSignature: z
-      .boolean("Choose whether to check signatures")
-      .default(false),
-  }),
+  name: "Webhook Trigger",
+  description: "Runs the flow when its unique URL receives a POST request",
+  icon: "webhook",
+  input: z
+    .object({
+      checkSignature: z
+        .boolean("Choose whether to check signatures")
+        .default(false)
+        .meta(
+          shown({
+            title: "Require a signature",
+            description:
+              "Off: anyone who learns this URL can run the workflow. On: unsigned requests are rejected. Turn this on once your sender is signing.",
+            field: { kind: "yes-no" },
+          }),
+        ),
+    })
+    .describe(
+      "Send a POST request to this URL to run the workflow. The request body is available to downstream nodes as body.",
+    ),
   output: z.object({
     /** Parsed when it is JSON, otherwise its text. */
-    body: z.json(),
+    body: z.json().meta(shown({ title: "Request body (JSON)" })),
     /** The names are in lower case. */
-    headers: z.record(z.string(), z.string()),
-    query: z.record(z.string(), z.string()),
+    headers: z
+      .record(z.string(), z.string())
+      .meta(shown({ title: "Request headers" })),
+    query: z
+      .record(z.string(), z.string())
+      .meta(shown({ title: "Query parameters" })),
   }),
   start: {
     kind: "webhook",
@@ -52,7 +70,7 @@ ${address}
 
 If your program may send the same event twice, add the header Idempotency-Key with the event's own id. Only the first one starts a run.
 
-If you turn on “check signature”, also add this header to every request:
+If you turn on “Require a signature”, also add this header to every request:
 X-Z8x-Signature: sha256=<signature>
 The signature is the HMAC-SHA256 of the exact body, written as hex. The key is this secret, used as plain text:
 ${secret}`,

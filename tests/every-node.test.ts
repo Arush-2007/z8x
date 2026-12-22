@@ -1,8 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createCodeRunner } from "@z8x/adapters/sandbox";
+import type { JsonObject } from "@z8x/core/contracts";
 import {
   type AnyNode,
   BusyError,
+  type DescribedSchema,
+  describeNodes,
+  type Field,
   failureOf,
   inputItems,
   NoAnswerError,
@@ -72,6 +76,65 @@ async function exampleOf({ type }: AnyNode) {
   return example.parse(written);
 }
 
+/** Fails for a setting that a panel could not show, also inside a list. */
+function checkSettings(
+  { properties = {} }: DescribedSchema,
+  { place, except }: { place: string; except?: string },
+) {
+  for (const [name, schema] of Object.entries(properties)) {
+    if (name === except) continue;
+    const setting = `${place}.${name}`;
+    checkSetting(schema, setting);
+    const { showWhen } = schema.field ?? {};
+    if (!showWhen) continue;
+    const other = properties[showWhen.setting];
+    expect(other, `${setting}: no setting ${showWhen.setting}`).toBeDefined();
+    if (other?.enum) {
+      expect(other.enum, setting).toEqual(
+        expect.arrayContaining(showWhen.values),
+      );
+    }
+  }
+}
+
+function checkSetting(schema: DescribedSchema, setting: string) {
+  const { title, field } = schema;
+  expect(title, `${setting} needs a title`).toBeTruthy();
+  if (!field) throw new Error(`${setting} needs a field with a kind`);
+  expect(fits[field.kind](schema), `${setting} is no ${field.kind}`).toBe(true);
+
+  if (field.kind === "choice") {
+    const options = [...(schema.enum as string[])];
+    expect(Object.keys(field.names).sort(), setting).toEqual(options.sort());
+  }
+  if (field.kind === "list") {
+    const items = schema.items ?? {};
+    if (!items.properties) return checkSetting(items, `${setting}[]`);
+    if (field.idSetting) {
+      expect(items.properties, setting).toHaveProperty(field.idSetting);
+    }
+    checkSettings(items, { place: `${setting}[]`, except: field.idSetting });
+  }
+}
+
+const isText = ({ type }: DescribedSchema) => type === "string";
+
+/** Whether the value that each kind of field makes is one the schema takes. */
+const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
+  text: isText,
+  "long-text": isText,
+  code: isText,
+  formula: isText,
+  schedule: isText,
+  "time-zone": isText,
+  number: ({ type }) => type === "number" || type === "integer",
+  "yes-no": ({ type }) => type === "boolean",
+  choice: (schema) => Array.isArray(schema.enum),
+  "name-and-value": ({ additionalProperties }) => Boolean(additionalProperties),
+  list: ({ type }) => type === "array",
+  json: () => true,
+};
+
 const code = createCodeRunner();
 type Send = NodeTools["http"]["send"];
 
@@ -116,6 +179,23 @@ const newest = nodes.all.filter(
 describe.each(newest.map((node) => [node.type, node] as const))(
   "%s",
   (_type, node) => {
+    test("a screen has everything it needs to show it", () => {
+      const [described] = describeNodes({ all: [node], find: () => node });
+      if (!described) throw new Error("It has no description");
+      const { name, description, icon, input, output } = described;
+      expect(name, "it needs a name").toBeTruthy();
+      expect(description, "it needs a description").toMatch(/^\S[^\n]*$/);
+      expect(icon, "it needs an icon").toMatch(/^[a-z0-9-]+(\.svg)?$/);
+      expect(input.description, "add .describe() to its input").toBeTruthy();
+
+      checkSettings(input, { place: "input" });
+      for (const [field, { title }] of Object.entries(
+        output.properties ?? {},
+      )) {
+        expect(title, `output.${field} needs a title`).toBeTruthy();
+      }
+    });
+
     test("bad settings give a clear error", async () => {
       const { badSettings } = await exampleOf(node);
       if (!badSettings) {
@@ -214,6 +294,20 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       const { branches } = node;
       test("names its branches even when settings are missing", () => {
         expect(branches({})).toBeInstanceOf(Array);
+      });
+    }
+
+    if (node.branchNames) {
+      test("has a name for each branch, and for no other", async () => {
+        const { settings } = await exampleOf(node);
+        for (const saved of [{}, settings as JsonObject]) {
+          const ways =
+            typeof node.branches === "function"
+              ? node.branches(saved)
+              : node.branches;
+          const names = node.branchNames?.(saved) ?? {};
+          expect(Object.keys(names).sort()).toEqual([...(ways ?? [])].sort());
+        }
       });
     }
   },

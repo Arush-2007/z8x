@@ -134,6 +134,9 @@ model Workflow {
   name            String
   /// A `WorkflowDraft` from `packages/core/contracts`, saved as people edit.
   draft           Json
+  /// Goes up with every save of the draft, so that a tab with an older one
+  /// cannot save over it.
+  draftRevision   Int       @default(0) @map("draft_revision")
   /// The version that triggers start. Null while nothing is published.
   activeVersionId String?   @unique @map("active_version_id") @db.Uuid
   /// Triggers do not start a paused workflow.
