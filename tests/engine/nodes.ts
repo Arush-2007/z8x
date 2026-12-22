@@ -1,0 +1,225 @@
+import { defineNode, merge, nodeList, z } from "@z8x/core/node-format";
+
+export interface NodeOptions {
+  /** Stands for a deploy that changed the code: cheap nodes turn their items around. */
+  turnedAround?: boolean;
+}
+
+const number = z.object({ n: z.coerce.number() });
+
+/** Small nodes for the engine's tests. Everything they send goes to `http`. */
+export function testNodes({ turnedAround = false }: NodeOptions = {}) {
+  const ordered = <Item>(items: Item[]) =>
+    turnedAround ? items.toReversed() : items;
+
+  const send = (type: string, ifUnsure: "ask" | "resend", atOnce?: number) =>
+    defineNode({
+      type,
+      version: 1,
+      name: type,
+      input: number,
+      output: z.object({ n: z.number(), sent: z.boolean() }),
+      sideEffect: "write",
+      ifUnsure,
+      atOnce,
+      run: async ({ items, tools }) => ({
+        items: await Promise.all(
+          items.map(async (item) => {
+            try {
+              await tools.http.send({
+                method: "POST",
+                url: `https://outside.test/${type}`,
+                body: { key: item.key, n: item.input.n },
+              });
+              return item.output({ n: item.input.n, sent: true });
+            } catch (error) {
+              return item.fail(error as never);
+            }
+          }),
+        ),
+      }),
+    });
+
+  return nodeList({
+    begin: defineNode({
+      type: "begin",
+      version: 1,
+      name: "Begin",
+      input: z.object({}),
+      output: number,
+      items: "many",
+      start: { kind: "manual" },
+    }),
+    pass: defineNode({
+      type: "pass",
+      version: 1,
+      name: "Pass",
+      input: number,
+      output: number,
+      sideEffect: "none",
+      run: ({ items }) => ({
+        items: ordered(items).map((item) => item.output(item.input)),
+      }),
+    }),
+    sort: defineNode({
+      type: "sort",
+      version: 1,
+      name: "Even or odd",
+      input: number,
+      output: number,
+      branches: ["even", "odd"],
+      sideEffect: "none",
+      run: ({ items }) => ({
+        items: ordered(items).map((item) =>
+          item.output(item.input, {
+            // Changed code also sends every item the other way.
+            branch: (item.input.n % 2 === 0) !== turnedAround ? "even" : "odd",
+          }),
+        ),
+      }),
+    }),
+    sum: defineNode({
+      type: "sum",
+      version: 1,
+      name: "Sum",
+      input: number,
+      output: number,
+      items: "merged",
+      sideEffect: "none",
+      run: ({ items }) => ({
+        items: [
+          merge(items, {
+            n: items.reduce((all, { input }) => all + input.n, 0),
+          }),
+        ],
+      }),
+    }),
+    /** Gives this many rows, each with some text to make it heavier. */
+    rows: defineNode({
+      type: "rows",
+      version: 1,
+      name: "Rows",
+      input: z.object({ count: z.coerce.number(), size: z.coerce.number() }),
+      output: z.object({ n: z.number(), text: z.string() }),
+      items: "many",
+      sideEffect: "read",
+      run: async ({ items, tools }) => {
+        await tools.http.send({
+          method: "GET",
+          url: "https://outside.test/rows",
+        });
+        return {
+          items: items.flatMap((item) =>
+            ordered(
+              Array.from({ length: item.input.count }, (_, n) =>
+                item.output({ n, text: "x".repeat(item.input.size) }),
+              ),
+            ),
+          ),
+        };
+      },
+    }),
+    think: defineNode({
+      type: "think",
+      version: 1,
+      name: "Think",
+      input: number,
+      output: number,
+      sideEffect: "paid",
+      run: async ({ items, tools }) => {
+        await tools.http.send({
+          method: "POST",
+          url: "https://outside.test/think",
+        });
+        return {
+          items: items.map((item) => item.output(item.input)),
+          costUsd: 0.25,
+        };
+      },
+    }),
+    /** Remembers what it sent, and says what it changed. */
+    write: defineNode({
+      type: "write",
+      version: 1,
+      name: "Write",
+      input: number,
+      output: number,
+      sideEffect: "write",
+      ifUnsure: "ask",
+      run: ({ items }) => ({
+        items: items.map((item) => item.output(item.input)),
+        remember: items.map(({ input }) => `seen ${input.n}`),
+        changed: items.map(({ input }) => ({
+          resource: "sheet:1",
+          place: `A${input.n}`,
+          value: input.n === 0 ? null : input.n,
+        })),
+      }),
+    }),
+    halt: defineNode({
+      type: "halt",
+      version: 1,
+      name: "Halt",
+      input: z.object({ outcome: z.string() }),
+      output: number,
+      sideEffect: "none",
+      run: ({ items }) => {
+        switch (items[0]?.input.outcome) {
+          case "wait":
+            return { outcome: "wait", until: new Date() };
+          case "ask":
+            return { outcome: "ask", content: "?", expiresAt: new Date() };
+          case "split":
+            return { outcome: "split", items: [] };
+          case "break":
+            throw new TypeError("a mistake in the node");
+          default:
+            return { outcome: "stop" };
+        }
+      },
+    }),
+    signed: defineNode({
+      type: "signed",
+      version: 1,
+      name: "Signed",
+      connection: { app: "example" },
+      input: number,
+      output: z.object({ token: z.string() }),
+      sideEffect: "read",
+      run: async ({ items, connection, tools }) => {
+        await tools.http.send({
+          method: "GET",
+          url: "https://outside.test/me",
+        });
+        return {
+          items: items.map((item) =>
+            item.output({ token: connection.secrets.token ?? "" }),
+          ),
+        };
+      },
+    }),
+    request: defineNode({
+      type: "request",
+      version: 1,
+      name: "Request",
+      connection: { app: "example" },
+      input: z.object({ to: z.string(), n: z.coerce.number() }),
+      output: z.object({ id: z.number(), text: z.string() }),
+      sideEffect: "write",
+      ifUnsure: "ask",
+      request: {
+        method: "POST",
+        url: "https://outside.test/bot@<connection.token>@/to/@<input.to>@",
+        headers: { "Idempotency-Key": "@<item.key>@" },
+        body: { n: "@<input.n>@", text: "Number @<input.n>@" },
+        result: {
+          id: "@<response.body.id>@",
+          text: "Sent as @<response.body.id>@",
+        },
+      },
+    }),
+    ask: send("ask", "ask"),
+    safe: send("safe", "resend"),
+    "one-by-one": send("one-by-one", "ask", 1),
+  });
+}
