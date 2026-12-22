@@ -1,24 +1,37 @@
-import { defineNode, PermanentError, z } from "@z8x/core/node-format";
+import { defineNode, PermanentError, shown, z } from "@z8x/core/node-format";
 import { isSigned } from "@z8x/core/triggers";
 import { formScript, SIGNATURE_HEADER } from "./script";
 
 const answers = z.object({
-  formId: z.string(),
-  formTitle: z.string(),
-  responseId: z.string().min(1),
-  timestamp: z.string(),
+  formId: z.string().meta(shown({ title: "Form ID" })),
+  formTitle: z.string().meta(shown({ title: "Form title" })),
+  responseId: z
+    .string()
+    .min(1)
+    .meta(shown({ title: "Response ID" })),
+  timestamp: z.string().meta(shown({ title: "Submitted at" })),
   /** Empty unless the form collects email addresses. */
-  respondentEmail: z.string(),
+  respondentEmail: z
+    .string()
+    .meta(shown({ title: "Respondent email (if collected)" })),
   /** By question. A question with many answers has a list. */
-  responses: z.record(z.string(), z.json()),
+  responses: z
+    .record(z.string(), z.json())
+    .meta(shown({ title: "All responses (raw)" })),
 });
 
 /** Starts a workflow for every answer to a Google Form. */
 export default defineNode({
   type: "google-form",
   version: 1,
-  name: "Google Form",
-  input: z.object({}),
+  name: "Google Form Trigger",
+  description: "Runs the flow when a Google Form is submitted",
+  icon: "googleform.svg",
+  input: z
+    .object({})
+    .describe(
+      "Add a small Apps Script to the form so each submission starts this workflow.",
+    ),
   output: answers,
   start: {
     kind: "webhook",

@@ -196,8 +196,17 @@ interface Common<Input, Output, Need extends Needed> {
    */
   version: number;
   name: string;
+  /** One line for the node picker. */
+  description: string;
+  /** The name of a Lucide icon, such as `globe`, or of a file in `public/logos`. */
+  icon: string;
   connection?: Need;
+  /**
+   * The settings. The panel is built from this schema: `.meta(shown({...}))` says
+   * how each setting looks, and `.describe()` on the whole is the text at the top.
+   */
   input: z.ZodType<Input>;
+  /** Each field needs a title, for the variable picker and the run's history. */
   output: z.ZodType<Output>;
   /**
    * How many items the node gives.
@@ -226,6 +235,7 @@ type Trigger<Input, Output, Need extends Needed> = {
   ifUnsure?: never;
   atOnce?: never;
   branches?: never;
+  branchNames?: never;
 };
 
 type ActionCommon = {
@@ -237,6 +247,12 @@ type ActionCommon = {
    * saved, so it must cope with one that is missing.
    */
   branches?: string[] | ((settings: JsonObject) => string[]);
+  /**
+   * What people read for each branch, such as the name of a case. The engine does
+   * not use it. It gets the settings as `branches` does. A branch without a name
+   * is shown as it is.
+   */
+  branchNames?(settings: JsonObject): Record<string, string>;
 };
 
 /** `sideEffect` decides when the engine saves the result. */

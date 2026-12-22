@@ -14,27 +14,33 @@ export interface Reference {
   path: string;
 }
 
-/** Replaces every reference in a text. */
+/** Replaces every reference in a text. `written` is the reference as it stands there. */
 export function replaceReferences(
   text: string,
-  replacement: (reference: Reference) => string,
+  replacement: (reference: Reference, written: string) => string,
 ): string {
-  return text.replace(REFERENCE, (_whole, inside: string) =>
-    replacement(parse(inside)),
+  return text.replace(REFERENCE, (written, inside: string) =>
+    replacement(parse(inside), written),
+  );
+}
+
+/** Every text in a step's settings, with its place, such as `cases.0.value`. */
+export function textsIn(
+  settings: unknown,
+  place = "",
+): { place: string; text: string }[] {
+  if (typeof settings === "string") return [{ place, text: settings }];
+  if (settings === null || typeof settings !== "object") return [];
+  return Object.entries(settings).flatMap(([key, value]) =>
+    textsIn(value, place === "" ? key : `${place}.${key}`),
   );
 }
 
 /** Finds every reference in a step's settings, however deep. */
 export function referencesIn(settings: unknown): Reference[] {
-  if (typeof settings === "string") {
-    return [...settings.matchAll(REFERENCE)].map(([, inside = ""]) =>
-      parse(inside),
-    );
-  }
-  if (settings !== null && typeof settings === "object") {
-    return Object.values(settings).flatMap(referencesIn);
-  }
-  return [];
+  return textsIn(settings).flatMap(({ text }) =>
+    [...text.matchAll(REFERENCE)].map(([, inside = ""]) => parse(inside)),
+  );
 }
 
 /** The same text with step names instead of ids, for people to read. */
@@ -42,11 +48,27 @@ export function withStepNames(
   text: string,
   nameOf: (stepId: string) => string | undefined,
 ): string {
-  return replaceReferences(text, ({ stepId, path }) => {
-    const name = nameOf(stepId) ?? stepId;
-    return path === "" ? `@<${name}>@` : `@<${name}.${path}>@`;
+  return replaceReferences(text, ({ stepId, path }) =>
+    write({ stepId: nameOf(stepId) ?? stepId, path }),
+  );
+}
+
+/**
+ * The opposite: the same text with step ids instead of names, for saving. A name
+ * that no step has stays as it was typed, and the check of the draft reports it.
+ */
+export function withStepIds(
+  text: string,
+  idOf: (stepName: string) => string | undefined,
+): string {
+  return replaceReferences(text, ({ stepId: name, path }, written) => {
+    const stepId = name === INPUTS ? undefined : idOf(name);
+    return stepId === undefined ? written : write({ stepId, path });
   });
 }
+
+const write = ({ stepId, path }: Reference) =>
+  path === "" ? `@<${stepId}>@` : `@<${stepId}.${path}>@`;
 
 function parse(inside: string): Reference {
   const text = inside.trim();

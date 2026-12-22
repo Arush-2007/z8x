@@ -1,4 +1,4 @@
-import { defineNode, NodeError, z } from "@z8x/core/node-format";
+import { defineNode, NodeError, shown, z } from "@z8x/core/node-format";
 import { calculate, isValueName } from "./formula";
 
 /**
@@ -10,22 +10,49 @@ export default defineNode({
   type: "calculator",
   version: 1,
   name: "Calculator",
-  input: z.object({
-    formula: z.string("Write a formula").regex(/\S/, "Write a formula"),
-    values: z
-      .record(
-        z.string().refine(isValueName, {
-          error:
-            "A value's name has only letters, digits and _, starts with a letter, and is not round, floor, ceil or abs",
-        }),
-        z.union([z.string(), z.number()], "A value must be text or a number"),
-      )
-      .default({}),
-  }),
+  description:
+    "Do arithmetic on values from earlier steps — add, subtract, multiply, divide, remainder, and round",
+  icon: "calculator",
+  input: z
+    .object({
+      formula: z
+        .string("Write a formula")
+        .regex(/\S/, "Write a formula")
+        .meta(
+          shown({
+            title: "Expression",
+            description:
+              "Use the braces key to pull in a value from an earlier step. % gives the remainder after dividing — for a percentage, multiply and divide by 100.",
+            field: { kind: "formula", placeholder: "e.g. 1200 * 1.18" },
+          }),
+        ),
+      values: z
+        .record(
+          z.string().refine(isValueName, {
+            error:
+              "A value's name has only letters, digits and _, starts with a letter, and is not round, floor, ceil or abs",
+          }),
+          z.union([z.string(), z.number()], "A value must be text or a number"),
+        )
+        .default({})
+        .meta(
+          shown({
+            title: "Values",
+            description:
+              "The values from earlier steps that the expression uses, by name.",
+            field: { kind: "name-and-value" },
+          }),
+        ),
+    })
+    .describe(
+      "Work out a number from earlier steps. The answer is available downstream as result.",
+    ),
   output: z.object({
-    result: z.number(),
+    result: z.number().meta(shown({ title: "Result" })),
     /** The formula with its numbers, which shows why the result is what it is. */
-    formula: z.string(),
+    formula: z
+      .string()
+      .meta(shown({ title: "Expression that was calculated" })),
   }),
   neverFilled: ["formula"],
   sideEffect: "none",
