@@ -6,6 +6,7 @@ import { type Failure, failureOf } from "../node-format/errors";
 import { duplicateKey } from "./duplicate-key";
 import { look } from "./look";
 import { messageOf } from "./message";
+import { repeat } from "./repeat";
 import { nextTime } from "./schedule";
 import { within } from "./timeout";
 
@@ -45,44 +46,6 @@ export function startTriggerLoop(context: LoopContext): Loop {
   };
 }
 
-/** Does something now and then again and again, never twice at once. */
-function repeat(
-  everyMs: number,
-  what: string,
-  work: () => Promise<void>,
-): Loop {
-  const stopped = Promise.withResolvers<void>();
-  let going = true;
-  let failing = false;
-
-  const run = async () => {
-    while (going) {
-      try {
-        await work();
-        if (failing) console.log(`Can ${what} again`);
-        failing = false;
-      } catch (error) {
-        // Once, not every second.
-        if (!failing) console.error(`Could not ${what}:`, messageOf(error));
-        failing = true;
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const pause = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, everyMs);
-      });
-      await Promise.race([pause, stopped.promise]);
-      clearTimeout(timer);
-    }
-  };
-  return {
-    finished: run(),
-    stop() {
-      going = false;
-      stopped.resolve();
-    },
-  };
-}
-
 async function startSchedules(context: LoopContext): Promise<void> {
   const { triggers } = context.adapters;
   let due: DueSchedule[];
@@ -110,6 +73,7 @@ async function nextStart(schedule: DueSchedule, { nodes }: LoopContext) {
     return {
       triggerId,
       dueAt,
+      timeZone,
       nextRunAt: nextTime(settings, timeZone, now),
       run: {
         triggerId,
@@ -123,7 +87,7 @@ async function nextStart(schedule: DueSchedule, { nodes }: LoopContext) {
     // others must not wait for it.
     console.error(`Schedule ${triggerId} cannot start:`, messageOf(error));
     const nextRunAt = new Date(now.getTime() + HOUR);
-    return { triggerId, dueAt, nextRunAt, run: null };
+    return { triggerId, dueAt, timeZone, nextRunAt, run: null };
   }
 }
 

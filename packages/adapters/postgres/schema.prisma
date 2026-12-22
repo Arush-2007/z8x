@@ -109,14 +109,17 @@ model Workspace {
   files           File[]
   connections     Connection[]
   usage           Usage[]
+  emails          Email[]
 
   @@map("workspaces")
 }
 
 model Member {
-  workspaceId String   @map("workspace_id") @db.Uuid
-  userId      String   @map("user_id")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  workspaceId   String   @map("workspace_id") @db.Uuid
+  userId        String   @map("user_id")
+  /// Whether this person gets an email when a workflow has a problem.
+  failureEmails Boolean  @default(true) @map("failure_emails")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -143,6 +146,8 @@ model Workflow {
   pausedAt        DateTime? @map("paused_at") @db.Timestamptz(3)
   /// Such as `failures`, `unpaid` or `person`.
   pauseReason     String?   @map("pause_reason")
+  /// The `paused_at` that was last put into an email.
+  pauseToldAt     DateTime? @map("pause_told_at") @db.Timestamptz(3)
   /// How many of its runs may go at once. Null means the limit in `packages/core/limits`.
   runsAtOnce      Int?      @map("runs_at_once")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -200,6 +205,10 @@ model Trigger {
   webhookCount  Int       @default(0) @map("webhook_count")
   /// Only for triggers that watch a resource.
   checkId       String?   @map("check_id") @db.Uuid
+  /// When it last did not start, because workflows kept starting each other.
+  loopStoppedAt DateTime? @map("loop_stopped_at") @db.Timestamptz(3)
+  /// The `loop_stopped_at` that was last put into an email.
+  loopToldAt    DateTime? @map("loop_told_at") @db.Timestamptz(3)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -233,6 +242,8 @@ model Check {
   /// in `packages/core/contracts`. Customers see it, and later looks wait longer.
   failures       Int       @default(0)
   error          Json?
+  /// When these failures were put into an email. A look that works clears it.
+  toldAt         DateTime? @map("told_at") @db.Timestamptz(3)
   claimedBy      String?   @map("claimed_by")
   claimExpiresAt DateTime? @map("claim_expires_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -306,6 +317,9 @@ model Run {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   startedAt         DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt        DateTime? @map("finished_at") @db.Timestamptz(3)
+  /// When it was put into an email that it failed or waits for a person. Cleared
+  /// when a worker takes the run again, because it may pause once more.
+  toldAt            DateTime? @map("told_at") @db.Timestamptz(3)
 
   workspace  Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   workflow   Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
@@ -326,6 +340,8 @@ model Run {
   @@index([workflowId, createdAt])
   @@index([workflowVersionId])
   @@index([parentRunId])
+  // What the next emails must tell.
+  @@index([status, toldAt])
   @@map("runs")
 }
 
@@ -492,6 +508,42 @@ model Usage {
 
   @@id([workspaceId, month])
   @@map("usage")
+}
+
+// ----------------------------------------------------------------- Emails
+
+/// Every email, from the moment it is decided until long after it was sent. The
+/// worker sends them, and the row's id makes sure that none is sent twice.
+model Email {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Null for an email about signing in.
+  workspaceId String?   @map("workspace_id") @db.Uuid
+  toAddress   String    @map("to_address")
+  /// What it is about, such as `workflow <id>`, so that nobody is told the same
+  /// thing again too soon. Null for an email about signing in.
+  about       String?
+  subject     String
+  /// Null once it was sent or given up, because its links may open an account.
+  text        String?
+  html        String?
+  /// When to try next. Null once it was sent or given up.
+  nextTryAt   DateTime? @default(now()) @map("next_try_at") @db.Timestamptz(3)
+  /// Not sent after this, because its link has run out, or because the service
+  /// has forgotten whether an earlier try arrived.
+  sendBefore  DateTime? @map("send_before") @db.Timestamptz(3)
+  tries       Int       @default(0)
+  /// Why the last try failed.
+  error       String?
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([nextTryAt])
+  @@index([about, createdAt])
+  @@index([toAddress, createdAt])
+  @@index([workspaceId])
+  @@map("emails")
 }
 
 // ----------------------------------------------------------------- Health

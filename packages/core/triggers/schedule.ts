@@ -27,7 +27,7 @@ export function nextTime(
     .toDate();
 }
 
-function isTimeZone(name: string): boolean {
+export function isTimeZone(name: string): boolean {
   try {
     Intl.DateTimeFormat(undefined, { timeZone: name });
     return name !== "";

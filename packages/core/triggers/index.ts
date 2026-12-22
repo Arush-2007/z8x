@@ -1,7 +1,7 @@
 export { problemsNow } from "./health";
 export { startTriggerLoop } from "./loop";
 export { type PublishedTrigger, triggersOf } from "./publish";
-export { nextTime } from "./schedule";
+export { isTimeZone, nextTime } from "./schedule";
 export {
   type IntakeAnswer,
   type IntakeContext,

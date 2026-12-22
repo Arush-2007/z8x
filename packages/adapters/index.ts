@@ -1,11 +1,17 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Adapters } from "@z8x/core/contracts";
+import type { Adapters, EmailSender } from "@z8x/core/contracts";
 import { createHttpClient } from "./http";
-import { localFileStore } from "./local";
-import { connectDatabase, databaseUrl, triggerStore } from "./postgres";
+import { keepingEmailSender, localFileStore } from "./local";
+import {
+  connectDatabase,
+  databaseUrl,
+  emailStore,
+  triggerStore,
+} from "./postgres";
 import { postgresConnectionStore } from "./postgres/connections";
 import { postgresRunStore } from "./postgres/runs";
+import { resendEmailSender, resendSettings } from "./resend";
 import { createCodeRunner } from "./sandbox";
 
 export interface ConnectedAdapters {
@@ -24,6 +30,7 @@ export function connectAdapters(
 ): ConnectedAdapters {
   const url = databaseUrl(env);
   if (!url) throw new Error("DATABASE_URL is not set");
+  const emailSender = chooseEmailSender(env);
   const database = connectDatabase(url);
 
   return {
@@ -36,9 +43,23 @@ export function connectAdapters(
       http: createHttpClient(),
       code: createCodeRunner(),
       memory: notBuilt("Memory"),
+      emails: emailStore(database),
+      emailSender,
     },
     close: () => database.$disconnect(),
   };
+}
+
+/** Without a service, a developer reads the emails and their links in the terminal. */
+function chooseEmailSender(
+  env: Record<string, string | undefined>,
+): EmailSender {
+  const settings = resendSettings(env);
+  if (settings) return resendEmailSender(settings);
+  if (env.NODE_ENV === "production") {
+    throw new Error("RESEND_API_KEY and EMAIL_FROM are not set");
+  }
+  return keepingEmailSender(console.log);
 }
 
 /** Stands in for an adapter that does not exist yet. Using it says so. */

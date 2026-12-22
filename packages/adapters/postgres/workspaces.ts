@@ -4,6 +4,7 @@ import type { Database } from "./client";
 export interface Visitor {
   user: { id: string; name: string; email: string; image: string | null };
   workspace: { id: string; name: string };
+  sessionId: string;
 }
 
 /** Until the owner renames it in Settings. */
@@ -21,10 +22,12 @@ export async function readVisitor(
     (Visitor["user"] & {
       workspaceId: string | null;
       workspaceName: string | null;
+      sessionId: string;
     })[]
   >`
     SELECT u.id, u.name, u.email, u.image,
-      w.id::text AS "workspaceId", w.name AS "workspaceName"
+      w.id::text AS "workspaceId", w.name AS "workspaceName",
+      s.id AS "sessionId"
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     LEFT JOIN members m ON m.user_id = u.id
@@ -34,13 +37,24 @@ export async function readVisitor(
     LIMIT 1`;
   if (!found) return null;
 
-  const { workspaceId, workspaceName, ...user } = found;
+  const { workspaceId, workspaceName, sessionId, ...user } = found;
   const workspace =
     workspaceId !== null && workspaceName !== null
       ? { id: workspaceId, name: workspaceName }
       : // Making it failed when they signed up.
         await ensureWorkspace(database, user.id);
-  return { user, workspace };
+  return { user, workspace, sessionId };
+}
+
+/** After somebody opened a link that only this address received. */
+export async function markEmailVerified(
+  database: Database,
+  userId: string,
+): Promise<void> {
+  await database.user.updateMany({
+    where: { id: userId, emailVerified: false },
+    data: { emailVerified: true },
+  });
 }
 
 /** Gives a person their workspace, or a new one if they have none. */

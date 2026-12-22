@@ -80,6 +80,8 @@ export function startWorker(
     triggers: missing,
     code: missing,
     memory: missing,
+    emails: missing,
+    emailSender: missing,
   };
   const loop = startRunLoop(
     { adapters, nodes, workerId: randomUUID() },
