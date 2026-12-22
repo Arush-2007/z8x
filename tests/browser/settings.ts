@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { testServer } from "../server";
 
 const PORT = "3100";
 
@@ -23,6 +24,7 @@ export const people = [
   "large",
   "light",
   "lina",
+  "logo",
   "maya",
   "nora",
   "omar",
@@ -36,10 +38,7 @@ export const emailOf = (person: Person) => `${person}@example.com`;
 
 /** A database of its own, made again for every run of the tests. */
 export function databaseUrl(): string {
-  const url = new URL(
-    process.env.TEST_DATABASE_URL ??
-      "postgresql://z8x:z8x@localhost:5432/postgres",
-  );
+  const url = new URL(testServer());
   url.pathname = "z8x_browser_tests";
   return url.href;
 }

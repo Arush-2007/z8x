@@ -16,6 +16,7 @@ import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { POST } from "../apps/web/app/webhooks/[token]/route";
 import { FakeForm, type Server } from "./apps-script";
 import { testDatabase } from "./database";
+import { testServer } from "./server";
 import {
   makeWorkspace,
   publish,
@@ -31,10 +32,7 @@ let databaseUrl: string;
 beforeAll(async () => {
   const [row] = await database().$queryRaw<{ name: string }[]>`
     SELECT current_database() AS name`;
-  const url = new URL(
-    process.env.TEST_DATABASE_URL ??
-      "postgresql://z8x:z8x@localhost:5432/postgres",
-  );
+  const url = new URL(testServer());
   url.pathname = row?.name ?? "";
   databaseUrl = url.href;
   // The route reads these the first time it is called.

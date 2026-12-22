@@ -1,6 +1,7 @@
 import { connectDatabase, triggerStore } from "@z8x/adapters/postgres";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { testDatabase } from "./database";
+import { testServer } from "./server";
 import {
   eventually,
   makeWorkspace,
@@ -144,10 +145,7 @@ test("times stay right when the database is not set to UTC", async () => {
   await database().$executeRawUnsafe(
     `ALTER DATABASE ${row?.name} SET timezone = 'Asia/Kolkata'`,
   );
-  const url = new URL(
-    process.env.TEST_DATABASE_URL ??
-      "postgresql://z8x:z8x@localhost:5432/postgres",
-  );
+  const url = new URL(testServer());
   url.pathname = row?.name ?? "";
   // The setting counts only for new connections.
   const indian = connectDatabase(url.href);
