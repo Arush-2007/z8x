@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Adapters } from "@z8x/core/contracts";
 import { createHttpClient } from "./http";
 import { localFileStore } from "./local";
-import { connectDatabase, triggerStore } from "./postgres";
+import { connectDatabase, databaseUrl, triggerStore } from "./postgres";
 import { postgresConnectionStore } from "./postgres/connections";
 import { postgresRunStore } from "./postgres/runs";
 import { createCodeRunner } from "./sandbox";
@@ -22,7 +22,7 @@ export interface ConnectedAdapters {
 export function connectAdapters(
   env: Record<string, string | undefined>,
 ): ConnectedAdapters {
-  const url = env.DATABASE_URL;
+  const url = databaseUrl(env);
   if (!url) throw new Error("DATABASE_URL is not set");
   const database = connectDatabase(url);
 
