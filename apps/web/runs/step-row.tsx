@@ -33,7 +33,12 @@ export function StepRow({
   );
   const isLoaded = typeof data === "object";
   return (
-    <li className="rounded-md border p-3" aria-label={step.name}>
+    <li
+      // The emails about a run link to it.
+      id={`step-${step.id}`}
+      className="scroll-mt-6 rounded-md border p-3 target:border-primary target:ring-2 target:ring-primary/20"
+      aria-label={step.name}
+    >
       <div className="flex items-center gap-2">
         <StepStatusIcon step={step} />
         {icon}

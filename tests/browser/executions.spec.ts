@@ -209,3 +209,43 @@ test("a phone shows every button, and a stopped run what may have arrived", asyn
   await expect(step.getByText("Item 2")).toBeVisible();
   await expect(button("It arrived")).toHaveCount(0);
 });
+
+test("the link in an email shows the step that failed", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("linked");
+  const workspaceId = await workspaceOf(database, "linked");
+  const ids = Array.from({ length: 12 }, (_, at) => `s${at + 1}`);
+  const bills = await publishReal(
+    database,
+    workspaceId,
+    ids.map((id) => post(id)),
+    ids.map((id, at) => `${ids[at - 1] ?? "order"} > ${id}`),
+  );
+  const runId = await addRun(database, bills, orders(1), {
+    status: "failed",
+    startedAt: minutesAgo(1),
+    finishedAt: minutesAgo(1),
+  });
+  await database.runStep.createMany({
+    data: ids.map((nodeId) => ({
+      workspaceId,
+      runId,
+      nodeId,
+      itemIndex: -1,
+      status: nodeId === "s12" ? "failed" : "succeeded",
+      error:
+        nodeId === "s12"
+          ? { kind: "permanent", message: "No answer from the bank" }
+          : undefined,
+    })),
+  });
+  const step = page.locator("#step-s12");
+  await page.goto(`/executions/${runId}`);
+  await expect(step).toContainText("No answer from the bank");
+  await expect(step).not.toBeInViewport();
+  await page.goto("/workflows");
+  await page.goto(`/executions/${runId}#step-s12`);
+  await expect(step).toBeInViewport();
+});

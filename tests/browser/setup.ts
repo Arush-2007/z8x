@@ -49,11 +49,34 @@ export const test = base.extend<
         headers: { origin: address },
       });
       expect(answer.status()).toBe(200);
+      await database.user.update({
+        where: { email },
+        data: { emailVerified: true },
+      });
+      await signIn(context, person);
       return context.newPage();
     });
     for (const context of contexts) await context.close();
   },
 });
+
+/** On one more device, when it is called again with another context. */
+export async function signIn(context: BrowserContext, person: Person) {
+  const answer = await context.request.post("/api/auth/sign-in/email", {
+    data: { email: emailOf(person), password },
+    headers: { origin: address },
+  });
+  expect(answer.status()).toBe(200);
+}
+
+/** The link in the newest email to this address. The worker would send it. */
+export async function linkTo(database: Database, email: string) {
+  const saved = await database.email.findFirstOrThrow({
+    where: { toAddress: email },
+    orderBy: { createdAt: "desc" },
+  });
+  return saved.text?.match(/http:\S+/)?.[0] ?? "";
+}
 
 /** So that a test can run again on the same database. */
 export async function forget(database: Database, person: Person) {
@@ -62,9 +85,11 @@ export async function forget(database: Database, person: Person) {
     where: { members: { some: { user: { email } } } },
   });
   await database.user.deleteMany({ where: { email } });
+  await database.email.deleteMany({ where: { toAddress: email } });
 }
 
-const someAddress = () =>
+/** On the internet, made up. */
+export const someAddress = () =>
   `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 
 export async function workspaceOf(database: Database, person: Person) {

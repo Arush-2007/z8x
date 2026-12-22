@@ -1,5 +1,5 @@
 import { address, emailOf } from "./settings";
-import { expect, forget, password, test } from "./setup";
+import { expect, forget, linkTo, password, someAddress, test } from "./setup";
 
 test("a person signs up, signs out and signs in again", async ({
   page,
@@ -9,8 +9,8 @@ test("a person signs up, signs out and signs in again", async ({
   await page.goto("/");
   await expect(page).toHaveURL("/login");
   await expect(page.getByText("Welcome back")).toBeVisible();
-  // Built later, and Google and GitHub have no keys here.
-  await expect(page.getByText(/Forgot|Google|GitHub/)).toHaveCount(0);
+  // They have no keys here.
+  await expect(page.getByText(/Google|GitHub/)).toHaveCount(0);
 
   await page.getByRole("link", { name: "Sign up" }).click();
   await expect(page).toHaveURL("/signup");
@@ -25,6 +25,21 @@ test("a person signs up, signs out and signs in again", async ({
   await page.getByLabel("Confirm Password").fill(password);
   await page.getByRole("button", { name: "Sign up" }).click();
 
+  await expect(page.getByText("Confirm your email")).toBeVisible();
+  await page.getByRole("button", { name: "Use another address" }).click();
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(emailOf("asha"));
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Login" }).click();
+  await expect(page.getByText("Confirm your email")).toBeVisible();
+  await page.getByRole("button", { name: "Send it again" }).click();
+  await expect(page.getByText("We sent it again")).toBeVisible();
+
+  await page.goto(await linkTo(database, emailOf("asha")));
+  await expect(page.getByText("address is confirmed")).toBeVisible();
+  await page.getByLabel("Email").fill(emailOf("asha"));
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Login" }).click();
   await expect(page).toHaveURL("/workflows");
   await expect(page.getByText("Automation Hub")).toBeVisible();
   await page.getByRole("button", { name: emailOf("asha") }).click();
@@ -33,6 +48,8 @@ test("a person signs up, signs out and signs in again", async ({
   await page.goto("/workflows");
   await expect(page).toHaveURL("/login");
 
+  // Only three tries in ten seconds may come from one address.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": someAddress() });
   await page.getByLabel("Email").fill(emailOf("asha"));
   await page.getByLabel("Password").fill("a wrong password");
   await page.getByRole("button", { name: "Login" }).click();
@@ -53,6 +70,48 @@ test("an address that is not invited cannot sign up", async ({ page }) => {
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText("is not invited yet")).toBeVisible();
   await expect(page).toHaveURL("/signup");
+});
+
+test("a forgotten password is replaced by the link in the email", async ({
+  page,
+  database,
+  signedIn,
+}) => {
+  const other = await signedIn("forgot");
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  await expect(page).toHaveURL("/forgot-password");
+  await page.getByLabel("Email").fill("not an address");
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText("enter a valid email")).toBeVisible();
+  await page.getByLabel("Email").fill(emailOf("forgot"));
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText("reset link is on its way")).toBeVisible();
+
+  const link = await linkTo(database, emailOf("forgot"));
+  await page.goto(link);
+  await expect(page).toHaveURL(/\/reset-password\?token=/);
+  const newPassword = "another long password";
+  await page.getByLabel("New password").fill(newPassword);
+  await page.getByLabel("Confirm password").fill("something else");
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.getByText("Passwords don't match")).toBeVisible();
+  await page.getByLabel("New password").fill(newPassword);
+  await page.getByLabel("Confirm password").fill(newPassword);
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByText("Password reset. Please log in.")).toBeVisible();
+  await other.goto("/workflows");
+  await expect(other).toHaveURL("/login");
+  await page.getByLabel("Email").fill(emailOf("forgot"));
+  await page.getByLabel("Password").fill(newPassword);
+  await page.getByRole("button", { name: "Login" }).click();
+  await expect(page).toHaveURL("/workflows");
+
+  // The same link again, now that it was used.
+  await page.goto(link);
+  await expect(page.getByText("invalid or has expired")).toBeVisible();
+  await page.getByRole("link", { name: "Request new link" }).isVisible();
 });
 
 test("a sign-in with Google that was refused says why", async ({ page }) => {
