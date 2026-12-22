@@ -5,7 +5,7 @@ import type { NotReady } from "./actions";
 import type { EditorCheck } from "./check";
 import { fromDraft, isSameWork, toDraft } from "./lib/draft";
 import * as history from "./lib/history";
-import { Saver } from "./lib/saver";
+import { Saver, wouldLose } from "./lib/saver";
 import { type Branch, type ShownCheck, withCheck } from "./lib/shown-check";
 import { Value } from "./lib/value";
 import { type SavedAnswer, sendDraft } from "./save-draft";
@@ -238,20 +238,14 @@ function saveBeforeClosing() {
   const each = (act: (session: EditorSession) => void) => () => {
     for (const session of sessions.values()) act(session);
   };
-  const saveNow = each((session) => {
+  const leave = each((session) => {
     session.readCanvas();
-    void session.saver.flush();
+    session.saver.leave();
   });
-  window.addEventListener(
-    "pagehide",
-    each((session) => {
-      session.readCanvas();
-      session.saver.leave();
-    }),
-  );
+  window.addEventListener("pagehide", leave);
   // On a phone, a page in the background may be closed without another word.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") saveNow();
+    if (document.visibilityState === "hidden") leave();
     else each(({ saver }) => saver.retry())();
   });
   window.addEventListener(
@@ -259,7 +253,7 @@ function saveBeforeClosing() {
     each(({ saver }) => saver.retry()),
   );
   window.addEventListener("beforeunload", (event) => {
-    if ([...sessions.values()].some(({ saver }) => saver.wouldLose)) {
+    if (wouldLose([...sessions.values()].map(({ saver }) => saver))) {
       event.preventDefault();
     }
   });

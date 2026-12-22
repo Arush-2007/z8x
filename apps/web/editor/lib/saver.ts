@@ -1,12 +1,19 @@
 import type { WorkflowDraft } from "@z8x/core/contracts";
+import { fingerprint } from "./fingerprint";
 import { Value } from "./value";
 
 /** How long after the last change it saves. */
 export const SAVE_DELAY_MS = 800;
 /** After each failure it waits twice as long, up to the second number. */
 const RETRY_MS = [2_000, 30_000] as const;
-/** The browser sends at most 64 kB after a page has closed. */
+/** The browser sends at most 64 kB after a page has closed, all together. */
 const MOST_AFTER_CLOSING = 60_000;
+
+/** How much this page is sending that goes on after it has closed. */
+export interface OnItsWay {
+  bytes: number;
+}
+const onItsWayInThisPage: OnItsWay = { bytes: 0 };
 
 export type SaveState =
   | { kind: "saved" }
@@ -33,6 +40,11 @@ export type SaveAnswer<Saved> =
 export interface SaveRequest {
   draft: WorkflowDraft;
   revision: number;
+  /**
+   * Fingerprints of the older drafts that this tab sent without getting an answer.
+   * If one of them is what is saved now, this draft may replace it.
+   */
+  unanswered: string[];
   /** Keep sending after the page has closed. */
   keepalive: boolean;
 }
@@ -54,8 +66,13 @@ export class Saver<Saved> {
   private failures = 0;
   /** Ends the wait before the next try. */
   private tryNow: (() => void) | null = null;
-  /** The save that `leave` sent behind another one, if the page stayed. */
-  private following: Promise<void> | null = null;
+  /** Saves that `leave` sent beside another one. They matter if the page stays. */
+  private leaving: Promise<void> | null = null;
+  /** The newest changes that are on their way even if the page closes. */
+  private leavingChanges = 0;
+  /** What was sent and may be saved, although no answer said so. Oldest first. */
+  private readonly unanswered = new Set<WorkflowDraft>();
+  private readonly onItsWay: OnItsWay;
   private waiting: { changes: number; done: (isSaved: boolean) => void }[] = [];
 
   constructor(
@@ -66,9 +83,11 @@ export class Saver<Saved> {
       /** Throws when no answer came. */
       send: (request: SaveRequest) => Promise<SaveAnswer<Saved>>;
       onSaved: (saved: Saved) => void;
+      onItsWay?: OnItsWay;
     },
   ) {
     this.newestRevision = options.revision;
+    this.onItsWay = options.onItsWay ?? onItsWayInThisPage;
   }
 
   /** The revision that was saved last. */
@@ -80,10 +99,14 @@ export class Saver<Saved> {
     return this.savedChanges < this.changes;
   }
 
-  /** Whether closing the page now would lose something. */
-  get wouldLose(): boolean {
-    if (!this.hasUnsaved || this.hasStopped) return false;
-    return this.state.get().kind !== "saving" || !this.fitsAfterClosing();
+  /**
+   * How much closing the page now would send. Infinite when it cannot be saved,
+   * such as without a connection.
+   */
+  get bytesToLeave(): number {
+    if (this.hasStopped || !this.hasUnsaved || this.isLeaving) return 0;
+    if (this.state.get().kind !== "saving") return Number.POSITIVE_INFINITY;
+    return bytesOf(this.options.draft());
   }
 
   /** Call this after every change. */
@@ -108,27 +131,41 @@ export class Saver<Saved> {
     });
   }
 
-  /** The page is closing. Nothing can be awaited any more. */
+  /**
+   * The page is closing, or may be closed without another word. Nothing can be
+   * awaited any more, so the newest draft goes out beside a save on its way. The
+   * server takes them in any order, and never over the work of another tab.
+   */
   leave(): void {
-    if (this.hasStopped || !this.hasUnsaved) return;
-    if (!this.isWorking) {
+    if (this.hasStopped || !this.hasUnsaved || this.isLeaving) return;
+    const { changes, onItsWay } = this;
+    const draft = this.options.draft();
+    const bytes = bytesOf(draft);
+    if (onItsWay.bytes + bytes >= MOST_AFTER_CLOSING) {
+      // `wouldLose` has asked the person. All that is left is to try.
       this.saveNow();
       return;
     }
-    // The save on its way does not hold the newest changes. This one follows it.
-    const { changes } = this;
-    this.following = this.options
-      .send({
-        draft: this.options.draft(),
-        revision: this.failures > 0 ? this.revision : this.revision + 1,
-        keepalive: this.fitsAfterClosing(),
-      })
+    onItsWay.bytes += bytes;
+    const sent = this.send(this.requestFor(draft, { keepalive: true }))
       .then(
         (answer) => {
           if (answer.result === "saved") this.noteSaved(changes, answer);
         },
         () => {},
-      );
+      )
+      .finally(() => {
+        onItsWay.bytes -= bytes;
+      });
+    this.leavingChanges = changes;
+    const all = Promise.all([this.leaving, sent]).then(() => {
+      if (this.leaving !== all) return;
+      this.leaving = null;
+      this.leavingChanges = 0;
+    });
+    this.leaving = all;
+    // If the page stays, this looks at what came of it.
+    this.saveNow();
   }
 
   /** Tries again now, such as when the connection is back. */
@@ -144,6 +181,11 @@ export class Saver<Saved> {
   private get hasStopped(): boolean {
     const { kind } = this.state.get();
     return kind === "outdated" || kind === "not-found";
+  }
+
+  /** Whether the newest changes arrive even if the page closes now. */
+  private get isLeaving(): boolean {
+    return this.leavingChanges === this.changes;
   }
 
   private saveNow(): void {
@@ -165,51 +207,83 @@ export class Saver<Saved> {
   }
 
   private async saveOnce(): Promise<void> {
-    if (this.following) {
-      // The browser kept the page after all.
-      await this.following;
-      this.following = null;
-    }
+    while (this.leaving) await this.leaving;
+    if (!this.hasUnsaved) return;
     const changes = this.changes;
     if (this.failures === 0) this.state.set({ kind: "saving" });
-    const answer = await this.sendUntilAnswered({
-      draft: this.options.draft(),
-      revision: this.revision,
-      keepalive: this.fitsAfterClosing(),
-    });
-    switch (answer.result) {
-      case "saved":
-        this.noteSaved(changes, answer);
-        this.options.onSaved(answer.saved);
-        this.tellWaiting();
-        return;
-      case "refused":
-        // The next change may put it right.
-        if (this.changes === changes) {
-          this.state.set({ kind: "refused", message: answer.message });
-        }
-        return;
-      default:
-        this.stop({ kind: answer.result });
+    const request = this.requestFor(this.options.draft(), { keepalive: false });
+    const answer = await this.sendUntilAnswered(request);
+    if (answer.result === "saved") {
+      this.noteSaved(changes, answer);
+      this.tellWaiting();
+      return;
+    }
+    // A newer draft that `leave` sent may have overtaken this one.
+    while (this.leaving) await this.leaving;
+    if (this.savedChanges >= changes) return;
+    if (
+      answer.result === "outdated" &&
+      [...this.unanswered].at(-1) !== request.draft
+    ) {
+      // Perhaps, but its answer was lost. The next save finds out.
+      this.isDue = true;
+      return;
+    }
+    if (answer.result !== "refused") {
+      this.stop({ kind: answer.result });
+    } else if (this.changes === changes) {
+      // The next change may put it right.
+      this.state.set({ kind: "refused", message: answer.message });
     }
   }
 
-  private noteSaved(changes: number, { revision }: { revision: number }): void {
+  private noteSaved(
+    changes: number,
+    { revision, saved }: { revision: number; saved: Saved },
+  ): void {
+    // An older draft that was answered later says nothing new.
+    if (revision <= this.newestRevision && changes <= this.savedChanges) return;
     this.newestRevision = Math.max(this.newestRevision, revision);
     this.savedChanges = Math.max(this.savedChanges, changes);
     this.state.set({ kind: this.hasUnsaved ? "saving" : "saved" });
+    this.options.onSaved(saved);
+  }
+
+  /** The draft becomes the newest one that was sent. */
+  private requestFor(
+    draft: WorkflowDraft,
+    { keepalive }: { keepalive: boolean },
+  ): SaveRequest {
+    this.unanswered.delete(draft);
+    const unanswered = [...this.unanswered].map(fingerprint);
+    this.unanswered.add(draft);
+    return { draft, revision: this.revision, unanswered, keepalive };
+  }
+
+  /** Sends a draft once. Throws when no answer came. */
+  private async send(request: SaveRequest): Promise<SaveAnswer<Saved>> {
+    const answer = await this.options.send(request);
+    if (answer.result === "saved") {
+      // Older ones can no longer replace it.
+      for (const draft of this.unanswered) {
+        this.unanswered.delete(draft);
+        if (draft === request.draft) break;
+      }
+    } else if (answer.result === "refused") {
+      this.unanswered.delete(request.draft);
+    }
+    return answer;
   }
 
   /**
-   * Sends the same draft until an answer comes. It must be the same, because an
-   * earlier try may have saved it. The server then says so, but would call
-   * another draft outdated.
+   * Sends the same request until an answer comes. An earlier try may have saved
+   * it, and the server then says so.
    */
   private async sendUntilAnswered(
     request: SaveRequest,
   ): Promise<Exclude<SaveAnswer<Saved>, { result: "signed-out" }>> {
     for (;;) {
-      const answer = await this.options.send(request).catch(() => null);
+      const answer = await this.send(request).catch(() => null);
       if (answer && answer.result !== "signed-out") {
         this.failures = 0;
         return answer;
@@ -246,9 +320,16 @@ export class Saver<Saved> {
     }
     this.waiting = still;
   }
-
-  private fitsAfterClosing(): boolean {
-    const { size } = new Blob([JSON.stringify(this.options.draft())]);
-    return size < MOST_AFTER_CLOSING;
-  }
 }
+
+/** Whether closing the page now would lose something. */
+export function wouldLose(
+  savers: Pick<Saver<unknown>, "bytesToLeave">[],
+  onItsWay = onItsWayInThisPage,
+): boolean {
+  const bytes = savers.reduce((sum, saver) => sum + saver.bytesToLeave, 0);
+  return bytes > 0 && onItsWay.bytes + bytes >= MOST_AFTER_CLOSING;
+}
+
+const bytesOf = (draft: WorkflowDraft) =>
+  new Blob([JSON.stringify(draft)]).size;

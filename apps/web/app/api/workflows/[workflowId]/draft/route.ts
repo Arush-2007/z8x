@@ -1,10 +1,10 @@
-import { setTimeout as wait } from "node:timers/promises";
-import { saveDraft } from "@z8x/adapters/postgres";
+import { readDraft, saveDraft } from "@z8x/adapters/postgres";
 import { workflowDraft } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { requireWorkspace } from "../../../../../auth/workspace";
 import { database } from "../../../../../database";
 import { checkForEditor } from "../../../../../editor/check";
+import { fingerprint } from "../../../../../editor/lib/fingerprint";
 import { isRevision } from "../../../../../editor/lib/revision";
 import type { DraftAnswer } from "../../../../../editor/save-draft";
 import { readBody } from "../../../../../read-body";
@@ -43,14 +43,16 @@ export async function PUT(
 
   const scope = { workspaceId: workspace.id, workflowId };
   const { revision } = sent;
-  const save = () => saveDraft(database(), scope, { draft, revision });
-  let saved = await save();
-  // A page that closes sends its last draft behind one that is still on its way.
-  // If it came first, the other one is about to arrive.
-  for (let tries = 0; tries < 10; tries++) {
-    if (saved?.result !== "outdated" || saved.revision >= revision) break;
-    await wait(200);
-    saved = await save();
+  let saved = await saveDraft(database(), scope, { draft, revision });
+  // A page that closes sends its last draft beside one that is still on its way.
+  // It may replace that one, but nothing that another tab saved.
+  const own = Array.isArray(sent.unanswered) ? sent.unanswered : [];
+  for (let tries = 0; tries < 3; tries++) {
+    if (saved?.result !== "outdated" || own.length === 0) break;
+    const found = await readDraft(database(), scope);
+    if (!found || !own.includes(fingerprint(found.draft))) break;
+    const { revision } = found;
+    saved = await saveDraft(database(), scope, { draft, revision });
   }
   if (!saved) return answer({ result: "not-found" }, 404);
   if (saved.result === "outdated") return answer({ result: "outdated" }, 409);
@@ -61,7 +63,11 @@ export async function PUT(
   });
 }
 
-function parsed(body: Uint8Array): { draft?: unknown; revision?: unknown } {
+function parsed(body: Uint8Array): {
+  draft?: unknown;
+  revision?: unknown;
+  unanswered?: unknown;
+} {
   try {
     return Object(JSON.parse(new TextDecoder().decode(body)));
   } catch {

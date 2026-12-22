@@ -14,12 +14,12 @@ export type DraftAnswer = Exclude<
 /** Sends a draft to the save route. Throws when no answer came. */
 export async function sendDraft(
   workflowId: string,
-  { draft, revision, keepalive }: SaveRequest,
+  { keepalive, ...sent }: SaveRequest,
 ): Promise<SaveAnswer<SavedAnswer>> {
   const response = await fetch(`/api/workflows/${workflowId}/draft`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ draft, revision }),
+    body: JSON.stringify(sent),
     keepalive,
     // Without a session, the route sends the browser to the login page.
     redirect: "manual",
