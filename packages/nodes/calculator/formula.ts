@@ -2,7 +2,11 @@ import { PermanentError } from "@z8x/core/node-format";
 
 type Values = Readonly<Record<string, string | number>>;
 
+/** A value that nobody knows before the run. Everything made of it is unknown. */
+const UNKNOWN = Number.NaN;
+
 const round = (value: number, places = 0): number => {
+  if (Number.isNaN(places)) return UNKNOWN;
   if (!Number.isInteger(places) || places < 0 || places > 100) {
     throw new PermanentError(
       "The second number in round() is how many decimal places to keep, from 0 to 100",
@@ -61,19 +65,52 @@ export function calculate(
 ): { result: number; formula: string } {
   const tokens: Token[] = [];
   let filledIn = "";
-  for (const { groups = {} } of formula.matchAll(TOKEN)) {
-    const { space = "", number, name, sign = "" } = groups;
-    // Each name becomes one number, so a value can never add a sign or a bracket
-    // to the formula.
-    const token = number
-      ? readNumber(number)
-      : name
-        ? readName(name, values)
-        : readSign(sign);
+  for (const { space, token } of read(formula, (name) =>
+    Object.hasOwn(values, name)
+      ? numberFrom(name, values[name] ?? "")
+      : undefined,
+  )) {
     tokens.push(token);
     filledIn += space + token.text;
   }
   return { result: tidy(new Formula(tokens).workOut()), formula: filledIn };
+}
+
+/**
+ * Why a formula can never be calculated, whatever its values will be. Null when
+ * it can.
+ */
+export function problemWithFormula(
+  formula: string,
+  names: readonly string[],
+): string | null {
+  try {
+    const tokens = [
+      ...read(formula, (name) => (names.includes(name) ? UNKNOWN : undefined)),
+    ].map(({ token }) => token);
+    const result = new Formula(tokens).workOut();
+    if (!Number.isNaN(result)) tidy(result);
+    return null;
+  } catch (error) {
+    if (error instanceof PermanentError) return error.message;
+    throw error;
+  }
+}
+
+/** Each name becomes one number, so a value can never add a sign or a bracket. */
+function* read(
+  formula: string,
+  numberFor: (name: string) => number | undefined,
+): Generator<{ space: string; token: Token }> {
+  for (const { groups = {} } of formula.matchAll(TOKEN)) {
+    const { space = "", number, name, sign = "" } = groups;
+    const token = number
+      ? readNumber(number)
+      : name
+        ? readName(name, numberFor(name))
+        : readSign(sign);
+    yield { space, token };
+  }
 }
 
 function readNumber(text: string): Token {
@@ -84,9 +121,8 @@ function readNumber(text: string): Token {
   return { kind: "number", value, text };
 }
 
-function readName(name: string, values: Values): Token {
-  if (Object.hasOwn(values, name)) {
-    const value = numberFrom(name, values[name] ?? "");
+function readName(name: string, value: number | undefined): Token {
+  if (value !== undefined) {
     const text = withoutExponent(value);
     return { kind: "number", value, text: value < 0 ? `(${text})` : text };
   }
