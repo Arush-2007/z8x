@@ -69,7 +69,7 @@ export async function planResumeAction(
 
 export async function resumeAction(
   workflowId: string,
-  { seen, able, unable }: ResumeChoice,
+  { seen, able, unable, busy }: ResumeChoice,
 ): Promise<
   Outcome<
     | (Changed & { result: "resumed"; continued: number; cancelled: number })
@@ -82,6 +82,7 @@ export async function resumeAction(
     seen: String(seen),
     able: able === "continue" ? "continue" : "cancel",
     unable: unable === "finish" ? "finish" : "cancel",
+    busy: busy === "keep" ? "keep" : "wait",
   });
   if (!answer) return NOT_FOUND;
   if (answer.result === "changed") return answer;

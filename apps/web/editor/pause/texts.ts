@@ -72,7 +72,7 @@ export function cancelledText({ stopped, stopping }: Cancelled): string {
 
 /** How many runs are held, and what happens to them on their own. */
 export function heldText({ held, overdue, needAnswer }: ResumePlan): string {
-  if (held === 0) return "No run is waiting.";
+  if (held === 0) return "No run is held.";
   return [
     `${runs(held)} ${held === 1 ? "was" : "were"} held while this workflow was paused.`,
     ...(overdue > 0
@@ -87,6 +87,10 @@ export function heldText({ held, overdue, needAnswer }: ResumePlan): string {
       : []),
   ].join(" ");
 }
+
+/** What holds up a person who wants every run to get the correction. */
+export const busyText = (busy: number) =>
+  `${runs(busy)} ${busy === 1 ? "is" : "are"} being worked on right now, with an older version`;
 
 const NAMES_SHOWN = 4;
 

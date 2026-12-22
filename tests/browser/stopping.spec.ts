@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { changeRun } from "./runs";
 import { address } from "./settings";
 import { expect, test } from "./setup";
 import { addStopped, applying } from "./stopped";
@@ -63,6 +64,54 @@ test("a corrected workflow lets its held runs go on from where they are", async 
   await expect(
     page.getByText("Started with version 1, went on with version 2"),
   ).toBeVisible();
+});
+
+test("resuming waits for a run that is busy with the old version", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("wanda");
+  const stopped = await addStopped(database, "wanda");
+  const runId = await stopped.addHalfway();
+  const beBusy = () =>
+    changeRun(database, runId, {
+      status: "running",
+      claimedBy: "somebody",
+      claimExpiresAt: new Date(Date.now() + 60_000),
+    });
+  await beBusy();
+  await stopped.correct(applying({ followUp: "FRIENDLY_FOLLOW_UP" }));
+  await page.goto(stopped.path);
+  await pick(page, "Resume");
+  await button(page, "Publish and resume").click();
+  await expect(question(page)).toContainText(
+    "1 run is being worked on right now, with an older version",
+  );
+  await expect(
+    question(page).getByRole("radio", { name: /^Wait until they are done/ }),
+  ).toBeChecked();
+  await expect(button(page, "Waiting…")).toBeDisabled();
+  const isPaused = async () =>
+    (
+      await database.workflow.findUniqueOrThrow({
+        where: { id: stopped.workflowId },
+      })
+    ).pausedAt !== null;
+  expect(await isPaused()).toBe(true);
+
+  // It has sent what it was sending, and waits. The dialog sees it by itself.
+  await changeRun(database, runId, {
+    status: "waiting",
+    wakeAt: new Date(Date.now() + 3_600_000),
+    claimedBy: null,
+    claimExpiresAt: null,
+  });
+  await expect(question(page)).toContainText("1 run was held");
+  await question(page).getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByText("1 run goes on.")).toBeVisible();
+  expect(
+    await database.run.findUniqueOrThrow({ where: { id: runId } }),
+  ).toMatchObject({ status: "waiting", firstVersion: 1 });
 });
 
 test("runs that cannot move are listed with the reason, and are cancelled unless somebody lets them finish", async ({

@@ -53,6 +53,8 @@ export const changeRun = (
     startedAt?: Date;
     finishedAt?: Date;
     wakeAt?: Date;
+    claimedBy?: string | null;
+    claimExpiresAt?: Date | null;
   },
 ) => database.run.update({ where: { id }, data });
 

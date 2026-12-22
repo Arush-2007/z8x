@@ -18,7 +18,7 @@ const steps = (...names: string[]) =>
 
 describe("the texts about held runs", () => {
   it.each([
-    [{}, "No run is waiting."],
+    [{}, "No run is held."],
     [{ held: 1 }, "1 run was held while this workflow was paused."],
     [
       { held: 1, overdue: 1 },

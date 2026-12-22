@@ -77,6 +77,7 @@ export const people = [
   "uma",
   "vera",
   "vikram",
+  "wanda",
   "yash",
   "zara",
   "zoya",

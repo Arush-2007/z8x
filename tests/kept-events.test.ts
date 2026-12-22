@@ -78,6 +78,7 @@ const resume = async (scope: Scope) => {
     seen,
     able: "continue",
     unable: "cancel",
+    busy: "wait",
   });
 };
 const statuses = async (scope: Scope) =>

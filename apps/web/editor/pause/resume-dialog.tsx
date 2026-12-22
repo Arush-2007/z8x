@@ -6,7 +6,7 @@ import type {
   ResumePlan,
 } from "@z8x/adapters/postgres";
 import { Loader2Icon, PlayIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -17,30 +17,68 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog";
 import { Button } from "../../components/ui/button";
+import { planResumeAction } from "./actions";
 import { Choice } from "./choice";
-import { heldText, movedText, PAUSE_TEXTS, runs } from "./texts";
+import { busyText, heldText, movedText, PAUSE_TEXTS, runs } from "./texts";
+
+/** How often to look whether the busy runs are done. */
+const LOOK_AGAIN_MS = 2_000;
 
 /** Asks what happens to the runs that were held. */
 export function ResumeDialog({
+  workflowId,
   plan,
   isChanged,
   hasChanges,
   isBusy,
+  onPlan,
   onClose,
   onResume,
 }: {
+  workflowId: string;
   plan: ResumePlan;
   /** The plan is another one than the person saw a moment ago. */
   isChanged: boolean;
   /** The draft has changes that these runs will not get. */
   hasChanges: boolean;
   isBusy: boolean;
+  /** The busy runs have changed, and the plan with them. */
+  onPlan: (plan: ResumePlan) => void;
   onClose: () => void;
   onResume: (choice: ResumeChoice) => void;
 }) {
   const [able, setAble] = useState<ResumeChoice["able"]>("continue");
   const [unable, setUnable] = useState<ResumeChoice["unable"]>("cancel");
-  const { seen, version, held, older, busy, groups } = plan;
+  const [whileBusy, setWhileBusy] = useState<ResumeChoice["busy"]>("wait");
+  const { seen, version, older, busy, groups } = plan;
+  // What was chosen for other runs may not fit these.
+  const [chosenFor, setChosenFor] = useState(seen);
+  if (chosenFor !== seen) {
+    setChosenFor(seen);
+    setAble("continue");
+    setUnable("cancel");
+  }
+  const isWaiting = busy > 0 && whileBusy === "wait";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new plan starts the next wait
+  useEffect(() => {
+    if (!isWaiting || isBusy) return;
+    let isGone = false;
+    const look = async () => {
+      // Without a connection it goes on trying.
+      const next = await planResumeAction(workflowId).catch(() => null);
+      if (isGone) return;
+      // Without a plan, somebody else has resumed it, and the answer says so.
+      if (next) {
+        if (next.plan) onPlan(next.plan);
+        else onResume({ seen, able, unable, busy: "wait" });
+      } else timer = setTimeout(look, LOOK_AGAIN_MS);
+    };
+    let timer = setTimeout(look, LOOK_AGAIN_MS);
+    return () => {
+      isGone = true;
+      clearTimeout(timer);
+    };
+  }, [isWaiting, isBusy, workflowId, plan]);
   const moving = groups.filter((group) => group.canMove);
   const stuck = groups.filter((group) => !group.canMove);
   const sum = (some: HeldRuns[]) =>
@@ -122,23 +160,41 @@ export function ResumeDialog({
           </Part>
         )}
         {busy > 0 && (
-          <p className="text-sm text-muted-foreground">
-            {busy === 1 ? "1 more run is" : `${busy} more runs are`} being
-            worked on right now with an older version, and{" "}
-            {busy === 1 ? "keeps" : "keep"} it to the end. To change that, wait
-            a moment before you resume.
-          </p>
+          <Part title={busyText(busy)}>
+            <Choice
+              label="Runs that are being worked on"
+              value={whileBusy}
+              disabled={isBusy}
+              onChange={setWhileBusy}
+              options={[
+                {
+                  value: "wait",
+                  title: "Wait until they are done or have to wait",
+                  text: "Then you can decide about them as well. This looks again by itself.",
+                },
+                {
+                  value: "keep",
+                  title: "Resume now, they keep the old version",
+                  text: "Careful: what you have corrected since is still wrong in the old version.",
+                },
+              ]}
+            />
+          </Part>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isBusy}>
             Keep it paused
           </AlertDialogCancel>
           <Button
-            disabled={isBusy}
-            onClick={() => onResume({ seen, able, unable })}
+            disabled={isBusy || isWaiting}
+            onClick={() => onResume({ seen, able, unable, busy: whileBusy })}
           >
-            {isBusy ? <Loader2Icon className="animate-spin" /> : <PlayIcon />}
-            {held > 0 ? "Resume" : "Resume now"}
+            {isBusy || isWaiting ? (
+              <Loader2Icon className="animate-spin" />
+            ) : (
+              <PlayIcon />
+            )}
+            {isWaiting ? "Waiting…" : "Resume"}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

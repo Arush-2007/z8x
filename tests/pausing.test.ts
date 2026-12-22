@@ -145,6 +145,7 @@ const resume = async (
     seen: (await plan(scope)).seen,
     able: "continue",
     unable: "cancel",
+    busy: "wait",
     ...choice,
   });
 
@@ -409,7 +410,7 @@ test("of people who resume at the same moment, one decides", async () => {
   const { seen } = await plan(p);
   const answers = await Promise.all(
     (["continue", "cancel", "continue", "cancel"] as const).map((able) =>
-      resumeWorkflow(db(), p, { seen, able, unable: "cancel" }),
+      resumeWorkflow(db(), p, { seen, able, unable: "cancel", busy: "wait" }),
     ),
   );
   expect(answers.map((answer) => answer?.result).toSorted()).toEqual([
@@ -439,8 +440,12 @@ test("a run that a worker has when the workflow is paused goes on until it waits
   await sending.promise;
   await pauseWorkflow(db(), w);
   await publish(w, application("8"));
-  // It is not held yet, and keeps its version if the workflow goes on now.
+  // It is not held yet, and would send the mistake if the workflow went on now.
   expect(await plan(w)).toMatchObject({ held: 0, busy: 1 });
+  expect(await resume(w)).toMatchObject({
+    result: "changed",
+    plan: { busy: 1 },
+  });
   answered.resolve();
   await until(async () => (await t.run(id)).status === "queued");
   expect(await plan(w)).toMatchObject({ held: 1, busy: 0 });
@@ -449,6 +454,100 @@ test("a run that a worker has when the workflow is paused goes on until it waits
   await t.settled([id]);
   expect(app.sent).toEqual(["ask 1", "safe 8"]);
 });
+
+test("a run that is busy keeps its version only if the person accepts it", async () => {
+  const app = outside();
+  app.state.asleep = false;
+  const answered = Promise.withResolvers<void>();
+  const w = await makeWorkflow(application("7"));
+  const [id = ""] = await t.start(w);
+  workers.push(
+    t.worker({
+      answer: async (request) => {
+        if (request.url.endsWith("ask")) await answered.promise;
+        return app.answer(request);
+      },
+    }),
+  );
+  await until(async () => (await t.run(id)).status === "running");
+  await pauseWorkflow(db(), w);
+  // The live version is still its own, so there is nothing to wait for.
+  expect(await plan(w)).toMatchObject({ busy: 0 });
+  await publish(w, application("8"));
+  expect(await resume(w, { busy: "keep" })).toMatchObject({
+    result: "resumed",
+    continued: 0,
+  });
+  answered.resolve();
+  await t.settled([id]);
+  expect(app.sent).toEqual(["ask 1", "safe 7"]);
+});
+
+test.each(["continue", "finish"] as const)(
+  "a worker that froze cannot take back a run that went on without it: %s",
+  async (choice) => {
+    const w = await makeWorkflow(application("7"));
+    const [id = ""] = await t.start(w);
+    const { runs } = t.adapters();
+    const [claim] = await runs.claimRuns({
+      workerId: "frozen",
+      atMost: 1,
+      runsAtOncePerWorkspace: 5,
+      runsAtOncePerWorkflow: 1,
+      claimForMs: 30_000,
+    });
+    if (!claim) throw new Error("Nothing was claimed");
+    await db().runStep.create({
+      data: {
+        workspaceId: w.workspaceId,
+        runId: id,
+        nodeId: "apply",
+        status: "succeeded",
+        output: { kind: "full", items: [{}] },
+        itemOrigins: [[0]],
+        startedAt: new Date(),
+        finishedAt: new Date(),
+      },
+    });
+    // It has not been heard of for longer than its claim lasts.
+    await db().run.update({
+      where: { id },
+      data: { claimExpiresAt: new Date(Date.now() - 1_000) },
+    });
+    await pauseWorkflow(db(), w);
+    await publish(
+      w,
+      choice === "continue"
+        ? application("8")
+        : { steps: [follow("8")], lines: ["begin > follow"] },
+    );
+    await resume(w, { unable: "finish" });
+    expect(await t.run(id)).toMatchObject({
+      status: "running",
+      claimedBy: null,
+    });
+    const { held } = await runs.saveResults(
+      claim,
+      {
+        steps: [],
+        inFlight: null,
+        activeMs: 0,
+        costUsd: 0,
+        remember: [],
+        changes: [],
+      },
+      { claimForMs: 30_000 },
+    );
+    expect(held).toBe(false);
+
+    // Another worker takes it at once.
+    const app = outside();
+    app.state.asleep = false;
+    work(app.answer);
+    await t.settled([id]);
+    expect(app.sent).toEqual([choice === "continue" ? "safe 8" : "safe 7"]);
+  },
+);
 
 test("runs whose worker died are held, and a send in doubt keeps its question", async () => {
   const app = outside();
@@ -593,7 +692,12 @@ test("nobody pauses, plans, resumes or cancels in another workspace", async () =
   const before = await t.run(p.id);
   expect(await pauseWorkflow(db(), scope)).toBeNull();
   expect(await planResume(db(), scope)).toBeNull();
-  const choice = { seen, able: "cancel", unable: "cancel" } as const;
+  const choice = {
+    seen,
+    able: "cancel",
+    unable: "cancel",
+    busy: "wait",
+  } as const;
   expect(await resumeWorkflow(db(), scope, choice)).toBeNull();
   expect(await cancelRuns(db(), scope)).toEqual({ stopped: 0, stopping: 0 });
   expect(await t.run(p.id)).toEqual(before);

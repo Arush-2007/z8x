@@ -113,6 +113,7 @@ export function PauseMenu(props: MenuProps) {
           seen: plan?.seen ?? "",
           able: "continue",
           unable: "cancel",
+          busy: "wait",
         });
       },
       () => {},
@@ -162,9 +163,13 @@ export function PauseMenu(props: MenuProps) {
 
       {question?.kind === "resume" && (
         <ResumeDialog
-          // What was chosen for other runs may not fit these.
-          key={question.plan.seen}
           {...question}
+          workflowId={workflowId}
+          onPlan={(plan) =>
+            setQuestion((now) =>
+              now?.kind === "resume" ? { ...now, plan } : now,
+            )
+          }
           hasChanges={hasChanges}
           isBusy={isBusy}
           onClose={close}

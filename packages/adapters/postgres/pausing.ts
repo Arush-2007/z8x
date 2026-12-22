@@ -94,7 +94,11 @@ export interface ResumePlan {
   /** Held runs that began with another version than the live one. */
   older: number;
   groups: HeldRuns[];
-  /** Runs of an older version that a worker is busy with. They keep it. */
+  /**
+   * Runs of an older version that a worker is busy with. They cannot be moved
+   * before they are done or have to wait, and would keep their version if the
+   * workflow went on now.
+   */
   busy: number;
 }
 
@@ -105,11 +109,13 @@ export interface ResumeChoice {
   able: "continue" | "cancel";
   /** What happens to the others. They could finish only with their own version. */
   unable: "finish" | "cancel";
+  /** What happens if some are busy: nothing yet, or they keep their version. */
+  busy: "wait" | "keep";
 }
 
 export type ResumeAnswer =
   | { result: "resumed"; continued: number; cancelled: number }
-  /** Something has changed since the person saw the plan. Nothing was done. */
+  /** The plan is another one now, or some are still busy. Nothing was done. */
   | { result: "changed"; plan: ResumePlan }
   /** Somebody else has resumed it. */
   | { result: "not-paused" };
@@ -125,8 +131,9 @@ export async function planResume(
 /**
  * Lets a paused workflow go on, and moves its held runs to the live version or
  * cancels them. All of it happens, or nothing. It does nothing either if the
- * runs or the live version are no longer what the person saw. Null if the
- * workspace has no such workflow.
+ * runs or the live version are no longer what the person saw, or if a run is busy
+ * with an older version and the person did not accept that. Null if the workspace
+ * has no such workflow.
  */
 export async function resumeWorkflow(
   database: Database,
@@ -150,7 +157,12 @@ export async function resumeWorkflow(
       const read = await readPlan(tx, scope);
       if (!read) return { result: "not-paused" };
       const { plan, groups } = read;
-      if (plan.seen !== choice.seen) return { result: "changed", plan };
+      if (
+        plan.seen !== choice.seen ||
+        (plan.busy > 0 && choice.busy !== "keep")
+      ) {
+        return { result: "changed", plan };
+      }
 
       const idsOf = (isWanted: (group: Group) => boolean) =>
         groups.filter(isWanted).flatMap(({ ids }) => ids);
@@ -160,19 +172,32 @@ export async function resumeWorkflow(
       const moved = idsOf(
         ({ answer }) => answer.canMove && choice.able === "continue",
       );
+      const finished = idsOf(
+        ({ answer }) => !answer.canMove && choice.unable === "finish",
+      );
       await tx.$queryRaw`
         WITH stopped AS (
           UPDATE runs r SET ${stopNow}
           WHERE r.id = ANY(${cancelled}::uuid[]) RETURNING r.id
         ),
-        moved AS (
-          UPDATE runs r SET workflow_version_id = w.active_version_id,
-            first_version = CASE WHEN r.started_at IS NOT NULL
-              THEN coalesce(r.first_version, v.number) END
-          FROM workflows w, workflow_versions v
-          WHERE r.id = ANY(${moved}::uuid[]) AND w.id = r.workflow_id
+        continued AS (
+          UPDATE runs r SET
+            workflow_version_id = CASE WHEN c.is_moved
+              THEN w.active_version_id ELSE r.workflow_version_id END,
+            first_version = CASE
+              WHEN c.is_moved AND r.started_at IS NOT NULL
+                AND r.workflow_version_id <> w.active_version_id
+              THEN coalesce(r.first_version, v.number)
+              ELSE r.first_version END,
+            -- A worker that only froze must not take its run back, because it
+            -- would go on with the version that it has read.
+            claimed_by = NULL, claim_expires_at = NULL
+          FROM (
+            SELECT id, true AS is_moved FROM unnest(${moved}::uuid[]) AS id
+            UNION ALL SELECT id, false FROM unnest(${finished}::uuid[]) AS id
+          ) c, workflows w, workflow_versions v
+          WHERE r.id = c.id AND w.id = r.workflow_id
             AND v.id = r.workflow_version_id
-            AND r.workflow_version_id <> w.active_version_id
           RETURNING r.id
         ),
         resumed AS (
@@ -182,7 +207,7 @@ export async function resumeWorkflow(
         ),
         woken AS (SELECT pg_notify(${WORK_CHANNEL}, '') FROM resumed),
         told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text)
-          FROM (SELECT id FROM stopped UNION ALL SELECT id FROM moved) changed)
+          FROM (SELECT id FROM stopped UNION ALL SELECT id FROM continued) changed)
         SELECT (SELECT count(*)::int FROM woken) AS woken,
           (SELECT count(*)::int FROM told) AS told`;
       return {
