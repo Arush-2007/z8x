@@ -1,15 +1,22 @@
 // Runs customer code in QuickJS, a JavaScript engine inside WebAssembly. It has
 // no files, network, timers or modules, and cannot reach this program's memory.
 // This file is started as a thread of its own, so it imports no other file here.
-import { parentPort } from "node:worker_threads";
+import { parentPort, workerData } from "node:worker_threads";
 import variant from "@jitl/quickjs-singlefile-mjs-release-sync";
 import type { CodeRequest } from "@z8x/core/contracts";
 import {
   newQuickJSWASMModuleFromVariant,
+  newVariant,
   type QuickJSContext,
   type QuickJSHandle,
   shouldInterruptAfterDeadline,
 } from "quickjs-emscripten-core";
+
+/** For the whole life of a thread. */
+export interface ThreadSettings {
+  /** What the code may use, with room for QuickJS itself and the input. */
+  mostMemoryMb: number;
+}
 
 /** `input` and `output` are JSON. */
 export type ThreadRequest = Omit<CodeRequest, "input"> & {
@@ -21,6 +28,7 @@ export type ThreadAnswer =
   /** What is wrong with the customer's code, in words for the customer. */
   | { problem: string };
 
+const PAGES_PER_MB = 16;
 const STACK_BYTES = 1024 * 1024;
 const MOST_LOG_LINES = 100;
 const MOST_TEXT_LENGTH = 1_000;
@@ -62,7 +70,40 @@ const PROGRAM = `(function (code, input, writeLog) {
   }
 })`;
 
-const quickJs = await newQuickJSWASMModuleFromVariant(variant);
+/** Node has this constructor, but its types leave it out. */
+const { Memory } = (
+  globalThis as unknown as {
+    WebAssembly: {
+      Memory: new (size: {
+        initial: number;
+        maximum: number;
+      }) => { grow(pages: number): number };
+    };
+  }
+).WebAssembly;
+
+/**
+ * All the memory that QuickJS has, in pages of 64 KB. Its own limit refuses one
+ * huge piece but hardly counts many small ones, so this maximum is the real one.
+ */
+const memory = new Memory({
+  initial: 16 * PAGES_PER_MB,
+  maximum: (workerData as ThreadSettings).mostMemoryMb * PAGES_PER_MB,
+});
+
+/** Whether QuickJS last asked for memory and did not get it. */
+let isFull = false;
+const grow = memory.grow.bind(memory);
+memory.grow = (pages) => {
+  isFull = true;
+  const before = grow(pages);
+  isFull = false;
+  return before;
+};
+
+const quickJs = await newQuickJSWASMModuleFromVariant(
+  newVariant(variant, { wasmMemory: memory }),
+);
 
 function run(request: ThreadRequest): ThreadAnswer {
   const { code, input, timeoutMs, memoryMb, mostOutputMb } = request;
@@ -73,6 +114,10 @@ function run(request: ThreadRequest): ThreadAnswer {
   runtime.setInterruptHandler(shouldInterruptAfterDeadline(deadline));
   const vm = runtime.newContext();
   const logs: string[] = [];
+  const outOfMemory = {
+    problem: `Your code used more than ${memoryMb} MB of memory and was stopped`,
+  };
+  isFull = false;
 
   try {
     const program = vm.unwrapResult(vm.evalCode(PROGRAM));
@@ -89,12 +134,14 @@ function run(request: ThreadRequest): ThreadAnswer {
     if (result.error) {
       // The code was stopped, or broke even the describing of its error.
       result.error.dispose();
-      return {
-        problem:
-          Date.now() >= deadline
-            ? `Your code ran longer than ${timeoutMs / 1000} s and was stopped. Look for a loop that never ends`
-            : "Your code stopped with an error that cannot be shown",
-      };
+      if (Date.now() >= deadline) {
+        return {
+          problem: `Your code ran longer than ${timeoutMs / 1000} s and was stopped. Look for a loop that never ends`,
+        };
+      }
+      return isFull
+        ? outOfMemory
+        : { problem: "Your code stopped with an error that cannot be shown" };
     }
     const [output, problem] = result.value.consume((answer) => [
       vm.getProp(answer, "output"),
@@ -103,12 +150,11 @@ function run(request: ThreadRequest): ThreadAnswer {
     try {
       if (vm.typeof(problem) === "string") {
         const text = copyOut(vm, problem, 3 * MOST_TEXT_LENGTH);
-        return {
-          problem:
-            text === "InternalError: out of memory"
-              ? `Your code used more than ${memoryMb} MB of memory and was stopped`
-              : `Your code stopped with: ${text}`,
-        };
+        // With no memory left for the error itself, QuickJS throws null.
+        return text === "InternalError: out of memory" ||
+          (isFull && text === "null")
+          ? outOfMemory
+          : { problem: `Your code stopped with: ${text}` };
       }
       const text = copyOut(vm, output, mostOutputMb * 1024 * 1024);
       return text === null

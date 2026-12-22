@@ -19,10 +19,12 @@ test("customer code runs in the built worker, and the program can end", async ()
     program,
     `import { connectAdapters } from ${JSON.stringify(resolve("packages/adapters/index.ts"))};
      const { adapters, close } = connectAdapters({ DATABASE_URL: "postgresql://unused" });
-     const { output } = await adapters.code.run({
-       code: "return input.n * 2", input: { n: 21 }, timeoutMs: 1000, memoryMb: 64,
+     const run = (code: string) => adapters.code.run({
+       code, input: { n: 21 }, timeoutMs: 5000, memoryMb: 64,
      });
-     console.log(output);
+     await run("const a = []; while (true) a.push(new ArrayBuffer(1e6))")
+       .catch((error) => console.log(error.message));
+     console.log((await run("return input.n * 2")).output);
      await close();`,
   );
   await run("node", ["apps/worker/build.mjs", program, join(folder, "dist")]);
@@ -32,5 +34,7 @@ test("customer code runs in the built worker, and the program can end", async ()
     cwd: join(folder, "dist"),
     timeout: 10_000,
   });
-  expect(stdout).toBe("42\n");
+  expect(stdout).toBe(
+    "Your code used more than 64 MB of memory and was stopped\n42\n",
+  );
 }, 30_000);

@@ -84,11 +84,49 @@ describe("limits", () => {
     expect(await outputOf("return 1")).toBe(1);
   });
 
-  test("code cannot use more than its memory", async () => {
-    await expect(run("return Array(1e9).fill(0)")).rejects.toThrow(
-      "more than 64 MB",
-    );
-    expect(await outputOf("return 1")).toBe(1);
+  test.for([
+    // One huge piece, and then many smaller ones.
+    "return Array(1e9).fill(0)",
+    "const a = []; while (true) a.push(new ArrayBuffer(1e6))",
+    "const a = []; while (true) a.push('x'.repeat(1e6))",
+    "const a = []; for (let i = 0; i < 80; i++) a.push('x'.repeat(1e6) + i)",
+    // These leave no memory for the error itself.
+    "const a = []; while (true) a.push({ b: [1] })",
+    "const a = []; while (true) a.push(() => a)",
+  ])(
+    "code cannot use more than its memory: %s",
+    { timeout: 25_000 },
+    async (code) => {
+      const before = process.memoryUsage().rss;
+      // Both threads, and long enough that only the memory can stop it.
+      const results = await Promise.allSettled([
+        run(code, {}, 10_000),
+        run(code, {}, 10_000),
+      ]);
+      for (const result of results) {
+        expect(result).toMatchObject({
+          reason: { message: expect.stringContaining("more than 64 MB") },
+        });
+      }
+      const added = (process.memoryUsage().rss - before) / 1024 / 1024;
+      expect(added).toBeLessThan(400);
+
+      // The same threads go on.
+      expect(
+        await Promise.all([outputOf("return 1"), outputOf("return 2")]),
+      ).toEqual([1, 2]);
+    },
+  );
+
+  test("code can use most of its memory, and recover from asking too much", async () => {
+    const hold = (count: number) =>
+      `const a = []; for (let i = 0; i < ${count}; i++) a.push("x".repeat(1e6) + i);`;
+    expect(await outputOf(`${hold(55)} return a.length`)).toBe(55);
+    await expect(
+      run(
+        "let a = []; try { while (true) a.push({ b: [1] }) } catch { a = null } throw new Error('mine')",
+      ),
+    ).rejects.toThrow("Error: mine");
   });
 
   test("logs, results and errors are limited before they leave the sandbox", async () => {
@@ -99,7 +137,7 @@ describe("limits", () => {
     );
     expect(logs.map(({ length }) => length)).toEqual([1_000]);
 
-    await expect(run("return 'a'.repeat(5e7)")).rejects.toThrow(
+    await expect(run("return 'a'.repeat(1e7)")).rejects.toThrow(
       "returned more than 5 MB",
     );
     expect(await outputOf("return 'a'.repeat(5e6)")).toHaveLength(5e6);

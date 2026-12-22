@@ -2,9 +2,12 @@ import { Worker } from "node:worker_threads";
 import type { CodeRequest, CodeRunner } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { PermanentError } from "@z8x/core/node-format";
-import type { ThreadAnswer, ThreadRequest } from "./thread";
+import type { ThreadAnswer, ThreadRequest, ThreadSettings } from "./thread";
 
 const THREADS = 2;
+
+/** For QuickJS itself and the input, on top of what the code may use. */
+const ROOM_MB = 16;
 
 /**
  * The code is stopped from inside at its time limit. If that does not work, such
@@ -99,8 +102,12 @@ function startThread(): Worker {
     ? "./thread.ts"
     : "./sandbox-thread.js";
   // The thread has no use for our settings, so it does not get them.
+  const settings: ThreadSettings = {
+    mostMemoryMb: limits.codeMemoryMb + ROOM_MB,
+  };
   return new Worker(new URL(file, import.meta.url), {
     env: {},
+    workerData: settings,
     // A second barrier, for anything that gets past the limits in the sandbox.
     resourceLimits: { maxOldGenerationSizeMb: 128 },
   });
