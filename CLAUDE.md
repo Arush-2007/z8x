@@ -19,17 +19,11 @@ A workflow automation platform. Read the rules before changing anything.
 - Do not build anything listed in [After version 1](https://claude.ai/artifact/1HAD6XqrLG3wUZFysJzKfL). If you put something new off, do not build it either: list it under "Put off" in the pull request, with why it waits and what should trigger adding it. The owner adds it to that document.
 - `guideboard` is reference material. Move its logic and tests over, but not its Inngest code or its node registries.
 
-### Commits
+### Commits and merging
 
-- Commits are authored and committed as Arav Jain. Set this in `z8x` before the first commit of a session, because it is not saved in the repository:
-
-  ```bash
-  git config user.name "Arav Jain"
-  git config user.email "209800886+Arush-2007@users.noreply.github.com"
-  ```
-
+- Work on a branch named after the work, such as `foundations` or `engine`.
 - Commit messages and pull requests describe the change only.
-- Name the branch after the work, such as `foundations` or `engine`.
+- Nothing is merged into `main` without the owner's approval. Ask before every merge, not before every commit. The owner does the merging.
 - AI assistance is credited in the README.
 
 ## Folder layout
