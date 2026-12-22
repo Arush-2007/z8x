@@ -30,6 +30,7 @@ export const people = [
   "omar",
   "pages",
   "paula",
+  "quinn",
   "ravi",
   "size",
 ] as const;

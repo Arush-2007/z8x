@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Database } from "@z8x/adapters/postgres";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
+import { fingerprint } from "../../apps/web/editor/lib/fingerprint";
 import { address } from "./settings";
 import { addWorkflow, type DraftStep, draftOf, expect, test } from "./setup";
 
@@ -128,6 +129,8 @@ test("a person builds, connects, runs and publishes a workflow", async ({
   await expect(page.getByText(/executed$/)).toBeVisible();
   const [run] = await database.run.findMany({ where: { workflowId } });
   expect(run?.status).toBe("queued");
+  // No worker takes it, and the health address would complain.
+  await database.run.deleteMany({ where: { workflowId } });
 
   await page.getByRole("button", { name: "Publish" }).click();
   await expect(page.getByRole("button", { name: "Published" })).toBeDisabled();
@@ -244,6 +247,55 @@ test("the last change is saved when the page closes or is left", async ({
   await expect(saveState(page)).toHaveText("Saved");
 });
 
+test("closing the page during a save keeps the last change, but not over another tab", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("quinn");
+  // The browser sends 64 kB after a page has closed. Two of these are more.
+  const draft = draftOf([
+    format("a", "FORMAT_TEXT_1", "a".repeat(45_000)),
+    format("b", "FORMAT_TEXT_2"),
+  ]);
+  const { path, workflowId } = await addWorkflow(database, "quinn", draft);
+  const heightOf = async () =>
+    (await draftIn(database, workflowId)).layout?.b?.y ?? 0;
+  /** Moves a step twice on a slow line, and closes the page during the first save. */
+  const moveAndClose = async (act?: () => Promise<void>) => {
+    const tab = await page.context().newPage();
+    await tab.goto(path);
+    await act?.();
+    const line = await tab.context().newCDPSession(tab);
+    await line.send("Network.emulateNetworkConditions", {
+      offline: false,
+      latency: 1500,
+      downloadThroughput: -1,
+      uploadThroughput: -1,
+    });
+    const isSaving = tab.waitForRequest("**/draft");
+    await drag(tab, "FORMAT_TEXT_2", { x: 0, y: 60 });
+    await isSaving;
+    await drag(tab, "FORMAT_TEXT_2", { x: 0, y: 60 });
+    const style = await step(tab, "FORMAT_TEXT_2").getAttribute("style");
+    await tab.goto("about:blank");
+    return Number(style?.match(/translate\(.*?, ?(.*?)px\)/)?.[1]);
+  };
+  const height = await moveAndClose();
+  expect(height).toBeGreaterThan(0);
+  await expect.poll(heightOf).toBe(height);
+
+  const mine = await moveAndClose(async () => {
+    await page.goto(path);
+    await changeStep(page, "FORMAT_TEXT_1", { name: "OTHER" });
+    await expect(saveState(page)).toHaveText("Saved");
+  });
+  expect(mine).toBeGreaterThan(height);
+  // Longer than both saves take.
+  await page.waitForTimeout(3500);
+  expect(await heightOf()).toBe(height);
+  expect(await savedNames(database, workflowId)).toContain("OTHER");
+});
+
 test("publishing with a broken reference shows where it is", async ({
   signedIn,
   database,
@@ -302,6 +354,22 @@ test("pausing says what it does, and resuming offers to publish", async ({
   await expect(page.getByText("This workflow is paused")).toBeHidden();
   await expect(page.getByRole("button", { name: "Published" })).toBeVisible();
   expect(await pausedAt()).toBeNull();
+
+  // Without a trigger, neither button publishes.
+  await pick("Pause");
+  await question.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("This workflow is paused")).toBeVisible();
+  await box(page, "MANUAL_TRIGGER_1").click();
+  await page.keyboard.press("Delete");
+  await expect(
+    page.getByRole("button", { name: "Publish", exact: true }),
+  ).toBeDisabled();
+  await pick("Resume");
+  await expect(question).toContainText("Add a trigger first.");
+  await expect(
+    question.getByRole("button", { name: "Publish and resume" }),
+  ).toBeDisabled();
+  await question.getByRole("button", { name: "Cancel" }).click();
 
   // The engine pauses it after too many failures.
   await database.workflow.update({
@@ -550,4 +618,14 @@ test("the save route takes only what it can check", async ({
     result: "saved",
     revision: 1,
   });
+
+  // A newer draft may replace only what the same tab sent.
+  const newer = draftOf([format("a", "NEWER")]);
+  const sent = { draft: newer, revision: 0 };
+  expect(
+    await save({ ...sent, unanswered: [fingerprint(newer)] }),
+  ).toMatchObject({ status: 409 });
+  expect(
+    await save({ ...sent, unanswered: [fingerprint(draft)] }),
+  ).toMatchObject({ status: 200, revision: 2 });
 });

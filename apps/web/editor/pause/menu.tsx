@@ -30,7 +30,7 @@ export function PauseMenu(props: MenuProps) {
   const { isPublished, hasChanges } = useValue(session.publication);
   const [question, setQuestion] = useState<"pause" | "resume" | null>(null);
   const { isPending, run } = useChange();
-  const { isPublishing, publish } = usePublish();
+  const { isPublishing, publish, whyNot } = usePublish();
   const isBusy = isPending || isPublishing;
   const close = () => setQuestion(null);
 
@@ -112,6 +112,7 @@ export function PauseMenu(props: MenuProps) {
             <AlertDialogTitle>Publish your changes first?</AlertDialogTitle>
             <AlertDialogDescription>
               {PAUSE_TEXTS.changesNotPublished}
+              {whyNot && ` They cannot be published yet. ${whyNot}`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -124,7 +125,7 @@ export function PauseMenu(props: MenuProps) {
               Resume without them
             </Button>
             <Button
-              disabled={isBusy}
+              disabled={isBusy || whyNot !== null}
               onClick={() =>
                 publish({
                   onPublished: () => setPaused(false),

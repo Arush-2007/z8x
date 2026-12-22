@@ -1,6 +1,5 @@
 "use client";
 
-import { useStore } from "@xyflow/react";
 import { CheckIcon, EllipsisVerticalIcon, Loader2Icon } from "lucide-react";
 import Link from "next/link";
 import { type KeyboardEvent, useState } from "react";
@@ -21,7 +20,6 @@ import { useChange } from "../lib/use-change";
 import { LONGEST_NAME } from "../workflows/names";
 import { renameAction } from "./actions";
 import { useEditor } from "./editor-context";
-import type { StepNode } from "./lib/draft";
 import type { SaveState } from "./lib/saver";
 import { useValue } from "./lib/value";
 import { usePublish } from "./use-publish";
@@ -144,19 +142,11 @@ function SaveStateText() {
 }
 
 function PublishButton() {
-  const { session, nodeOf } = useEditor();
+  const { session } = useEditor();
   const { isPublished, hasChanges } = useValue(session.publication);
-  const { isPublishing, publish } = usePublish();
-  const hasTrigger = useStore(({ nodes }) =>
-    nodes.some(({ data }) => nodeOf(data as StepNode["data"])?.start),
-  );
+  const { isPublishing, publish, whyNot } = usePublish();
   const isDone = isPublished && !hasChanges;
-  const { hint, hintProps } = useHint(
-    !isDone &&
-      !hasTrigger &&
-      "Add a trigger first. Without one, nothing would ever start this workflow.",
-    { side: "bottom" },
-  );
+  const { hint, hintProps } = useHint(!isDone && whyNot, { side: "bottom" });
 
   return (
     // A disabled button gets no pointer, so the hint belongs to what is around it.
@@ -164,7 +154,7 @@ function PublishButton() {
       <Button
         size="sm"
         onClick={() => publish()}
-        disabled={isPublishing || isDone || !hasTrigger}
+        disabled={isPublishing || isDone || whyNot !== null}
         className="h-editor-save px-4 text-chrome"
       >
         {isPublishing ? (
