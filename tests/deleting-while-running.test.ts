@@ -1,0 +1,132 @@
+import { deleteWorkflow, triggerStore } from "@z8x/adapters/postgres";
+import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
+import { engineTest, sentNumber, until } from "./engine/setup";
+import {
+  eventually,
+  publish,
+  runsOf,
+  startLoop,
+  testNodes,
+} from "./trigger-setup";
+
+const t = engineTest();
+beforeAll(t.findUrl);
+
+const n = (step: string) => ({ n: `@<${step}.n>@` });
+
+test("deleting a workflow while it runs stops the run, and the worker goes on", async () => {
+  const workspaceId = await t.workspace();
+  const steps: Parameters<typeof t.workflow>[1] = [
+    ["first", "ask", n("begin")],
+    ["second", "ask", n("first")],
+  ];
+  const lines = ["begin > first", "first > second"];
+  const deleted = await t.workflow(workspaceId, steps, lines);
+  const other = await t.workflow(workspaceId, steps, lines);
+
+  const sent: number[] = [];
+  const answers = Promise.withResolvers<void>();
+  const worker = t.worker({
+    answer: async (request) => {
+      sent.push(sentNumber(request));
+      if (sentNumber(request) === 1) await answers.promise;
+      return undefined;
+    },
+    settings: { saveEveryMs: 50 },
+  });
+  let hasEnded = false;
+  worker.finished.finally(() => {
+    hasEnded = true;
+  });
+  onTestFinished(async () => {
+    worker.stop();
+    await worker.finished;
+  });
+
+  await t.start(deleted, [{ n: 1 }]);
+  await until(() => sent.includes(1));
+  expect(await deleteWorkflow(t.database(), deleted)).toBe(true);
+  answers.resolve();
+
+  // The same worker still runs others.
+  const ids = await t.start(other, [{ n: 2 }]);
+  await t.settled(ids);
+  expect((await t.run(ids[0] ?? "")).status).toBe("succeeded");
+  expect(hasEnded).toBe(false);
+  // The second step of the deleted one was never sent.
+  expect(sent).toEqual([1, 2, 2]);
+  const { workflowId } = deleted;
+  expect(await t.database().run.count({ where: { workflowId } })).toBe(0);
+});
+
+test("deleting many workflows while they run and save never fails", async () => {
+  const workspaceId = await t.workspace();
+  const errors = vi.spyOn(console, "error");
+  onTestFinished(() => errors.mockRestore());
+  const worker = t.worker({ settings: { saveEveryMs: 5 } });
+  onTestFinished(async () => {
+    worker.stop();
+    await worker.finished;
+  });
+  await Promise.all(
+    Array.from({ length: 20 }, async (_, at) => {
+      const workflow = await t.workflow(
+        workspaceId,
+        [
+          ["first", "ask", n("begin")],
+          ["second", "ask", n("first")],
+        ],
+        ["begin > first", "first > second"],
+        { runsAtOnce: 5 },
+      );
+      await t.start(workflow, [{ n: at }], 5);
+      await new Promise((resolve) => setTimeout(resolve, at * 5));
+      expect(await deleteWorkflow(t.database(), workflow)).toBe(true);
+    }),
+  );
+  expect(errors).not.toHaveBeenCalled();
+});
+
+test("deleting a workflow that a schedule starts leaves the trigger loop going", async () => {
+  const database = t.database();
+  const workspaceId = await t.workspace();
+  const errors = vi.spyOn(console, "error");
+  onTestFinished(() => errors.mockRestore());
+  startLoop(database, testNodes());
+
+  const everyMinute = {
+    every: { type: "test-schedule", settings: { cron: "* * * * *" } },
+  };
+  const makeDue = async () => {
+    const scope = await publish(database, { workspaceId }, everyMinute);
+    await database.trigger.updateMany({
+      where: { workflowId: scope.workflowId },
+      data: { nextRunAt: new Date(Date.now() - 1_000) },
+    });
+    return scope;
+  };
+  const deleted = await makeDue();
+  await eventually(async () =>
+    expect(await runsOf(database, deleted)).toHaveLength(1),
+  );
+  // Read just before the workflow was deleted, and started just after.
+  const triggers = triggerStore(database);
+  const [trigger] = await database.trigger.findMany({
+    where: { workflowId: deleted.workflowId },
+  });
+  expect(await deleteWorkflow(database, deleted)).toBe(true);
+  await triggers.startSchedules([
+    {
+      triggerId: trigger?.id ?? "",
+      dueAt: trigger?.nextRunAt ?? new Date(),
+      nextRunAt: new Date(),
+      run: null,
+    },
+  ]);
+
+  const other = await makeDue();
+  await eventually(async () =>
+    expect(await runsOf(database, other)).toHaveLength(1),
+  );
+  expect(errors).not.toHaveBeenCalled();
+});

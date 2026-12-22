@@ -128,9 +128,13 @@ export async function deleteWorkflow(
   { workspaceId, workflowId }: WorkflowPlace,
 ): Promise<boolean> {
   if (!isUuid(workflowId)) return false;
-  const { count } = await database.workflow.deleteMany({
-    where: { id: workflowId, workspaceId },
-  });
+  // Triggers and workers lock their own row before the workflow's. Deleting in
+  // the same order means that neither ever waits for the other.
+  const [, , { count }] = await database.$transaction([
+    database.trigger.deleteMany({ where: { workflowId, workspaceId } }),
+    database.run.deleteMany({ where: { workflowId, workspaceId } }),
+    database.workflow.deleteMany({ where: { id: workflowId, workspaceId } }),
+  ]);
   return count > 0;
 }
 
@@ -167,8 +171,12 @@ const asSummary = ({
   isPublished: activeVersionId !== null,
 });
 
-/** Prisma leaves the wildcards of `LIKE` in place, so `_` would match anything. */
-const asTyped = (search: string) => search.replace(/[\\%_]/g, "\\$&");
+/**
+ * Prisma leaves the wildcards of `LIKE` in place, so `_` would match anything.
+ * Postgres refuses text with a zero character, which an address can hold.
+ */
+const asTyped = (search: string) =>
+  search.replaceAll("\0", "").replace(/[\\%_]/g, "\\$&");
 
 /** Ids come from addresses, and Postgres refuses to compare any other text. */
 const isUuid = (id: string) =>
