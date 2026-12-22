@@ -223,6 +223,13 @@ model Check {
   nextCheckAt    DateTime  @default(now()) @map("next_check_at") @db.Timestamptz(3)
   /// What was last seen. Null until the first look, which starts no runs.
   snapshot       Json?
+  /// When the last successful look began. Changes that workflows made before it
+  /// were seen then.
+  lookedAt       DateTime? @map("looked_at") @db.Timestamptz(3)
+  /// How many looks have failed in a row, and why the last one did: `SavedError`
+  /// in `packages/core/contracts`. Customers see it, and later looks wait longer.
+  failures       Int       @default(0)
+  error          Json?
   claimedBy      String?   @map("claimed_by")
   claimExpiresAt DateTime? @map("claim_expires_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

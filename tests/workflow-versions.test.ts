@@ -51,6 +51,7 @@ async function publish(
     ...scope,
     document,
     isPrivate,
+    nodes,
   });
   if (!saved) throw new Error("The workflow was not found");
   return saved;
@@ -121,6 +122,7 @@ test("one workspace cannot read or publish the other's workflow", async () => {
       workflowId: theirs.workflowId,
       document,
       isPrivate: false,
+      nodes,
     }),
   ).toBeNull();
   expect(await activeVersion(theirs.workflowId)).toBe(version.id);

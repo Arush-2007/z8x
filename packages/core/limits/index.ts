@@ -11,6 +11,14 @@ export const limits = {
   runsPerMonth: { basic: 1_000, paid: 10_000 },
   /** Above this, the sender hears “try later”. */
   webhooksPerMinutePerAddress: 60,
+  /** A larger webhook is refused. */
+  webhookBodyBytes: 1_000_000,
+  /** Looks at watched resources, such as spreadsheets. Apart from the runs above. */
+  checksAtOncePerWorker: 5,
+  checksAtOncePerConnection: 2,
+  /** A longer look is given up and tried again later. */
+  secondsPerCheck: 60,
+  minutesBetweenChecks: { basic: 5, paid: 1 },
   stepsPerRun: 5_000,
   /** Time spent working. Waiting for a date or a person does not count. */
   activeMinutesPerRun: 30,
@@ -40,12 +48,22 @@ export const limits = {
 
 export type Plan = "basic" | "paid";
 
+/** The plan as `workspaces.plan` stores it. An unknown one counts as the smallest. */
+export function planOf(saved: string): Plan {
+  return Object.hasOwn(limits.runsPerMonth, saved) ? (saved as Plan) : "basic";
+}
+
 interface Limits {
   runsAtOncePerWorkspace: number;
   runsAtOncePerWorker: number;
   runsAtOncePerWorkflow: number;
   runsPerMonth: Record<Plan, number>;
   webhooksPerMinutePerAddress: number;
+  webhookBodyBytes: number;
+  checksAtOncePerWorker: number;
+  checksAtOncePerConnection: number;
+  secondsPerCheck: number;
+  minutesBetweenChecks: Record<Plan, number>;
   stepsPerRun: number;
   activeMinutesPerRun: number;
   triesPerStep: number;

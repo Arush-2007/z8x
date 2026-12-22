@@ -17,6 +17,9 @@ const LONGEST_STATEMENT_MS = 8_000;
 export function connectDatabase(url: string): Database {
   const config: pg.PoolConfig = {
     ...connectionOptions(url),
+    // Prisma reads and writes every time as UTC, whatever the server is set
+    // to. Without this, times are hours wrong on a server set to India.
+    options: "-c timezone=UTC",
     // When the first query on a dead connection gives up, the ones that were
     // idle all that time are gone too. Otherwise each would cost another wait.
     idleTimeoutMillis: LONGEST_QUERY_MS,

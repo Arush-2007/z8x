@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Adapters } from "@z8x/core/contracts";
 import { createHttpClient } from "./http";
 import { localFileStore } from "./local";
-import { connectDatabase } from "./postgres";
+import { connectDatabase, triggerStore } from "./postgres";
 import { postgresConnectionStore } from "./postgres/connections";
 import { postgresRunStore } from "./postgres/runs";
 import { createCodeRunner } from "./sandbox";
@@ -29,7 +29,7 @@ export function connectAdapters(
   return {
     adapters: {
       runs: postgresRunStore(database, url),
-      triggers: notBuilt("TriggerStore"),
+      triggers: triggerStore(database),
       connections: postgresConnectionStore(database),
       keys: notBuilt("KeyVault"),
       files: localFileStore(env.FILES_FOLDER ?? join(tmpdir(), "z8x")),
