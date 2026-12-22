@@ -19,6 +19,7 @@ import { type EngineSettings, startRunLoop } from "@z8x/core/engine";
 import type { NodeList } from "@z8x/core/node-format";
 import { prepareVersion } from "@z8x/core/references";
 import { testDatabase } from "../database";
+import { testServer } from "../server";
 import { testNodes } from "./nodes";
 
 export { testNodes } from "./nodes";
@@ -77,10 +78,7 @@ export function engineTest() {
   const findUrl = async () => {
     const [row] = await database().$queryRaw<{ name: string }[]>`
       SELECT current_database() AS name`;
-    const server = new URL(
-      process.env.TEST_DATABASE_URL ??
-        "postgresql://z8x:z8x@localhost:5432/postgres",
-    );
+    const server = new URL(testServer());
     server.pathname = row?.name ?? "";
     url = server.href;
   };

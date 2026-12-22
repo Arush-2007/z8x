@@ -8,6 +8,7 @@ import { beforeAll, beforeEach, expect, test, vi } from "vitest";
 import * as route from "../apps/web/app/api/auth/[...all]/route";
 import { auth } from "../apps/web/auth/better-auth";
 import { testDatabase } from "./database";
+import { testServer } from "./server";
 
 const database = testDatabase();
 const address = "https://app.example.com";
@@ -15,10 +16,7 @@ const address = "https://app.example.com";
 beforeAll(async () => {
   const [row] = await database().$queryRaw<{ name: string }[]>`
     SELECT current_database() AS name`;
-  const url = new URL(
-    process.env.TEST_DATABASE_URL ??
-      "postgresql://z8x:z8x@localhost:5432/postgres",
-  );
+  const url = new URL(testServer());
   url.pathname = row?.name ?? "";
   // The web app reads these the first time it is called.
   vi.stubEnv("DATABASE_URL", url.href);

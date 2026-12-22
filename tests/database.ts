@@ -4,10 +4,9 @@ import { join } from "node:path";
 import { connectDatabase, type Database } from "@z8x/adapters/postgres";
 import pg from "pg";
 import { afterAll, beforeAll } from "vitest";
+import { testServer } from "./server";
 
-const server =
-  process.env.TEST_DATABASE_URL ??
-  "postgresql://z8x:z8x@localhost:5432/postgres";
+const server = testServer();
 const migrations = "packages/adapters/postgres/migrations";
 
 /** Gives a test file its own database with every table, and drops it afterwards. */
