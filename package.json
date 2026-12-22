@@ -15,6 +15,7 @@
     "dev": "concurrently --kill-others --names web,worker --prefix-colors blue,green \"npm run dev:web\" \"npm run dev:worker\"",
     "dev:web": "npm run dev -w @z8x/web",
     "dev:worker": "npm run dev -w @z8x/worker",
+    "start": "npm run build && tsx scripts/start.ts",
     "build": "npm run generate && npm run check:layers && npm run build -w @z8x/worker && npm run build -w @z8x/web",
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",

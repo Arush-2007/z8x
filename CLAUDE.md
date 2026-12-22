@@ -48,6 +48,7 @@ packages/adapters/sandbox     Runs customer code on threads of its own
 packages/adapters/aws, google   Empty until their adapters are built
 packages/nodes/<type>         One node. The folder's name is the node's type
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
+scripts/start.ts              Starts the built web app and worker on this computer
 tests                         Tests that need a database or several packages
 ```
 
@@ -61,6 +62,7 @@ Other tests sit next to the code they test, as `*.test.ts`.
 | Install, and generate the Prisma client and the node list | `npm install`                                                    |
 | Create the tables                                         | `npm run db:migrate`                                             |
 | Make a new migration                                      | `npm run migrate:new -w @z8x/adapters -- <name>`                 |
+| Run the production version on this computer, on port 3001 | `npm start`                                                      |
 | Check everything CI checks                                | `npm run lint && npm run typecheck && npm test && npm run build` |
 | Fix formatting                                            | `npm run format`                                                 |
 

@@ -283,7 +283,8 @@ test("closing the page during a save keeps the last change, but not over another
   };
   const height = await moveAndClose();
   expect(height).toBeGreaterThan(0);
-  await expect.poll(heightOf).toBe(height);
+  // The browser shortens the number in the style.
+  await expect.poll(heightOf).toBeCloseTo(height, 3);
 
   const mine = await moveAndClose(async () => {
     await page.goto(path);
@@ -293,7 +294,7 @@ test("closing the page during a save keeps the last change, but not over another
   expect(mine).toBeGreaterThan(height);
   // Longer than both saves take.
   await page.waitForTimeout(3500);
-  expect(await heightOf()).toBe(height);
+  expect(await heightOf()).toBeCloseTo(height, 3);
   expect(await savedNames(database, workflowId)).toContain("OTHER");
 });
 
@@ -438,6 +439,34 @@ test("the workflow is renamed in the header", async ({
   await expect(saveState(page)).toHaveText("Saved");
   await page.reload();
   await expect(page.getByRole("button", { name: "Paid bills" })).toBeVisible();
+});
+
+test("a step follows the pointer everywhere, not from point to point", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("theo");
+  const { path } = await addWorkflow(database, "theo", simple());
+  await page.goto(path);
+  const place = async () => {
+    // React draws a moment after the pointer has moved.
+    await page.evaluate(
+      "new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))",
+    );
+    const area = await box(page, "FORMAT_TEXT_1").boundingBox();
+    if (!area) throw new Error("The step is not on the canvas");
+    return area;
+  };
+  const { x, y } = await place();
+  await page.mouse.move(x + 20, y + 20);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 40, { steps: 5 });
+  const before = await place();
+  await page.mouse.move(x + 43, y + 42);
+  const after = await place();
+  await page.mouse.up();
+  expect(after.x - before.x).toBeCloseTo(3, 1);
+  expect(after.y - before.y).toBeCloseTo(2, 1);
 });
 
 test("dragging one of 100 steps redraws no other step", async ({

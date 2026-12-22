@@ -1,4 +1,4 @@
-import { NODE_LABEL_MAX_WIDTH, NODE_SIZE, SNAP_GRID } from "./canvas-metrics";
+import { NODE_LABEL_MAX_WIDTH, NODE_SIZE } from "./canvas-metrics";
 
 /**
  * The tidy layout. A workflow goes from left to right: a step's column says how
@@ -35,7 +35,9 @@ const COMPONENT_GAP = 120;
  */
 const REFINEMENT_PASSES = 4;
 
-const snap = (value: number) => Math.round(value / SNAP_GRID) * SNAP_GRID;
+/** Tidy places are multiples of this. Steps moved by hand can be anywhere. */
+const GRID = 10;
+const snap = (value: number) => Math.round(value / GRID) * GRID;
 
 const mean = (values: number[]) =>
   values.reduce((sum, value) => sum + value, 0) / values.length;

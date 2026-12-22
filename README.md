@@ -50,6 +50,18 @@ If Docker says "ports are not available" or "port is already allocated", another
 
 If something else already uses port 3000, Next.js picks another one and signing in fails, because `BETTER_AUTH_URL` in `.env` names port 3000. Stop the other program, and start again.
 
+### See how fast it really is
+
+`npm run dev` checks and rebuilds the code while you work, so every page is slower there than for customers. To judge the speed, stop it with `Ctrl+C`, leave Postgres running, and start the finished version:
+
+```
+npm start
+```
+
+The first time it builds for a minute or so. Then open exactly http://127.0.0.1:3001 and sign in with the same email address and password. The workflows are the same ones.
+
+It makes new secrets at every start, so you sign in again each time, and webhooks set up in `npm run dev` do not work here. It is only for this computer, not for customers. It does not see changes to the code until you start it again.
+
 ## Settings
 
 `.env.example` explains every setting. In production the web app does not start while one of these is missing or, except for the last, still the example:
