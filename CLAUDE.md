@@ -31,6 +31,7 @@ A workflow automation platform. Read the rules before changing anything.
 ```
 apps/web                      Next.js: the website, the editor and incoming webhooks
 apps/worker                   Starts startRunLoop and startTriggerLoop. Needs no change to fill them in
+apps/web/editor/panel         The settings panel of every node. No code for a single node
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
@@ -62,6 +63,8 @@ Other tests sit next to the code they test, as `*.test.ts`.
 | Make a new migration                                      | `npm run migrate:new -w @z8x/adapters -- <name>`                 |
 | Check everything CI checks                                | `npm run lint && npm run typecheck && npm test && npm run build` |
 | Fix formatting                                            | `npm run format`                                                 |
+
+To see the settings panels alone, start the web app, run `WEB=http://localhost:3000 npx tsx tests/browser/panel-page.ts` and open http://localhost:3101.
 
 ## Adding a node
 

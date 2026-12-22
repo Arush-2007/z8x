@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
-import { address, serverEnv } from "./settings";
+import { address, panelPage, serverEnv } from "./settings";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -16,11 +16,19 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
-  webServer: {
-    command: "npx tsx tests/browser/server.ts",
-    cwd: "../..",
-    url: `${address}/login`,
-    timeout: 60_000,
-    env: serverEnv(),
-  },
+  webServer: [
+    {
+      command: "npx tsx tests/browser/server.ts",
+      cwd: "../..",
+      url: `${address}/login`,
+      timeout: 60_000,
+      env: serverEnv(),
+    },
+    {
+      command: "npx tsx tests/browser/panel-page.ts",
+      cwd: "../..",
+      url: panelPage,
+      timeout: 60_000,
+    },
+  ],
 });

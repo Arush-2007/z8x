@@ -54,17 +54,22 @@ async function connect(page: Page, from: string, to: string) {
   await page.mouse.up();
 }
 
-/** Uses the panel that stands in for the real one. */
+/** Changes a step in its settings panel. */
 async function changeStep(
   page: Page,
   name: string,
-  change: { name?: string; settings?: object },
+  change: { name?: string; text?: string },
 ) {
   await box(page, name).dblclick();
-  const panel = page.getByRole("dialog");
-  if (change.name) await panel.getByLabel("Name").fill(change.name);
-  if (change.settings) {
-    await panel.getByLabel("Settings").fill(JSON.stringify(change.settings));
+  // Its name is the name of the step, which this may change.
+  const panel = page.locator('[data-slot="dialog-content"]');
+  if (change.name) {
+    await panel.getByTitle("Click to rename").click();
+    await panel.getByLabel("Node name").fill(change.name);
+    await panel.getByLabel("Node name").press("Enter");
+  }
+  if (change.text) {
+    await panel.getByLabel("Text", { exact: true }).fill(change.text);
   }
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(panel).toBeHidden();
@@ -120,8 +125,7 @@ test("a person builds, connects, runs and publishes a workflow", async ({
   await expect(page.getByText("Finish configuring")).toBeVisible();
   for (const name of ["FORMAT_TEXT_1", "FORMAT_TEXT_2"]) {
     await expect(step(page, name).getByRole("img")).toBeVisible();
-    const settings = { text: "hello", change: "trim" };
-    await changeStep(page, name, { settings });
+    await changeStep(page, name, { text: "hello" });
     await expect(step(page, name).getByRole("img")).toBeHidden();
   }
 
@@ -156,9 +160,7 @@ test("settings are saved at once, and can be undone and redone", async ({
     return steps[1]?.settings.text;
   };
   await page.goto(path);
-  await changeStep(page, "FORMAT_TEXT_1", {
-    settings: { text: "changed", change: "trim" },
-  });
+  await changeStep(page, "FORMAT_TEXT_1", { text: "changed" });
   await expect.poll(textIn, { timeout: 700 }).toBe("changed");
   await page.keyboard.press("Control+z");
   await expect.poll(textIn).toBe("hello");

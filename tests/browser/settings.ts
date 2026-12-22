@@ -4,6 +4,9 @@ import { testServer } from "../server";
 const PORT = "3100";
 
 export const address = `http://localhost:${PORT}`;
+/** The page with only the settings panels: `panel-page.ts`. */
+export const PANEL_PORT = 3101;
+export const panelPage = `http://localhost:${PANEL_PORT}`;
 export const webhookKey = "a1".repeat(32);
 
 /** The people of the tests. Everyone else is refused. Each test has its own. */
@@ -14,25 +17,44 @@ export const people = [
   "carla",
   "dana",
   "dark",
+  "dev",
   "emil",
+  "farah",
   "fatima",
   "gita",
+  "hana",
   "hugo",
   "ines",
+  "isha",
   "john",
+  "kiran",
   "kofi",
   "large",
+  "leela",
   "light",
   "lina",
   "logo",
   "maya",
+  "meera",
+  "neha",
+  "nila",
   "nora",
   "omar",
   "pages",
   "paula",
+  "priya",
   "quinn",
   "ravi",
+  "rohan",
+  "sana",
   "size",
+  "tara",
+  "uday",
+  "uma",
+  "vikram",
+  "yash",
+  "zara",
+  "zoya",
 ] as const;
 export type Person = (typeof people)[number];
 export const emailOf = (person: Person) => `${person}@example.com`;
@@ -51,6 +73,8 @@ export const serverEnv = () => ({
   WEBHOOK_SECRET_KEY: webhookKey,
   BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
   BETTER_AUTH_URL: address,
+  WEBHOOK_DIRECT_URL: "https://hooks.example.com",
+  WEBHOOK_INBOX_URL: "https://inbox.example.com",
   SIGN_UP_EMAILS: people.map(emailOf).join(", "),
   GOOGLE_CLIENT_ID: "",
   GOOGLE_CLIENT_SECRET: "",

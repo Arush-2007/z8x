@@ -142,7 +142,9 @@ const input = z
         }),
       ),
   })
-  .describe("Configure settings for the HTTP Request node.");
+  .describe(
+    "Configure settings for the HTTP Request node. Do not type an API key into it: it would be saved as plain text.",
+  );
 type Input = z.infer<typeof input>;
 
 /** Calls any web address, once for each item. */

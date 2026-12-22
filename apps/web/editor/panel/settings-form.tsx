@@ -1,0 +1,469 @@
+"use client";
+
+import type { DescribedSchema } from "@z8x/core/node-format";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { type ComponentType, type ReactNode, useId, useState } from "react";
+import { Button } from "../../components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../../components/ui/collapsible";
+import { Label } from "../../components/ui/label";
+import { cn } from "../../lib/utils";
+import type { FieldProps } from "./fields/field-props";
+import { JsonField } from "./fields/json-field";
+import {
+  CodeField,
+  FormulaField,
+  type ProgramProps,
+} from "./fields/program-fields";
+import { NameAndValueField } from "./fields/rows-field";
+import { ScheduleField } from "./fields/schedule-field";
+import {
+  ChoiceField,
+  LongTextField,
+  NumberField,
+  TextField,
+  TimeZoneField,
+  YesNoField,
+} from "./fields/simple-fields";
+import {
+  type Form,
+  type FormValue,
+  ITSELF,
+  type ListItem,
+  newItem,
+  placeIn,
+  type Row,
+  type Setting,
+  settingsOf,
+  shownSettings,
+} from "./form";
+import { Messages } from "./message";
+import { usePanel, useProblems } from "./panel-context";
+
+type Kind = Setting["field"]["kind"];
+
+/**
+ * One component for each kind of field, and none for any node. A new kind that
+ * is missing here does not compile.
+ */
+const FIELDS = {
+  text: TextField,
+  "long-text": LongTextField,
+  number: NumberField,
+  "yes-no": YesNoField,
+  "name-and-value": NameAndValueField,
+  choice: ChoiceField,
+  schedule: ScheduleField,
+  "time-zone": TimeZoneField,
+  json: JsonField,
+  list: ListField,
+  code: CodeField,
+  formula: FormulaField,
+  // Each takes the kind of value that `form.ts` makes for it.
+} satisfies Record<Kind, unknown> as unknown as Record<
+  Kind,
+  ComponentType<FieldProps & Pick<ProgramProps, "values">>
+>;
+
+/** These have labels of their own, or need none. */
+const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule"];
+/** These show their messages or their help text in a place of their own. */
+const WITH_OWN_MESSAGES: Kind[] = ["formula"];
+const WITH_OWN_HELP: Kind[] = ["schedule"];
+
+/** The setting that holds what a formula or code uses, in every node with one. */
+const VALUES = "values";
+
+/** Every setting that a schema describes, for a node or for one item of a list. */
+export function SettingsForm({
+  schema,
+  form,
+  onChange,
+  place = "",
+}: {
+  schema: DescribedSchema;
+  form: Form;
+  onChange: (form: Form, changed: string) => void;
+  /** Where these settings are, such as `cases.0`. */
+  place?: string;
+}) {
+  const shown = shownSettings(schema, form);
+  const program = shown.find(({ field }) => isProgram(field.kind));
+  // Shown together with the formula or code that uses them.
+  const valuesSetting =
+    program &&
+    shown.find(
+      ({ name, field }) => name === VALUES && field.kind === "name-and-value",
+    );
+  const groups = new Set<string>();
+
+  const change = (values: Record<string, FormValue>, changed: string) =>
+    onChange(
+      { ...form, values: { ...form.values, ...values } },
+      placeIn(place, changed),
+    );
+
+  const show = (setting: Setting, isSmall: boolean) => (
+    <SettingField
+      key={setting.name}
+      setting={setting}
+      place={placeIn(place, setting.name)}
+      value={form.values[setting.name] ?? ""}
+      onChange={(value) => change({ [setting.name]: value }, setting.name)}
+      isSmall={isSmall}
+      values={
+        setting === program && valuesSetting
+          ? {
+              title: valuesSetting.schema.title ?? valuesSetting.name,
+              place: placeIn(place, valuesSetting.name),
+              rows: form.values[valuesSetting.name] as Row[],
+              onChange: (text, rows) =>
+                change(
+                  { [setting.name]: text, [valuesSetting.name]: rows },
+                  setting.name,
+                ),
+            }
+          : null
+      }
+    />
+  );
+
+  return shown.map((setting) => {
+    if (setting === valuesSetting) return null;
+    const { group } = setting.field;
+    if (!group) return show(setting, false);
+    // The whole group is shown in the place of its first setting.
+    if (groups.has(group)) return null;
+    groups.add(group);
+    const members = shown.filter(({ field }) => field.group === group);
+    return (
+      <Group
+        key={group}
+        title={group}
+        places={members.map(({ name }) => placeIn(place, name))}
+        summary={members
+          .filter((member) => isChanged(member, form.values[member.name]))
+          .map(({ schema: { title } }) => title)
+          .join(" · ")}
+      >
+        {members.map((member) => show(member, true))}
+      </Group>
+    );
+  });
+}
+
+const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
+
+/** Whether a folded setting has anything in it that a person may want to know. */
+function isChanged({ schema }: Setting, value: FormValue | undefined) {
+  if (Array.isArray(value)) return value.length > 0;
+  if (value !== null && typeof value === "object") {
+    return value.rows.length > 0 || value.text !== "";
+  }
+  return String(value ?? "") !== String(schema.default ?? "");
+}
+
+function SettingField({
+  setting,
+  place,
+  value,
+  onChange,
+  isSmall,
+  values,
+}: Omit<FieldProps, "control"> & {
+  values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
+}) {
+  const id = useId();
+  const { title, description } = setting.schema;
+  const { kind } = setting.field;
+  const Field = FIELDS[kind];
+  const own = useProblems(place);
+  const ofValues = useProblems(values?.place ?? place);
+  const messages = values ? [...own, ...ofValues] : own;
+  const shownBelow = WITH_OWN_MESSAGES.includes(kind)
+    ? values
+      ? ofValues
+      : []
+    : messages;
+  const help = WITH_OWN_HELP.includes(kind) ? undefined : description;
+
+  // The items of such a list say what they are: “Case 1”.
+  const isGroupList = setting.schema.items?.properties !== undefined;
+  const label =
+    WITHOUT_LABEL.includes(kind) || isGroupList ? null : (
+      <Label
+        htmlFor={id}
+        data-error={messages.length > 0}
+        className={cn(
+          "data-[error=true]:text-destructive",
+          isSmall && "font-normal text-xs",
+        )}
+      >
+        {title}
+      </Label>
+    );
+  const field = (
+    <Field
+      setting={setting}
+      place={place}
+      value={value}
+      onChange={onChange}
+      isSmall={isSmall}
+      values={values}
+      control={{
+        id,
+        "aria-invalid": messages.length > 0,
+        "aria-describedby":
+          [help && `${id}-help`, messages.length > 0 && `${id}-messages`]
+            .filter(Boolean)
+            .join(" ") || undefined,
+      }}
+    />
+  );
+  const texts = (
+    <>
+      {help ? (
+        <p
+          id={`${id}-help`}
+          className={cn(
+            "text-muted-foreground",
+            isSmall ? "text-[11px]" : "text-sm",
+          )}
+        >
+          <WithBraces text={help} />
+        </p>
+      ) : null}
+      <Messages id={`${id}-messages`} messages={shownBelow} />
+    </>
+  );
+
+  if (kind === "yes-no" && !isSmall) {
+    return (
+      <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+        <div className="space-y-1">
+          {label}
+          {texts}
+        </div>
+        {field}
+      </div>
+    );
+  }
+  if (isSmall && ["yes-no", "text", "number"].includes(kind)) {
+    return (
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          {label}
+          <div className="shrink-0">{field}</div>
+        </div>
+        {texts}
+      </div>
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)] gap-2",
+        isProgram(kind) && "gap-4",
+      )}
+    >
+      {label}
+      {field}
+      {texts}
+    </div>
+  );
+}
+
+/** The help texts name the button with braces, which looks like code. */
+const WithBraces = ({ text }: { text: string }) =>
+  text.split("{ }").map((part, index) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a part is only its place
+    <span key={index}>
+      {index > 0 ? <span className="font-mono">{"{ }"}</span> : null}
+      {part}
+    </span>
+  ));
+
+/** Settings that start folded, such as “Restraints”. */
+function Group({
+  title,
+  places,
+  summary,
+  children,
+}: {
+  title: string;
+  places: string[];
+  summary: string;
+  children: ReactNode;
+}) {
+  const [isOpened, setIsOpened] = useState(false);
+  const { problems } = usePanel();
+  const hasProblems = [...problems.keys()].some((problem) =>
+    places.some(
+      (place) => problem === place || problem?.startsWith(`${place}.`),
+    ),
+  );
+  // A message must never stay folded away.
+  const isOpen = isOpened || hasProblems;
+  return (
+    <Collapsible open={isOpen} onOpenChange={setIsOpened}>
+      <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-sm py-1 text-left text-muted-foreground text-xs transition-colors hover:text-foreground">
+        <ChevronRight
+          className={cn(
+            "size-3.5 shrink-0 transition-transform",
+            isOpen && "rotate-90",
+          )}
+        />
+        <span className="shrink-0 font-medium">{title}</span>
+        {!isOpen && summary ? (
+          <span className="min-w-0 truncate text-muted-foreground/70">
+            → {summary}
+          </span>
+        ) : null}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-1.5">
+        <div className="space-y-2.5 rounded-md border bg-muted/30 p-3">
+          {children}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** Repeats the fields of one item, such as a case of Switch. */
+function ListField({
+  setting: { schema, field },
+  value,
+  onChange,
+  place,
+  control,
+}: FieldProps<ListItem[]>) {
+  const items = schema.items ?? {};
+  const itemName = field.kind === "list" ? field.itemName : "";
+  const least = Number(schema.minItems ?? 0);
+  const canRemove = value.length > least;
+  const removeButton = (item: ListItem, index: number) =>
+    canRemove ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={() => onChange(value.filter((other) => other !== item))}
+        aria-label={`Remove ${itemName} ${index + 1}`}
+      >
+        <Trash2 className="size-4" />
+      </Button>
+    ) : null;
+  const change = (item: ListItem, form: Form) =>
+    onChange(
+      value.map((other) => (other === item ? { ...item, form } : other)),
+    );
+  const isGroups = items.properties !== undefined;
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+    <div
+      role="group"
+      {...control}
+      aria-label={schema.title}
+      className={isGroups ? "space-y-6" : "space-y-2"}
+    >
+      {value.map((item, index) =>
+        isGroups ? (
+          <div key={item.key} className="space-y-4 rounded-lg border p-4">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-sm">
+                {capitalized(itemName)} {index + 1}
+              </span>
+              {removeButton(item, index)}
+            </div>
+            <SettingsForm
+              schema={items}
+              form={item.form}
+              onChange={(form) => change(item, form)}
+              place={placeIn(place, index)}
+            />
+          </div>
+        ) : (
+          <SingleItem
+            key={item.key}
+            schema={items}
+            item={item}
+            place={placeIn(place, index)}
+            label={`${capitalized(itemName)} ${index + 1}`}
+            onChange={(form) => change(item, form)}
+          >
+            {removeButton(item, index)}
+          </SingleItem>
+        ),
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        size={isGroups ? "default" : "sm"}
+        className="w-full"
+        onClick={() => onChange([...value, newItem(schema, field)])}
+      >
+        <Plus className={cn("size-4", isGroups && "mr-2")} />
+        Add {itemName}
+      </Button>
+    </div>
+  );
+}
+
+/** An item that is a single field, such as the name of a field of the body. */
+function SingleItem({
+  schema,
+  item,
+  place,
+  label,
+  onChange,
+  children,
+}: {
+  schema: DescribedSchema;
+  item: ListItem;
+  place: string;
+  label: string;
+  onChange: (form: Form) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const messages = useProblems(place);
+  const [setting] = settingsOf(schema);
+  if (!setting) return null;
+  const Field = FIELDS[setting.field.kind];
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <Label htmlFor={id} className="sr-only">
+          {label}
+        </Label>
+        <div className="min-w-0 flex-1">
+          <Field
+            setting={setting}
+            place={place}
+            value={item.form.values[ITSELF] ?? ""}
+            onChange={(value) =>
+              onChange({ ...item.form, values: { [ITSELF]: value } })
+            }
+            isSmall={false}
+            values={null}
+            control={{
+              id,
+              "aria-invalid": messages.length > 0,
+              "aria-describedby":
+                messages.length > 0 ? `${id}-messages` : undefined,
+            }}
+          />
+        </div>
+        {children}
+      </div>
+      <Messages id={`${id}-messages`} messages={messages} />
+    </div>
+  );
+}
+
+const capitalized = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
