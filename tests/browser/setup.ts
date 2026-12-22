@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { connectDatabase, type Database } from "@z8x/adapters/postgres";
+import { type WorkflowDraft, workflowDraft } from "@z8x/core/contracts";
 import { address, databaseUrl, emailOf, type Person } from "./settings";
 
 export { expect } from "@playwright/test";
@@ -71,6 +72,47 @@ export async function workspaceOf(database: Database, person: Person) {
     where: { user: { email: emailOf(person) } },
   });
   return member.workspaceId;
+}
+
+/** `[id, type, name, settings]`. They stand in a row, 200 apart. */
+export type DraftStep = [id: string, type: string, name: string, object?];
+
+/** A draft from short texts, such as `a > b` or `a:true > b` for a branch. */
+export const draftOf = (
+  steps: DraftStep[],
+  lines: string[] = [],
+): WorkflowDraft =>
+  workflowDraft.parse({
+    inputs: [],
+    steps: steps.map(([id, type, name, settings = {}]) => ({
+      id,
+      type,
+      name,
+      settings,
+      version: 1,
+    })),
+    lines: lines.map((line) => {
+      const [start = "", to] = line.split(" > ");
+      const [from, branch = null] = start.split(":");
+      return { from, to, branch };
+    }),
+    layout: Object.fromEntries(
+      steps.map(([id], index) => [id, { x: index * 200, y: 0 }]),
+    ),
+  });
+
+/** Adds a workflow to the workspace of a person who is signed in. */
+export async function addWorkflow(
+  database: Database,
+  person: Person,
+  draft: WorkflowDraft,
+  name = "Unpaid bills",
+) {
+  const workspaceId = await workspaceOf(database, person);
+  const { id: workflowId } = await database.workflow.create({
+    data: { workspaceId, name, draft },
+  });
+  return { workspaceId, workflowId, path: `/workflows/${workflowId}` };
 }
 
 /** Opens the menu of a workflow in the list and picks something. */

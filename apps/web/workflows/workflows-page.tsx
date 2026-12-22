@@ -3,7 +3,6 @@
 import { CopyIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { toast } from "sonner";
 import {
   EmptyView,
   EntityContainer,
@@ -11,6 +10,7 @@ import {
   EntityPagination,
   EntitySearch,
 } from "../components/entity-components";
+import { toast } from "../components/toast";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { DropdownMenuItem } from "../components/ui/dropdown-menu";

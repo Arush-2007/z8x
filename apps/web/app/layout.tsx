@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { brand } from "../brand";
 import { ThemeProvider } from "../components/theme-provider";
-import { Toaster } from "../components/ui/sonner";
+import { Toasts } from "../components/toasts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="antialiased">
         <ThemeProvider>
           {children}
-          <Toaster />
+          <Toasts />
         </ThemeProvider>
       </body>
     </html>

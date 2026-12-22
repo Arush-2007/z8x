@@ -31,7 +31,7 @@ export async function addRunByHand(
   },
 ): Promise<StartAnswer | null> {
   const month = sql`date_trunc('month', now() AT TIME ZONE 'UTC')::date`;
-  const [answer] = await database.$queryRaw<{ runId: string | null }[]>`
+  const adding = database.$queryRaw<{ runId: string | null }[]>`
     WITH wanted AS (
       SELECT w.id AS workflow_id, s.id AS workspace_id, coalesce(
         (${JSON.stringify(limits.runsPerMonth)}::jsonb ->> s.plan)::int,
@@ -65,11 +65,20 @@ export async function addRunByHand(
     SELECT (SELECT id::text FROM added) AS "runId",
       (SELECT count(*)::int FROM woken) AS woken
     FROM wanted`;
+  const [answer] = await adding.catch((error: unknown) => {
+    if (isDeletedMeanwhile(error)) return [];
+    throw error;
+  });
   if (!answer) return null;
   return answer.runId === null
     ? { result: "limit-reached" }
     : { result: "started", runId: answer.runId };
 }
+
+/** The row that the run belongs to was deleted between reading and adding. */
+const isDeletedMeanwhile = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError &&
+  error.message.includes("Code: `23503`");
 
 /**
  * Starts a new run with the version and the trigger data of an old one. Null if

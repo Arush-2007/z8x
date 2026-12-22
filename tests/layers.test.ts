@@ -18,6 +18,9 @@ async function check(file: string, importLine: string): Promise<string> {
   }
 }
 
+// Each one starts a program, which takes seconds while the other tests run.
+const timeout = 30_000;
+
 test.concurrent.for([
   ["core", 'import "@z8x/adapters";', "core-stands-alone"],
   [
@@ -58,11 +61,15 @@ test.concurrent.for([
   ["node", 'import "../index";', "nodes-import-only-core"],
   ["node", 'import "@z8x/core/node-format";', "allowed"],
   ["node", 'import "./index";', "allowed"],
-] as const)("%s: %s → %s", async ([layer, line, expected], { expect }) => {
-  const folder = {
-    core: "packages/core/engine",
-    node: "packages/nodes/format-text",
-  }[layer];
-  const name = `layer-check-${crypto.randomUUID()}.ts`;
-  expect(await check(`${folder}/${name}`, line)).toContain(expected);
-});
+] as const)(
+  "%s: %s → %s",
+  { timeout },
+  async ([layer, line, expected], { expect }) => {
+    const folder = {
+      core: "packages/core/engine",
+      node: "packages/nodes/format-text",
+    }[layer];
+    const name = `layer-check-${crypto.randomUUID()}.ts`;
+    expect(await check(`${folder}/${name}`, line)).toContain(expected);
+  },
+);

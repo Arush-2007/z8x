@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { type FormEvent, useId, useState } from "react";
-import { toast } from "sonner";
 import type { Provider } from "../../auth/providers";
 import { authRequest } from "../../auth/request";
 import { SHORTEST_PASSWORD } from "../../auth/shortest-password";
+import { toast } from "../toast";
 import { Button } from "../ui/button";
 import {
   Card,
