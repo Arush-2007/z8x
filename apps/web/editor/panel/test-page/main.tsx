@@ -1,11 +1,13 @@
 import type { WorkflowStep } from "@z8x/core/contracts";
 import type { NodeDescription } from "@z8x/core/node-format";
 import type { DraftProblem } from "@z8x/core/references";
-import { StrictMode, useState } from "react";
+import { DynamicIcon, type IconName } from "lucide-react/dynamic";
+import { type ReactNode, StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "../../../components/theme-provider";
+import { Toasts } from "../../../components/toasts";
 import { Button } from "../../../components/ui/button";
-import { Toaster } from "../../../components/ui/sonner";
+import { EditorContext, type EditorContextValue } from "../../editor-context";
 import { StepPanel } from "../step-panel";
 import "../../../app/globals.css";
 
@@ -36,6 +38,26 @@ const {
   ...test
 } = window.panelTest ?? {};
 const nodes = [...window.nodes, ...(test.nodes ?? [])];
+
+/** The panel uses nothing else of the editor. */
+const editor = { iconOf } as EditorContextValue;
+
+function iconOf(step: { type: string; version: number }): ReactNode {
+  const node = nodes.find(
+    ({ type, version }) => type === step.type && version === step.version,
+  );
+  if (!node) return null;
+  return node.icon.endsWith(".svg") ? (
+    // biome-ignore lint/performance/noImgElement: only for tests
+    <img
+      src={`/logos/${node.icon}`}
+      alt=""
+      className="size-full object-contain"
+    />
+  ) : (
+    <DynamicIcon name={node.icon as IconName} className="size-full" />
+  );
+}
 
 const oneOfEach = (): WorkflowStep[] =>
   nodes.map(({ type, version }) => ({
@@ -95,8 +117,10 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <ThemeProvider>
-        <Page />
-        <Toaster />
+        <EditorContext value={editor}>
+          <Page />
+        </EditorContext>
+        <Toasts />
       </ThemeProvider>
     </StrictMode>,
   );

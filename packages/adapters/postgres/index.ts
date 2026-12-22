@@ -3,6 +3,7 @@ export * from "./address";
 export * from "./channels";
 export * from "./client";
 export * from "./drafts";
+export * from "./plans";
 export { runAgain, type StartAnswer, stopRun } from "./runs-by-hand";
 export { readSamples, type StepSample } from "./samples";
 export { triggerStore } from "./triggers";

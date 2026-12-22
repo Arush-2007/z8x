@@ -18,6 +18,7 @@ import {
   PopoverTrigger,
 } from "../../../components/ui/popover";
 import { cn } from "../../../lib/utils";
+import { StepIcon } from "../../step-icon";
 import { usePanel } from "../panel-context";
 import {
   filterSources,
@@ -25,7 +26,6 @@ import {
   type PickerSource,
   written,
 } from "./picker-sources";
-import { StepIcon } from "./step-icon";
 
 /**
  * Fixed, so that going from one list to the other never moves or resizes it.

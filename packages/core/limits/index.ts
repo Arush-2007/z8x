@@ -44,6 +44,8 @@ export const limits = {
   codeMemoryMb: 64,
   /** What the code may return, as JSON. */
   megabytesPerCodeResult: 5,
+  /** A larger draft is not saved. Checking it takes longer with the square of its steps. */
+  draft: { steps: 300, bytes: 1_000_000 },
 } as const satisfies Limits;
 
 export type Plan = "basic" | "paid";
@@ -78,4 +80,5 @@ interface Limits {
   codeTimeoutMs: number;
   codeMemoryMb: number;
   megabytesPerCodeResult: number;
+  draft: { steps: number; bytes: number };
 }

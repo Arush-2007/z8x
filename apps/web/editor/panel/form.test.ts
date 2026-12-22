@@ -236,6 +236,17 @@ describe("showing a body in the other way", () => {
     expect(inMode({ ...body, rows: [newRow("", "1")] }, "text")).toBeNull();
   });
 
+  test("never rounds a number", () => {
+    const long = '{"id": 12345678901234567890}';
+    expect(savedIn(long, "fields")).toBeNull();
+    const exact =
+      '{"a": 0.30000000000000004, "b": 1.0, "c": -1e5, "d": "12345678901234567890"}';
+    expect(savedIn(exact, "fields")).toEqual(JSON.parse(exact));
+    const { form, body } = bodyOf([1]);
+    form.values.body = withText(body, "[12345678901234567890]");
+    expect(problemsInForm(input, form)).toMatchObject([{ setting: "body" }]);
+  });
+
   test("a text that was cleared may hold anything", () => {
     const { form, body } = bodyOf({ rows: [1] });
     const cleared = withText(body, "");

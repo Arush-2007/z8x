@@ -3,7 +3,7 @@
 import type { NodeDescription } from "@z8x/core/node-format";
 import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../../components/toast";
 import {
   AlertDialog,
   AlertDialogAction,

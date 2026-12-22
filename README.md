@@ -73,4 +73,4 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 `npm run test:browser` builds the web app and clicks through it in a real browser, on a database of its own. It also fails when a page downloads more JavaScript than the limit in `tests/browser/page-size.spec.ts`. Install the browser once with `npx playwright install chromium`.
 
-The editor and the pages for connections, settings and runs are not built yet.
+The pages for connections, settings and runs are not built yet.

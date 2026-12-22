@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { type ComponentProps, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../../components/toast";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 

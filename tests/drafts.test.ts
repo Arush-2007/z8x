@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   publishDraft,
   readDraft,
+  readPlanEnd,
   runAgain,
   saveDraft,
   setPaused,
@@ -583,4 +584,18 @@ test("nothing works on a workflow or run of another workspace", async () => {
   }
   expect(await everything()).toEqual(before);
   expect(await runsUsed({ workspaceId, workflowId: "" })).toBe(0);
+});
+
+test("a plan has ended when its last paid day is over", async () => {
+  const database = db();
+  const endOf = async (paidUntil: Date | null) => {
+    const { id } = await database.workspace.create({
+      data: { name: "Test", paidUntil },
+    });
+    return readPlanEnd(database, { workspaceId: id });
+  };
+  const yesterday = new Date(Date.now() - 86_400_000);
+  expect(await endOf(yesterday)).toEqual(yesterday);
+  expect(await endOf(new Date(Date.now() + 86_400_000))).toBeNull();
+  expect(await endOf(null)).toBeNull();
 });

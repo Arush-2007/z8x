@@ -1,8 +1,8 @@
 import { listWorkflows } from "@z8x/adapters/postgres";
 import { formatDistanceToNow } from "date-fns";
-import { requireWorkspace } from "../../../auth/workspace";
-import { database } from "../../../database";
-import { WorkflowsPage } from "../../../workflows/workflows-page";
+import { requireWorkspace } from "../../../../auth/workspace";
+import { database } from "../../../../database";
+import { WorkflowsPage } from "../../../../workflows/workflows-page";
 
 const PAGE_SIZE = 5;
 

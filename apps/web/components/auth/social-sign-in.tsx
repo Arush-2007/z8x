@@ -1,9 +1,9 @@
 "use client";
 
-import { toast } from "sonner";
 import type { Provider } from "../../auth/providers";
 import { authRequest } from "../../auth/request";
 import { Logo } from "../logo";
+import { toast } from "../toast";
 import { Button } from "../ui/button";
 
 const labels: Record<Provider, string> = { github: "GitHub", google: "Google" };

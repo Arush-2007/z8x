@@ -1,18 +1,37 @@
-import { readWorkflow } from "@z8x/adapters/postgres";
+import { readDraft, readPlanEnd } from "@z8x/adapters/postgres";
 import { notFound } from "next/navigation";
 import { requireWorkspace } from "../../../../auth/workspace";
-import { PageTitle } from "../../../../components/page-title";
 import { database } from "../../../../database";
+import { checkForEditor } from "../../../../editor/check";
+import { Editor } from "../../../../editor/editor";
+import { editorNodes } from "../../../../editor/node-types";
 
+/** The canvas of one workflow. */
 export default async function WorkflowPage({
   params,
 }: PageProps<"/workflows/[workflowId]">) {
   const { workspace } = await requireWorkspace();
   const { workflowId } = await params;
-  const workflow = await readWorkflow(database(), {
-    workspaceId: workspace.id,
-    workflowId,
-  });
-  if (!workflow) notFound();
-  return <PageTitle>{workflow.name}</PageTitle>;
+  const workspaceId = workspace.id;
+  const [saved, planEnd] = await Promise.all([
+    readDraft(database(), { workspaceId, workflowId }),
+    readPlanEnd(database(), { workspaceId }),
+  ]);
+  if (!saved) notFound();
+
+  const { pausedAt, pauseReason, ...workflow } = saved;
+  return (
+    <Editor
+      // Another workflow is another canvas.
+      key={workflowId}
+      nodes={editorNodes()}
+      page={{
+        ...workflow,
+        workflowId,
+        pause: { pausedAt, pauseReason, planEnd },
+        check: checkForEditor(saved.draft),
+        readAt: Date.now(),
+      }}
+    />
+  );
 }

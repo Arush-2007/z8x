@@ -2,7 +2,7 @@ import type { WorkflowStep } from "@z8x/core/contracts";
 import type { NodeDescription } from "@z8x/core/node-format";
 import type { DraftProblem } from "@z8x/core/references";
 
-/** What the canvas gives the settings panel of a step. */
+/** What the editor gives the settings panel of a step. */
 export interface StepPanelProps {
   step: WorkflowStep;
   node: NodeDescription;
@@ -12,6 +12,7 @@ export interface StepPanelProps {
   usedNames: string[];
   problems: DraftProblem[];
   workflowId: string;
+  /** Changes the canvas and saves at once. Undo takes it back. */
   onSave(
     change: Pick<WorkflowStep, "name" | "settings" | "connectionId">,
   ): void;

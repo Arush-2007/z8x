@@ -8,8 +8,8 @@ import {
 import type { NodeDescription } from "@z8x/core/node-format";
 import { type DraftProblem, prepareVersion } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
-import { panelPage } from "./settings";
-import { expect } from "./setup";
+import { type Person, panelPage } from "./settings";
+import { addWorkflow, expect } from "./setup";
 
 export const aStep = (
   id: string,
@@ -101,25 +101,38 @@ export async function choose(
 export const pickerOf = (page: Page): Locator =>
   page.getByRole("dialog", { name: "Insert a field" });
 
-/** A workflow in the database, published, with these steps and no lines. */
-export async function addWorkflow(
+/** Publishes a workflow as it is in the database. */
+export async function publish(
   database: Database,
-  workspaceId: string,
-  steps: WorkflowStep[],
-): Promise<{ workspaceId: string; workflowId: string; versionId: string }> {
-  const draft = workflowDraft.parse({ inputs: [], lines: [], steps });
-  const { id: workflowId } = await database.workflow.create({
-    data: { workspaceId, name: "Test", draft },
+  workflow: { workspaceId: string; workflowId: string },
+): Promise<{ versionId: string }> {
+  const { draft } = await database.workflow.findUniqueOrThrow({
+    where: { id: workflow.workflowId },
   });
   const version = await saveWorkflowVersion(database, {
-    workspaceId,
-    workflowId,
-    document: prepareVersion(draft, nodes),
+    ...workflow,
+    document: prepareVersion(workflowDraft.parse(draft), nodes),
     isPrivate: false,
     nodes,
   });
   if (!version) throw new Error("The workflow was not found");
-  return { workspaceId, workflowId, versionId: version.id };
+  return { versionId: version.id };
+}
+
+/** A published workflow with these steps and no lines. */
+export async function addPublished(
+  database: Database,
+  person: Person,
+  steps: WorkflowStep[],
+): Promise<{ workspaceId: string; workflowId: string; versionId: string }> {
+  const draft = workflowDraft.parse({ inputs: [], lines: [], steps });
+  const { workspaceId, workflowId } = await addWorkflow(
+    database,
+    person,
+    draft,
+  );
+  const version = await publish(database, { workspaceId, workflowId });
+  return { workspaceId, workflowId, ...version };
 }
 
 /** A finished run of a workflow, with what each step gave. */

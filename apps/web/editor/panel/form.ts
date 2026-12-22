@@ -218,7 +218,7 @@ export function inMode(
   }
   const empty: JsonValue = { mode, rows: [], text: "", isData: false };
   if (value.text.trim() === "") return empty;
-  if (!isJson(value.text)) return null;
+  if (!isJson(value.text) || roundedIn(value.text)) return null;
   const data: Json = JSON.parse(value.text);
   return fitsInRows(data) ? { ...empty, rows: rowsOf(data, same) } : null;
 }
@@ -398,8 +398,18 @@ export function problemsInForm(
       if (field.kind === "json") {
         const { mode, rows, text, isData } = value as JsonValue;
         if (mode === "fields") return problemsInRows(setting, rows);
-        return isData && text.trim() !== "" && !isJson(text)
-          ? [{ setting, message: "This is not correct JSON." }]
+        if (!isData || text.trim() === "") return [];
+        if (!isJson(text)) {
+          return [{ setting, message: "This is not correct JSON." }];
+        }
+        const rounded = roundedIn(text);
+        return rounded
+          ? [
+              {
+                setting,
+                message: `The number ${rounded} is too long and would be rounded. Put it in quotes.`,
+              },
+            ]
           : [];
       }
       if (field.kind === "list") {
@@ -428,6 +438,21 @@ function problemsInRows(setting: string, rows: Row[]): FormProblem[] {
       message: `Two of them have the name “${name}”.`,
     })),
   ];
+}
+
+/** The first number in a JSON text that would not stay exact, or null. */
+function roundedIn(json: string): string | null {
+  const numbers =
+    json.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/\d[\d.eE+-]*/g) ?? [];
+  // `1.0` and `1e2` are only written in another way.
+  const digits = (number: string) =>
+    number
+      .replace(/e.*$/i, "")
+      .replace(".", "")
+      .replace(/^0+|0+$/g, "");
+  return (
+    numbers.find((text) => digits(text) !== digits(`${Number(text)}`)) ?? null
+  );
 }
 
 function isJson(text: string): boolean {

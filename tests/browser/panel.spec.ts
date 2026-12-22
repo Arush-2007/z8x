@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { JsonObject } from "@z8x/core/contracts";
 import {
+  addPublished,
   addRun,
-  addWorkflow,
   aStep,
   openPage,
   openPanel,
@@ -11,7 +11,7 @@ import {
   savedStep,
 } from "./panels";
 import { address } from "./settings";
-import { expect, test, workspaceOf } from "./setup";
+import { expect, test } from "./setup";
 
 test("the picker shows what the latest runs gave, and writes it", async ({
   signedIn,
@@ -24,11 +24,7 @@ test("the picker shows what the latest runs gave, and writes it", async ({
     aStep("large", "code", { code: "return 1;" }),
     aStep("if", "condition"),
   ];
-  const workflow = await addWorkflow(
-    database,
-    await workspaceOf(database, "kiran"),
-    steps.slice(0, 3),
-  );
+  const workflow = await addPublished(database, "kiran", steps.slice(0, 3));
   await addRun(
     database,
     workflow,
@@ -410,11 +406,7 @@ test("a webhook shows its address, and can get a new one", async ({
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const form = aStep("form", "google-form");
   const later = { ...aStep("later", "webhook-trigger") };
-  const workflow = await addWorkflow(
-    database,
-    await workspaceOf(database, "vikram"),
-    [form],
-  );
+  const workflow = await addPublished(database, "vikram", [form]);
   const tokenNow = async () => {
     const where = { workflowId: workflow.workflowId };
     return (await database.trigger.findFirstOrThrow({ where })).webhookToken;
@@ -492,8 +484,7 @@ test("the routes of the panel keep to the person's own workspace", async ({
   const owner = await signedIn("leela");
   const stranger = await signedIn("zara");
   const form = aStep("form", "google-form");
-  const workspaceId = await workspaceOf(database, "leela");
-  const workflow = await addWorkflow(database, workspaceId, [form]);
+  const workflow = await addPublished(database, "leela", [form]);
   await addRun(database, workflow, "form", [{ secret: "owner only" }]);
   const base = `${address}/api/workflows/${workflow.workflowId}`;
   const samples = `${base}/samples?step=form`;
