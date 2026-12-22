@@ -92,6 +92,8 @@ model Workspace {
   plan      String    @default("basic")
   /// Null until the first payment.
   paidUntil DateTime? @map("paid_until") @db.Timestamptz(3)
+  /// Schedules follow it unless they name their own.
+  timeZone  String    @default("Asia/Kolkata") @map("time_zone")
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   members         Member[]
@@ -127,15 +129,21 @@ model Member {
 // -------------------------------------------------------------- Workflows
 
 model Workflow {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId     String   @map("workspace_id") @db.Uuid
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
   name            String
   /// A `WorkflowDraft` from `packages/core/contracts`, saved as people edit.
   draft           Json
   /// The version that triggers start. Null while nothing is published.
-  activeVersionId String?  @unique @map("active_version_id") @db.Uuid
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  activeVersionId String?   @unique @map("active_version_id") @db.Uuid
+  /// Triggers do not start a paused workflow.
+  pausedAt        DateTime? @map("paused_at") @db.Timestamptz(3)
+  /// Such as `failures`, `unpaid` or `person`.
+  pauseReason     String?   @map("pause_reason")
+  /// How many of its runs may go at once. Null means the limit in `packages/core/limits`.
+  runsAtOnce      Int?      @map("runs_at_once")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   activeVersion   WorkflowVersion?  @relation("active", fields: [activeVersionId], references: [id], onDelete: NoAction)
@@ -172,26 +180,33 @@ model WorkflowVersion {
 }
 
 model Trigger {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId String    @map("workspace_id") @db.Uuid
-  workflowId  String    @map("workflow_id") @db.Uuid
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String    @map("workspace_id") @db.Uuid
+  workflowId    String    @map("workflow_id") @db.Uuid
   /// The node's type, such as `schedule`.
-  type        String
-  settings    Json
-  startNode   String    @map("start_node")
+  type          String
+  version       Int
+  settings      Json
+  startNode     String    @map("start_node")
   /// Only for schedules.
-  nextRunAt   DateTime? @map("next_run_at") @db.Timestamptz(3)
+  nextRunAt     DateTime? @map("next_run_at") @db.Timestamptz(3)
+  /// Ends the webhook's address. Replace it if the address leaks.
+  webhookToken  String    @unique @default(dbgenerated("(gen_random_uuid())::text")) @map("webhook_token")
+  /// The minute that `webhook_count` counts, for the limit per address.
+  webhookMinute DateTime? @map("webhook_minute") @db.Timestamptz(3)
+  webhookCount  Int       @default(0) @map("webhook_count")
   /// Only for triggers that watch a resource.
-  checkId     String?   @map("check_id") @db.Uuid
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  checkId       String?   @map("check_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   workflow  Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   check     Check?    @relation(fields: [checkId], references: [id], onDelete: NoAction)
 
+  /// One row per trigger step, so publishing twice cannot start it twice.
+  @@unique([workflowId, startNode])
   @@index([nextRunAt])
-  @@index([workflowId])
   @@index([checkId])
   @@index([workspaceId])
   @@map("triggers")
@@ -232,6 +247,8 @@ enum RunStatus {
   /// Until a person acts, such as signing in again.
   paused
   succeeded
+  /// Some items failed, and the others went on to the end.
+  done_with_errors
   failed
   /// By a person.
   stopped
@@ -258,6 +275,9 @@ model Run {
   triggerData       Json      @map("trigger_data")
   /// The run this one was split from.
   parentRunId       String?   @map("parent_run_id") @db.Uuid
+  /// Which item of the split step this run continues. Null for other runs.
+  splitItem         Int?      @map("split_item")
+  /// The trigger, or the split step the run continues from.
   startNode         String    @map("start_node")
   /// How many rounds of workflows starting workflows led here.
   depth             Int       @default(0)
@@ -268,6 +288,8 @@ model Run {
   claimedBy         String?   @map("claimed_by")
   claimExpiresAt    DateTime? @map("claim_expires_at") @db.Timestamptz(3)
   attempts          Int       @default(0)
+  /// Time spent working, over every attempt. Waiting does not count.
+  activeMs          Int       @default(0) @map("active_ms")
   stopRequested     Boolean   @default(false) @map("stop_requested")
   /// The node and items being sent right now: `InFlight` in `packages/core/contracts`.
   inFlight          Json?     @map("in_flight")
@@ -308,6 +330,8 @@ model RunStep {
   output         Json?
   /// `ItemOrigins` in `packages/core/contracts`.
   itemOrigins    Json?      @map("item_origins")
+  /// `ItemBranches` in `packages/core/contracts`. Null when the node has no branches.
+  itemBranches   Json?      @map("item_branches")
   attempts       Int        @default(1)
   error          Json?
   /// Only for a failed step. Inputs are not stored otherwise.
@@ -457,4 +481,16 @@ model Usage {
 
   @@id([workspaceId, month])
   @@map("usage")
+}
+
+// ----------------------------------------------------------------- Health
+
+/// When each worker was last alive, for the health address. No customer data.
+model Worker {
+  /// Different for every start of the worker.
+  id          String   @id
+  startedAt   DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
+  lastAliveAt DateTime @default(now()) @map("last_alive_at") @db.Timestamptz(3)
+
+  @@map("workers")
 }

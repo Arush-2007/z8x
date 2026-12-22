@@ -22,6 +22,8 @@ export function connectAdapters(
   return {
     adapters: {
       runs: notBuilt("RunStore"),
+      triggers: notBuilt("TriggerStore"),
+      connections: notBuilt("ConnectionStore"),
       keys: notBuilt("KeyVault"),
       files: notBuilt("FileStore"),
       http: notBuilt("HttpClient"),

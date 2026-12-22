@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "run_status" AS ENUM ('queued', 'running', 'waiting', 'paused', 'succeeded', 'failed', 'stopped');
+CREATE TYPE "run_status" AS ENUM ('queued', 'running', 'waiting', 'paused', 'succeeded', 'done_with_errors', 'failed', 'stopped');
 
 -- CreateEnum
 CREATE TYPE "step_status" AS ENUM ('succeeded', 'failed', 'skipped', 'waiting');
@@ -74,6 +74,7 @@ CREATE TABLE "workspaces" (
     "name" TEXT NOT NULL,
     "plan" TEXT NOT NULL DEFAULT 'basic',
     "paid_until" TIMESTAMPTZ(3),
+    "time_zone" TEXT NOT NULL DEFAULT 'Asia/Kolkata',
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "workspaces_pkey" PRIMARY KEY ("id")
@@ -95,6 +96,9 @@ CREATE TABLE "workflows" (
     "name" TEXT NOT NULL,
     "draft" JSONB NOT NULL,
     "active_version_id" UUID,
+    "paused_at" TIMESTAMPTZ(3),
+    "pause_reason" TEXT,
+    "runs_at_once" INTEGER,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -120,9 +124,13 @@ CREATE TABLE "triggers" (
     "workspace_id" UUID NOT NULL,
     "workflow_id" UUID NOT NULL,
     "type" TEXT NOT NULL,
+    "version" INTEGER NOT NULL,
     "settings" JSONB NOT NULL,
     "start_node" TEXT NOT NULL,
     "next_run_at" TIMESTAMPTZ(3),
+    "webhook_token" TEXT NOT NULL DEFAULT (gen_random_uuid())::text,
+    "webhook_minute" TIMESTAMPTZ(3),
+    "webhook_count" INTEGER NOT NULL DEFAULT 0,
     "check_id" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -154,6 +162,7 @@ CREATE TABLE "runs" (
     "status" "run_status" NOT NULL DEFAULT 'queued',
     "trigger_data" JSONB NOT NULL,
     "parent_run_id" UUID,
+    "split_item" INTEGER,
     "start_node" TEXT NOT NULL,
     "depth" INTEGER NOT NULL DEFAULT 0,
     "duplicate_key" TEXT,
@@ -161,6 +170,7 @@ CREATE TABLE "runs" (
     "claimed_by" TEXT,
     "claim_expires_at" TIMESTAMPTZ(3),
     "attempts" INTEGER NOT NULL DEFAULT 0,
+    "active_ms" INTEGER NOT NULL DEFAULT 0,
     "stop_requested" BOOLEAN NOT NULL DEFAULT false,
     "in_flight" JSONB,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -179,6 +189,7 @@ CREATE TABLE "run_steps" (
     "status" "step_status" NOT NULL,
     "output" JSONB,
     "item_origins" JSONB,
+    "item_branches" JSONB,
     "attempts" INTEGER NOT NULL DEFAULT 1,
     "error" JSONB,
     "failed_settings" JSONB,
@@ -270,6 +281,15 @@ CREATE TABLE "usage" (
     CONSTRAINT "usage_pkey" PRIMARY KEY ("workspace_id","month")
 );
 
+-- CreateTable
+CREATE TABLE "workers" (
+    "id" TEXT NOT NULL,
+    "started_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "last_alive_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "workers_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 
@@ -301,16 +321,19 @@ CREATE INDEX "workflow_versions_workspace_id_idx" ON "workflow_versions"("worksp
 CREATE UNIQUE INDEX "workflow_versions_workflow_id_number_key" ON "workflow_versions"("workflow_id", "number");
 
 -- CreateIndex
-CREATE INDEX "triggers_next_run_at_idx" ON "triggers"("next_run_at");
+CREATE UNIQUE INDEX "triggers_webhook_token_key" ON "triggers"("webhook_token");
 
 -- CreateIndex
-CREATE INDEX "triggers_workflow_id_idx" ON "triggers"("workflow_id");
+CREATE INDEX "triggers_next_run_at_idx" ON "triggers"("next_run_at");
 
 -- CreateIndex
 CREATE INDEX "triggers_check_id_idx" ON "triggers"("check_id");
 
 -- CreateIndex
 CREATE INDEX "triggers_workspace_id_idx" ON "triggers"("workspace_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "triggers_workflow_id_start_node_key" ON "triggers"("workflow_id", "start_node");
 
 -- CreateIndex
 CREATE INDEX "checks_next_check_at_idx" ON "checks"("next_check_at");

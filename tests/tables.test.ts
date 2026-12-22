@@ -1,7 +1,65 @@
+import type { SavedStep } from "@z8x/core/contracts";
 import { expect, test } from "vitest";
 import { testDatabase } from "./database";
 
 const database = testDatabase();
+
+test("a saved step keeps the branch of every item, even with a sample", async () => {
+  const db = database();
+  const { id: workspaceId } = await db.workspace.create({
+    data: { name: "Branches" },
+  });
+  const { id: workflowId } = await db.workflow.create({
+    data: { workspaceId, name: "Work", draft: {} },
+  });
+  const { id: workflowVersionId } = await db.workflowVersion.create({
+    data: { workspaceId, workflowId, number: 1, document: {} },
+  });
+  const { id: runId } = await db.run.create({
+    data: {
+      workspaceId,
+      workflowId,
+      workflowVersionId,
+      startNode: "form",
+      triggerData: [],
+    },
+  });
+
+  const step: SavedStep = {
+    stepId: "check",
+    itemIndex: -1,
+    status: "succeeded",
+    output: { kind: "sample", items: [{}], count: 3 },
+    origins: [[["form", 0]], [["form", 1]], [["form", 2]]],
+    branches: ["true", "false", "true"],
+    attempts: 1,
+    error: null,
+    failedSettings: null,
+    startedAt: new Date("2027-01-01T09:00:00Z"),
+    finishedAt: new Date("2027-01-01T09:00:01Z"),
+  };
+  await db.runStep.create({
+    data: {
+      workspaceId,
+      runId,
+      nodeId: step.stepId,
+      status: step.status,
+      output: step.output ?? undefined,
+      itemOrigins: step.origins as [string, number][][],
+      itemBranches: step.branches as (string | null)[],
+      startedAt: step.startedAt,
+      finishedAt: step.finishedAt,
+    },
+  });
+
+  expect(await db.runStep.findFirst({ where: { runId } })).toMatchObject({
+    output: step.output,
+    itemOrigins: step.origins,
+    itemBranches: step.branches,
+    startedAt: step.startedAt,
+    finishedAt: step.finishedAt,
+  });
+});
 
 test("every customer table has a workspace_id", async () => {
   const tables = await database().$queryRaw<{ name: string }[]>`
@@ -16,6 +74,7 @@ test("every customer table has a workspace_id", async () => {
     "sessions",
     "users",
     "verifications",
+    "workers",
     "workspaces",
   ]);
 });
@@ -48,22 +107,25 @@ test("a workspace with work in it can be deleted, and leaves nothing", async () 
   const { id: checkId } = await db.check.create({
     data: { workspaceId, connectionId, resource: "google-sheets:1" },
   });
-  await db.trigger.create({
-    data: {
-      workspaceId,
-      workflowId,
-      checkId,
-      type: "sheet",
-      settings: {},
-      startNode: "a",
-    },
-  });
+  const trigger = {
+    workspaceId,
+    workflowId,
+    checkId,
+    type: "sheet",
+    version: 1,
+    settings: {},
+    startNode: "a",
+  };
+  await db.trigger.create({ data: trigger });
+  await expect(db.trigger.create({ data: trigger })).rejects.toThrow(
+    "Unique constraint",
+  );
   const run = { workspaceId, workflowId, workflowVersionId, startNode: "a" };
   const { id: parentRunId } = await db.run.create({
     data: { ...run, triggerData: [], duplicateKey: "event-1" },
   });
   const { id: runId } = await db.run.create({
-    data: { ...run, triggerData: [], parentRunId },
+    data: { ...run, triggerData: [], parentRunId, splitItem: 0 },
   });
   await db.runStep.create({
     data: { workspaceId, runId, nodeId: "a", status: "succeeded" },
@@ -76,6 +138,6 @@ test("a workspace with work in it can be deleted, and leaves nothing", async () 
   ).rejects.toThrow("Unique constraint");
 
   await db.workspace.delete({ where: { id: workspaceId } });
-  expect(await db.run.count()).toBe(0);
-  expect(await db.connection.count()).toBe(0);
+  expect(await db.run.count({ where: { workspaceId } })).toBe(0);
+  expect(await db.connection.count({ where: { workspaceId } })).toBe(0);
 });
