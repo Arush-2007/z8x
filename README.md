@@ -5,3 +5,20 @@ z8x is a workflow automation platform. A workflow starts when something happens,
 Each published workflow is a version that never changes. Each run is a row in Postgres, and its results are saved around every outside action, so a crash continues the run instead of repeating it.
 
 Built by Arav Jain, with help from Claude.
+
+## Run it locally
+
+You need Node 24 and Docker.
+
+```bash
+cp .env.example .env
+docker compose up -d --wait
+npm install
+npm run db:migrate
+npm run dev:web
+npm run dev:worker
+```
+
+`npm test` runs the tests. They need the database, and make their own copies of it.
+
+The engine, the triggers and the editor are not built yet.
