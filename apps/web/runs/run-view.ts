@@ -4,6 +4,7 @@ import {
   type RunProgress,
   readRunProgress,
   type StepProgress,
+  withNames,
 } from "@z8x/adapters/postgres";
 import type { PublishedWorkflow, WorkflowStep } from "@z8x/core/contracts";
 import { nodes } from "@z8x/nodes";
@@ -172,10 +173,3 @@ function lineOf(
     ].join(" "),
   };
 }
-
-/** The engine names steps by their ids, and people know only their names. */
-export const withNames = (message: string, { steps }: PublishedWorkflow) =>
-  steps.reduce(
-    (text, { id, name }) => text.replaceAll(`“${id}”`, `“${name}”`),
-    message,
-  );

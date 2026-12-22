@@ -7,6 +7,7 @@ import {
   readRowData,
   readRunTrail,
   readTriggerData,
+  withNames,
 } from "@z8x/adapters/postgres";
 import {
   ANSWER_LOST,
@@ -30,7 +31,6 @@ import {
 } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
 import { database } from "../database";
-import { withNames } from "./run-view";
 
 /** Some of the items, as a table with one column for each field. */
 export interface Items {
@@ -40,6 +40,8 @@ export interface Items {
   raw: Json[];
   /** How many there are. More than `rows` when only the first are shown. */
   count: number;
+  /** How many of the rows are empty, because nobody knows what the app answered. */
+  unknown: number;
 }
 
 /** The values that a step used from one earlier step. */
@@ -224,10 +226,12 @@ function outputOf(
   // Of a list that nobody uses, only a small part is kept, and nothing if even
   // its first item is large.
   if (items.length === 0 && count > 0) return "too-large";
-  const known = items.filter((item) => !Object.hasOwn(item, ANSWER_LOST));
-  if (items.length > 0 && known.length === 0) return "answer-lost";
-  return byField(known, count, describe(step)?.output);
+  if (items.length > 0 && items.every(isLost)) return "answer-lost";
+  return byField(items, count, describe(step)?.output);
 }
+
+/** Whether a person said that it arrived, so that nobody knows the answer. */
+const isLost = (item: JsonObject) => Object.hasOwn(item, ANSWER_LOST);
 
 /** Finds the values of earlier steps that a step's settings refer to. */
 class EarlierValues {
@@ -293,6 +297,7 @@ class EarlierValues {
           ),
         ),
         count: isOne ? rows.length : count,
+        unknown: 0,
       };
     });
   }
@@ -369,8 +374,9 @@ function byField(
   return {
     columns: fields.map(([name, { title }]) => title ?? name),
     rows: shown.map((item) => fields.map(([name]) => item[name] ?? null)),
-    raw: shown,
+    raw: shown.map((item) => (isLost(item) ? null : item)),
     count,
+    unknown: shown.filter(isLost).length,
   };
 }
 

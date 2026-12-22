@@ -11,6 +11,7 @@ import { limits } from "@z8x/core/limits";
 import { beforeAll, expect, test } from "vitest";
 import type { Prisma } from "../packages/adapters/postgres/generated/client";
 import { engineTest } from "./engine/setup";
+import { post, publishReal } from "./real-workflow";
 
 const t = engineTest();
 beforeAll(t.findUrl);
@@ -247,16 +248,58 @@ test("the bell has what needs attention, once each", async () => {
 
   const found = await notices();
   expect(found).toMatchObject([
+    { kind: "run-paused", runId: paused.id, error: "No answer" },
     { kind: "limit-reached", runsPerMonth: limits.runsPerMonth.basic },
     { kind: "workflow-paused", workflowId },
     { kind: "check-failed", workflowId, error: "The sheet is gone" },
-    { kind: "run-paused", runId: paused.id, error: "No answer" },
     { kind: "run-failed", runId: failed.id, error: "No" },
   ]);
   expect(new Set(found.map(({ id }) => id)).size).toBe(5);
   // Another workspace hears of none of it.
   const other = await t.workspace();
   expect(await listNotices(t.database(), { workspaceId: other })).toEqual([]);
+});
+
+test("neither newer failures nor its age hide a run that waits", async () => {
+  const w = await setUp();
+  const { id } = await w.add({
+    status: "paused",
+    createdAt: minutesAgo(30 * 24 * 60),
+  });
+  for (let at = 0; at < 12; at += 1) await w.add({ status: "failed" });
+  const notices = await listNotices(t.database(), w);
+  expect(notices).toHaveLength(11);
+  expect(notices[0]).toMatchObject({ kind: "run-paused", runId: id });
+});
+
+test("the bell names steps as people know them", async () => {
+  const workspaceId = await t.workspace();
+  const workflow = await publishReal(
+    t.database(),
+    workspaceId,
+    [post("bank")],
+    ["order > bank"],
+  );
+  for (const status of ["failed", "paused"] as const) {
+    const { id: runId } = await t.database().run.create({
+      data: { ...workflow, triggerData: [], status },
+    });
+    await t.database().runStep.create({
+      data: {
+        workspaceId,
+        runId,
+        nodeId: "bank",
+        itemIndex: 0,
+        status: status === "failed" ? "failed" : "waiting",
+        error: { kind: "unknown", message: "This needs “body” of “bank”" },
+      },
+    });
+  }
+  const error = "This needs “body” of “Step_bank”";
+  expect(await listNotices(t.database(), { workspaceId })).toMatchObject([
+    { kind: "run-paused", error },
+    { kind: "run-failed", error },
+  ]);
 });
 
 test("a workspace finds nothing of another one", async () => {

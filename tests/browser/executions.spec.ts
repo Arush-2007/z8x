@@ -164,3 +164,48 @@ test("the bell shows what is new since it was last opened", async ({
   await expect(bell).toBeVisible();
   await expect(dot).toHaveCount(0);
 });
+
+test("a phone shows every button, and a stopped run what may have arrived", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("phone");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const workspaceId = await workspaceOf(database, "phone");
+  const workflow = await publishReal(
+    database,
+    workspaceId,
+    [post("bank")],
+    ["order > bank"],
+    { name: "Reminders for everybody who has not paid yet" },
+  );
+  const id = await addRun(database, workflow, orders(2), {
+    status: "paused",
+    startedAt: minutesAgo(1),
+  });
+  await database.runStep.create({
+    data: {
+      workspaceId,
+      runId: id,
+      nodeId: "bank",
+      itemIndex: 1,
+      status: "waiting",
+      error: { kind: "unknown", message: "No answer came" },
+    },
+  });
+  await page.goto(`/executions/${id}`);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  for (const name of ["Stop", "Re-run"]) {
+    await expect(button(name)).toBeInViewport({ ratio: 1 });
+  }
+  await expect(button("It arrived")).toBeVisible();
+
+  await button("Stop").click();
+  const step = page.getByRole("listitem", { name: "Step_bank" });
+  await expect(step.getByText("One item may have arrived")).toBeVisible();
+  await step.getByRole("button", { name: "Show input / output" }).click();
+  await expect(step.getByText("Items that may have arrived (1)")).toBeVisible();
+  await expect(step.getByText("Item 2")).toBeVisible();
+  await expect(button("It arrived")).toHaveCount(0);
+});

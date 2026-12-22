@@ -26,6 +26,7 @@ export const people = [
   "numbers",
   "omar",
   "pages",
+  "phone",
   "ravi",
   "size",
   "sizes",

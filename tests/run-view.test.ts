@@ -1,11 +1,11 @@
-import { answerUnsure } from "@z8x/adapters/postgres";
+import { answerUnsure, stopRun } from "@z8x/adapters/postgres";
 import type { JsonObject } from "@z8x/core/contracts";
 import { NoAnswerError } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { database } from "../apps/web/database";
 import { readRunView } from "../apps/web/runs/run-view";
-import { readStepData } from "../apps/web/runs/step-data";
+import { type Items, readStepData } from "../apps/web/runs/step-data";
 import { type Answer, engineTest } from "./engine/setup";
 import {
   numberIn,
@@ -201,7 +201,14 @@ test("an item in doubt shows its values, also after a crash", async () => {
   expect(await answerUnsure(t.database(), { ...r, ...answer })).toBe("goes-on");
   await t.settled([r.runId]);
   // The answer of the app that nobody knows is no field of its own.
-  expect((await r.step("bank")).output).toMatchObject({ count: 3 });
+  const { output } = await r.step("bank");
+  expect(output).toMatchObject({
+    count: 3,
+    unknown: 1,
+    raw: [{ status: 200 }, null, { status: 200 }],
+  });
+  // The others keep their places.
+  expect((output as Items).rows).toHaveLength(3);
   expect(JSON.stringify(await r.step("bank"))).not.toContain("answer-lost");
 });
 
@@ -220,6 +227,91 @@ test("an output in a file is too large to show, and so is what came of it", asyn
   const { input, output } = await r.step("text");
   expect(output).toBe("too-large");
   expect(input).toMatchObject({ sources: [{ rows: [["Too large to show"]] }] });
+});
+
+test("after a stop, the item in doubt is still there to look at", async () => {
+  const r = await runOf(
+    [post("bank"), post("later")],
+    ["order > bank", "bank > later"],
+    async (request) => {
+      const { id: runId, workspaceId } = await t
+        .database()
+        .run.findFirstOrThrow({ where: { status: "running" } });
+      await stopRun(t.database(), { workspaceId, runId });
+      if (numberIn(request) === 2) throw new NoAnswerError("No answer came");
+      return {};
+    },
+    orders(3),
+  );
+  expect(await r.view()).toMatchObject({
+    statusName: "Stopped",
+    steps: [{}, { id: "bank", state: "waiting", unsure: 1 }],
+    skipped: [{ id: "later" }],
+  });
+  const { output, unsure } = await r.step("bank");
+  expect(unsure).toMatchObject([{ itemIndex: 1, error: "No answer came" }]);
+  expect(output).toMatchObject({ count: 2 });
+});
+
+test("what a dead worker was sending is in doubt after a stop", async () => {
+  const workspaceId = await t.workspace();
+  const workflow = await publishReal(
+    t.database(),
+    workspaceId,
+    [post("bank"), post("later")],
+    ["order > bank", "bank > later"],
+  );
+  const { id: runId } = await t.database().run.create({
+    data: {
+      ...workflow,
+      triggerData: orders(5),
+      status: "running",
+      startedAt: new Date(),
+      claimedBy: "a dead worker",
+      claimExpiresAt: new Date(Date.now() + 60_000),
+      inFlight: { stepId: "bank", itemIndexes: [1, 2, 3] },
+    },
+  });
+  const scope = { workspaceId, runId };
+  const row = { workspaceId, runId, nodeId: "bank" };
+  await t.database().runStep.createMany({
+    data: [
+      {
+        ...row,
+        itemIndex: 0,
+        status: "succeeded",
+        output: { kind: "full", items: [{ status: 200 }] },
+        itemOrigins: [[["order", 0]]],
+      },
+      // This one was being tried for the second time.
+      {
+        ...row,
+        itemIndex: 2,
+        status: "waiting",
+        error: { kind: "temporary", message: "Too busy" },
+      },
+    ],
+  });
+  await t.database().run.update({
+    where: { id: runId },
+    data: { claimExpiresAt: new Date(0) },
+  });
+  expect(await stopRun(t.database(), scope)).toBe("stopped");
+
+  expect((await readRunView(scope))?.view).toMatchObject({
+    statusName: "Stopped",
+    steps: [{}, { id: "bank", state: "waiting", unsure: 3 }],
+    skipped: [{ id: "later" }],
+  });
+  const data = await readStepData(scope, "bank");
+  expect(data?.unsure).toMatchObject(
+    [1, 2, 3].map((itemIndex) => ({
+      itemIndex,
+      error: expect.stringContaining("may or may not have arrived"),
+      sources: [{ rows: [[itemIndex + 1]] }, {}],
+    })),
+  );
+  expect(data?.output).toMatchObject({ count: 1 });
 });
 
 test("nobody reads a run or a step of another workspace", async () => {

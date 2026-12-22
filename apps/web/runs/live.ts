@@ -35,6 +35,9 @@ const SIGN_OF_LIFE_MS = 25_000;
 /** The browser connects again by itself, and its session is checked again. */
 const LONGEST_MS = 5 * 60_000;
 
+/** Nobody reads this answer. */
+const LEFT = () => new Response(null, { status: 499 });
+
 /**
  * Sends a run to the browser, and then every change, as server-sent events. Each
  * message holds everything, so one that got lost does not matter.
@@ -45,22 +48,26 @@ const LONGEST_MS = 5 * 60_000;
 export async function liveResponse(
   place: RunPlace,
   signal: AbortSignal,
+  runs = live,
 ): Promise<Response> {
+  // Whoever left while the session was checked. No event tells of it any more.
+  if (signal.aborted) return LEFT();
   let send: (run: LiveRun | null) => void = () => {};
   let latest: LiveRun | null = null;
   const stop = await new Promise<() => void>((resolve) => {
-    const unwatch = live.watch(place, (run) => {
+    const unwatch = runs.watch(place, (run) => {
       latest = run;
       send(run);
       // Not before `watch` has returned.
       queueMicrotask(() => resolve(unwatch));
     });
     // Nobody waits any more.
-    signal.addEventListener("abort", () => {
-      unwatch();
-      resolve(unwatch);
-    });
+    signal.addEventListener("abort", () => resolve(unwatch), { once: true });
   });
+  if (signal.aborted) {
+    stop();
+    return LEFT();
+  }
   const endsWithRun = place.runId !== undefined;
   if (endsWithRun && latest === null) {
     stop();
@@ -68,17 +75,20 @@ export async function liveResponse(
   }
 
   const timers: NodeJS.Timeout[] = [];
+  let end = () => {};
   const letGo = () => {
     stop();
+    signal.removeEventListener("abort", end);
     for (const timer of timers) clearTimeout(timer);
     send = () => {};
   };
   const stream = new ReadableStream<string>({
     start(controller) {
-      const end = () => {
+      end = () => {
         letGo();
         controller.close();
       };
+      signal.addEventListener("abort", end, { once: true });
       send = (run) => {
         controller.enqueue(`data: ${run?.json ?? "null"}\n\n`);
         if (endsWithRun && (run === null || run.isOver)) end();

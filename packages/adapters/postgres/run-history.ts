@@ -249,16 +249,56 @@ export async function readRunProgress(
     FROM runs r ${joined}
     WHERE r.id = ${id} AND r.workspace_id = ${place.workspaceId}::uuid`;
   if (!found) return null;
+  const steps = found.steps.map((step) => ({
+    ...step,
+    startedAt: asDate(step.startedAt),
+    finishedAt: asDate(step.finishedAt),
+  }));
   return {
     ...found,
     document:
       found.document === null ? null : publishedWorkflow.parse(found.document),
-    steps: found.steps.map((step) => ({
-      ...step,
-      startedAt: asDate(step.startedAt),
-      finishedAt: asDate(step.finishedAt),
-    })),
+    steps: withLeftInFlight(steps, leftInFlight(found)),
   };
+}
+
+/**
+ * What a worker was sending when it died, if the run was stopped before another
+ * one could take it. All of it may have arrived, and no row says so.
+ */
+export function leftInFlight({
+  finishedAt,
+  inFlight,
+}: Pick<RunProgress, "finishedAt" | "inFlight">):
+  | (InFlight & { error: SavedError })
+  | null {
+  if (!finishedAt || !inFlight) return null;
+  const message =
+    "The run was stopped while this was being sent, so it may or may not have arrived";
+  return { ...inFlight, error: { kind: "unknown", message } };
+}
+
+function withLeftInFlight(
+  steps: StepProgress[],
+  left: ReturnType<typeof leftInFlight>,
+): StepProgress[] {
+  if (!left) return steps;
+  const { stepId, itemIndexes, error } = left;
+  const before = steps.find((step) => step.stepId === stepId);
+  return [
+    ...steps.filter((step) => step !== before),
+    {
+      stepId,
+      attempts: 1,
+      startedAt: null,
+      finishedAt: null,
+      sent: 0,
+      ...before,
+      status: "waiting",
+      error,
+      unsure: (before?.unsure ?? 0) + itemIndexes.length,
+    },
+  ];
 }
 
 /** A date inside JSON arrives as text. */

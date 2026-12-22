@@ -1,6 +1,10 @@
 import type { SavedError } from "@z8x/core/contracts";
 import { limits, planOf } from "@z8x/core/limits";
 import type { Database } from "./client";
+import { Prisma } from "./generated/client";
+import { withNames } from "./step-names";
+
+const { sql } = Prisma;
 
 /** Something the owner should know. The `id` changes when it happens again. */
 export type Notice = { id: string; at: Date | null } & (
@@ -23,14 +27,22 @@ export type Notice = { id: string; at: Date | null } & (
 
 const DAYS = 7;
 const RUNS_SHOWN = 10;
+/** These wait until somebody looks at them, so nothing newer may hide them. */
+const PAUSED_RUNS_SHOWN = 50;
 const OTHERS_SHOWN = 10;
 
-/** What needs attention now comes first, and then the latest runs. */
+/** The runs that wait for a person come first, and the ones that failed last. */
 export async function listNotices(
   database: Database,
   { workspaceId }: { workspaceId: string },
 ): Promise<Notice[]> {
-  const [months, workflows, checks, runs] = await Promise.all([
+  const [paused, months, workflows, checks, failed] = await Promise.all([
+    listRunNotices(
+      database,
+      "run-paused",
+      sql`r.workspace_id = ${workspaceId}::uuid AND r.status = 'paused'`,
+      PAUSED_RUNS_SHOWN,
+    ),
     database.$queryRaw<{ month: string; plan: string; runs: number }[]>`
       SELECT u.month::text, s.plan, u.runs
       FROM usage u JOIN workspaces s ON s.id = u.workspace_id
@@ -61,35 +73,17 @@ export async function listNotices(
       JOIN workflows w ON w.id = t.workflow_id
       WHERE c.workspace_id = ${workspaceId}::uuid AND c.error IS NOT NULL
       ORDER BY "workflowName", c.id::text LIMIT ${OTHERS_SHOWN}`,
-    database.$queryRaw<
-      {
-        id: string;
-        isPaused: boolean;
-        workflowName: string;
-        at: Date;
-        error: string | null;
-      }[]
-    >`
-      SELECT r.id::text, r.status = 'paused' AS "isPaused",
-        w.name AS "workflowName",
-        coalesce(r.finished_at, r.started_at, r.created_at) AS at,
-        (SELECT f.error ->> 'message' FROM run_steps f
-          WHERE f.run_id = r.id AND f.workspace_id = r.workspace_id
-            AND f.error IS NOT NULL
-            AND f.status IN ('failed', 'waiting')
-          ORDER BY f.finished_at DESC NULLS FIRST, f.item_index LIMIT 1
-        ) AS error
-      FROM (
-        SELECT * FROM runs
-        WHERE workspace_id = ${workspaceId}::uuid
-          AND status IN ('failed', 'paused')
-          AND created_at >= now() - ${DAYS}::int * interval '1 day'
-        ORDER BY created_at DESC LIMIT ${RUNS_SHOWN}
-      ) r JOIN workflows w ON w.id = r.workflow_id
-      ORDER BY r.created_at DESC`,
+    listRunNotices(
+      database,
+      "run-failed",
+      sql`r.workspace_id = ${workspaceId}::uuid AND r.status = 'failed'
+        AND r.created_at >= now() - ${DAYS}::int * interval '1 day'`,
+      RUNS_SHOWN,
+    ),
   ]);
 
   return [
+    ...paused,
     ...months.flatMap(({ month, plan, runs }): Notice[] => {
       const runsPerMonth = limits.runsPerMonth[planOf(plan)];
       return runs >= runsPerMonth
@@ -121,13 +115,49 @@ export async function listNotices(
         error: error.message,
       }),
     ),
-    ...runs.map(
-      ({ id, isPaused, ...run }): Notice => ({
-        id: `run ${id} ${isPaused ? "paused" : "failed"}`,
-        kind: isPaused ? "run-paused" : "run-failed",
-        runId: id,
-        ...run,
-      }),
-    ),
+    ...failed,
   ];
+}
+
+/** The newest runs that `where` finds, each with its latest error. */
+async function listRunNotices(
+  database: Database,
+  kind: "run-failed" | "run-paused",
+  where: Prisma.Sql,
+  atMost: number,
+): Promise<Notice[]> {
+  const runs = await database.$queryRaw<
+    {
+      id: string;
+      workflowName: string;
+      at: Date;
+      error: string | null;
+      steps: { id: string; name: string }[];
+    }[]
+  >`
+    SELECT r.id::text, w.name AS "workflowName",
+      coalesce(r.finished_at, r.started_at, r.created_at) AS at,
+      (SELECT f.error ->> 'message' FROM run_steps f
+        WHERE f.run_id = r.id AND f.workspace_id = r.workspace_id
+          AND f.error IS NOT NULL AND f.status IN ('failed', 'waiting')
+        ORDER BY f.finished_at DESC NULLS FIRST, f.item_index LIMIT 1
+      ) AS error,
+      coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'id', step -> 'id', 'name', step -> 'name'))
+        FROM jsonb_array_elements(v.document -> 'steps') AS step
+      ), '[]') AS steps
+    FROM (
+      SELECT * FROM runs r WHERE ${where}
+      ORDER BY r.created_at DESC LIMIT ${atMost}
+    ) r
+    JOIN workflows w ON w.id = r.workflow_id
+    JOIN workflow_versions v ON v.id = r.workflow_version_id
+    ORDER BY r.created_at DESC`;
+  return runs.map(({ id, error, steps, ...run }) => ({
+    id: `run ${id} ${kind}`,
+    kind,
+    runId: id,
+    ...run,
+    error: error && withNames(error, { steps }),
+  }));
 }

@@ -1,4 +1,5 @@
 import {
+  type InFlight,
   type JsonObject,
   type PublishedWorkflow,
   publishedWorkflow,
@@ -14,6 +15,7 @@ import {
 } from "@z8x/core/engine";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
+import { leftInFlight } from "./run-history";
 import { idOf } from "./runs-by-hand";
 
 const { sql } = Prisma;
@@ -50,9 +52,12 @@ export async function readRunTrail(
       startStepId: string;
       started: number;
       rows: StepRow[];
+      finishedAt: Date | null;
+      inFlight: InFlight | null;
     }[]
   >`
     SELECT v.document, r.start_node AS "startStepId",
+      r.finished_at AS "finishedAt", r.in_flight AS "inFlight",
       jsonb_array_length(r.trigger_data) AS started,
       coalesce((
         SELECT jsonb_agg(jsonb_build_object(
@@ -71,6 +76,26 @@ export async function readRunTrail(
   const rows = new Map<string, StepRow[]>();
   for (const row of found.rows) {
     rows.set(row.stepId, [...(rows.get(row.stepId) ?? []), row]);
+  }
+  const left = leftInFlight(found);
+  if (left) {
+    const others = (rows.get(left.stepId) ?? []).filter(
+      ({ itemIndex }) => !left.itemIndexes.includes(itemIndex),
+    );
+    const inDoubt = left.itemIndexes.map(
+      (itemIndex): StepRow => ({
+        stepId: left.stepId,
+        itemIndex,
+        status: "waiting",
+        origins: null,
+        branches: null,
+        error: left.error,
+      }),
+    );
+    rows.set(
+      left.stepId,
+      [...others, ...inDoubt].sort((a, b) => a.itemIndex - b.itemIndex),
+    );
   }
   const outputs = new Map<string, RunOutput>([
     [

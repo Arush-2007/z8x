@@ -77,7 +77,7 @@ function CopyButton({ value }: { value: unknown }) {
 
 /** One item as a list of its fields, and several as one row each. */
 export function ItemsTable({ items }: { items: Items }) {
-  const { columns, rows, count } = items;
+  const { columns, rows, count, unknown } = items;
   const [only] = rows;
   if (count === 0) return <Note>There were no items.</Note>;
   if (columns.length === 0) {
@@ -124,6 +124,12 @@ export function ItemsTable({ items }: { items: Items }) {
           </tr>
         ))}
       </Table>
+      {unknown > 0 && (
+        <p className="text-xs italic text-muted-foreground">
+          What the app answered for {unknown} of them is not known, because a
+          person said that {unknown === 1 ? "it" : "they"} arrived.
+        </p>
+      )}
       {count > rows.length && (
         <p className="text-xs italic text-muted-foreground">
           Only the first {rows.length} are shown.

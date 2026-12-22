@@ -52,18 +52,20 @@ export function RunPage({
       <div className="min-w-0 flex-1">
         <Card className="rounded-md shadow-none">
           <CardHeader>
-            <div className="flex items-center gap-3">
-              <RunStatusIcon status={run.status} />
-              <div className="min-w-0">
-                <CardTitle className="flex items-center gap-2">
-                  <h1>{run.statusName}</h1>
-                  {run.isTest && <TestBadge />}
-                </CardTitle>
-                <CardDescription className="truncate">
-                  Execution for {run.workflow.name}
-                </CardDescription>
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
+              <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+                <RunStatusIcon status={run.status} />
+                <div className="min-w-0">
+                  <CardTitle className="flex items-center gap-2">
+                    <h1>{run.statusName}</h1>
+                    {run.isTest && <TestBadge />}
+                  </CardTitle>
+                  <CardDescription className="truncate">
+                    Execution for {run.workflow.name}
+                  </CardDescription>
+                </div>
               </div>
-              <div className="ml-auto flex shrink-0 gap-2">
+              <div className="flex flex-wrap gap-2">
                 {!run.isOver && <StopButton run={run} />}
                 {run.canRunAgain && <RunAgainButton runId={run.id} />}
               </div>
