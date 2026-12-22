@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { toast } from "sonner";
+import { toast } from "../toast";
 
 /** Better Auth's codes. Its own text is not shown, as anyone can write a link. */
 const messages: Record<string, string> = {

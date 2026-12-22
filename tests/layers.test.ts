@@ -18,8 +18,8 @@ async function check(file: string, importLine: string): Promise<string> {
   }
 }
 
-/** Each case starts a program of its own, beside all the other tests. */
-const slow = { timeout: 30_000 };
+// Each one starts a program, which takes seconds while the other tests run.
+const timeout = 30_000;
 
 test.concurrent.for([
   ["core", 'import "@z8x/adapters";', "core-stands-alone"],
@@ -63,7 +63,7 @@ test.concurrent.for([
   ["node", 'import "./index";', "allowed"],
 ] as const)(
   "%s: %s → %s",
-  slow,
+  { timeout },
   async ([layer, line, expected], { expect }) => {
     const folder = {
       core: "packages/core/engine",

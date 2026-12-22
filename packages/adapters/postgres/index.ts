@@ -4,6 +4,7 @@ export * from "./channels";
 export * from "./client";
 export * from "./drafts";
 export * from "./notices";
+export * from "./plans";
 export * from "./run-answers";
 export * from "./run-history";
 export * from "./run-listener";

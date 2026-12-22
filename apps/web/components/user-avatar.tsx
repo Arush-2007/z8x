@@ -1,7 +1,3 @@
-"use client";
-
-import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
-
 export function UserAvatar({
   name,
   email,
@@ -12,12 +8,20 @@ export function UserAvatar({
   image: string | null;
 }) {
   return (
-    <Avatar className="size-8">
-      {image && <AvatarImage src={image} alt="" />}
-      <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+    <span className="relative flex size-8 shrink-0 overflow-hidden rounded-full">
+      <span className="flex size-full items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
         {initials(name || email)}
-      </AvatarFallback>
-    </Avatar>
+      </span>
+      {/* It covers the letters. A picture that cannot be loaded draws nothing. */}
+      {image && (
+        // biome-ignore lint/performance/noImgElement: it is tiny, and comes from the person’s sign-in
+        <img
+          src={image}
+          alt=""
+          className="absolute inset-0 aspect-square size-full"
+        />
+      )}
+    </span>
   );
 }
 

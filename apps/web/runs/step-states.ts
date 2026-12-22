@@ -1,10 +1,7 @@
 import type { RunProgress, StepProgress } from "@z8x/adapters/postgres";
 import type { PublishedWorkflow } from "@z8x/core/contracts";
 import { planRun } from "@z8x/core/engine";
-
-/** What the canvas and the page of a run draw for a step. */
-export type StepState =
-  "initial" | "loading" | "success" | "error" | "skipped" | "waiting";
+import type { StepState } from "../editor/step-states";
 
 /**
  * The state of each step that this run can reach, in the order they run. No row

@@ -2,28 +2,37 @@
 
 import type { Notice } from "@z8x/adapters/postgres";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import type { MenuProps } from "./use-menu";
 
-export interface NoticesProps {
-  /** Null before the first answer. */
-  notices: Notice[] | null;
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-  /** The bell. */
-  children: ReactNode;
-}
-
+/** The list of the bell. Its button is drawn already and stays as it is. */
 export function NoticesPopover({
   notices,
-  isOpen,
-  onOpenChange,
-  children,
-}: NoticesProps) {
+  open,
+  onClose,
+  button,
+}: MenuProps & {
+  /** Null before the first answer. */
+  notices: Notice[] | null;
+}) {
   return (
-    <Popover open={isOpen} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+    <Popover open={open} onOpenChange={(next) => next || onClose()}>
+      <PopoverTrigger asChild>
+        <span aria-hidden className="pointer-events-none absolute inset-0" />
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-80 p-0"
+        aria-label="Notifications"
+        onInteractOutside={(event) => {
+          // The button closes it itself.
+          if (button?.contains(event.target as Node)) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          button?.focus();
+        }}
+      >
         <div className="border-b p-3">
           <p className="text-sm font-medium">Needs attention</p>
         </div>
@@ -40,7 +49,7 @@ export function NoticesPopover({
                   key={notice.id}
                   href={href}
                   prefetch={false}
-                  onClick={() => onOpenChange(false)}
+                  onClick={onClose}
                   className="flex flex-col gap-1 p-3 transition-colors hover:bg-muted"
                 >
                   <span className="text-sm font-medium">{title}</span>

@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
-import { requireWorkspace } from "../../../../auth/workspace";
-import { NodeIcon } from "../../../../runs/node-icon";
-import { RunPage } from "../../../../runs/run-page";
-import { readRunView } from "../../../../runs/run-view";
+import { requireWorkspace } from "../../../../../auth/workspace";
+import { NodeIcon } from "../../../../../runs/node-icon";
+import { RunPage } from "../../../../../runs/run-page";
+import { readRunView } from "../../../../../runs/run-view";
 
 export default async function Page({
   params,

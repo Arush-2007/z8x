@@ -1,4 +1,9 @@
-import { deleteWorkflow, triggerStore } from "@z8x/adapters/postgres";
+import {
+  deleteWorkflow,
+  startTestRun,
+  triggerStore,
+} from "@z8x/adapters/postgres";
+import { nodes } from "@z8x/nodes";
 import pg from "pg";
 import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { engineTest, sentNumber, until } from "./engine/setup";
@@ -166,4 +171,47 @@ test("deleting a workflow while it is being published tries again", async () => 
   expect(await failure).toBeNull();
   expect(await deleting).toBe(true);
   expect(await database.workflow.count({ where: { id: workflowId } })).toBe(0);
+});
+
+test("starting a run of a workflow that is being deleted does not find it", async () => {
+  const database = t.database();
+  const workspaceId = await t.workspace();
+  const { id: workflowId } = await database.workflow.create({
+    data: {
+      workspaceId,
+      name: "Deleted",
+      draft: {
+        inputs: [],
+        steps: [
+          {
+            id: "begin",
+            name: "MANUAL_TRIGGER_1",
+            type: "manual-trigger",
+            version: 1,
+            settings: {},
+          },
+        ],
+        lines: [],
+      },
+    },
+  });
+  const testRun = () =>
+    startTestRun(database, { workspaceId, workflowId }, { revision: 0, nodes });
+  // The next one uses the same version, so only adding the run is left to do.
+  expect(await testRun()).toMatchObject({ result: "started" });
+
+  const deleter = new pg.Client({ connectionString: t.databaseUrl() });
+  await deleter.connect();
+  onTestFinished(() => deleter.end());
+  await deleter.query("BEGIN");
+  await deleter.query("DELETE FROM workflows WHERE id = $1", [workflowId]);
+  const answer = testRun().catch((error) => error);
+  await until(async () => {
+    const [row] = await database.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    return row?.waiting === 1;
+  });
+  await deleter.query("COMMIT");
+  expect(await answer).toBeNull();
 });

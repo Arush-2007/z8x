@@ -2,7 +2,7 @@
 
 import { CopyIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../components/toast";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import type { Items, SentItem, Source } from "./step-data";

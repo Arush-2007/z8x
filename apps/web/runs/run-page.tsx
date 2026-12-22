@@ -9,7 +9,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "../components/toast";
 import { Button } from "../components/ui/button";
 import {
   Card,

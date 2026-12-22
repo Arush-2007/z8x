@@ -1,0 +1,145 @@
+"use client";
+
+import { ReactFlowProvider, useStore } from "@xyflow/react";
+import { useRef, useState } from "react";
+import { later } from "../components/later";
+import "@xyflow/react/dist/style.css";
+import { BottomBar } from "./bottom-bar";
+import { Canvas, OPENING_VIEW } from "./canvas";
+import { useCanvasActions } from "./canvas-actions";
+import {
+  EditorContext,
+  type EditorContextValue,
+  useEditor,
+} from "./editor-context";
+import { EditorHeader } from "./editor-header";
+import { MAX_ZOOM, MIN_ZOOM } from "./lib/canvas-metrics";
+import { fromDraft, type StepNode } from "./lib/draft";
+import { earlierSteps } from "./lib/earlier-steps";
+import { type EditorNodes, keyOfNode, newestNodes } from "./lib/nodes";
+import { useValue, Value } from "./lib/value";
+import { LiveSteps } from "./live-steps";
+import { type EditorPage, openSession } from "./session";
+
+const NodePicker = later(() =>
+  import("./node-picker").then((loaded) => loaded.NodePicker),
+);
+const StepPanel = later(() =>
+  import("./panel/step-panel").then((loaded) => loaded.StepPanel),
+);
+
+/** The editor of one workflow. React Flow has the only copy of the canvas. */
+export function Editor({
+  page,
+  nodes,
+}: {
+  page: EditorPage;
+  nodes: EditorNodes;
+}) {
+  // Both are made once. The page may come again, such as after a rename, and must
+  // not replace what is on the canvas.
+  const [editor] = useState(() => contextOf(page, nodes));
+  const [initial] = useState(() => {
+    const canvas = fromDraft(editor.session.draft);
+    return { defaultNodes: canvas.nodes, defaultEdges: canvas.edges };
+  });
+  const canvas = useRef<HTMLDivElement>(null);
+
+  return (
+    <EditorContext value={editor}>
+      <ReactFlowProvider
+        {...initial}
+        fitView
+        initialFitViewOptions={OPENING_VIEW}
+        initialMinZoom={MIN_ZOOM}
+        initialMaxZoom={MAX_ZOOM}
+      >
+        <div className="flex h-svh flex-col overflow-hidden">
+          <EditorHeader />
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden border border-border/70 bg-card shadow-sm">
+            <Canvas element={canvas} initial={initial} />
+            <BottomBar canvas={canvas} />
+          </div>
+        </div>
+        <LiveSteps />
+        <OpenPicker />
+        <OpenStep />
+      </ReactFlowProvider>
+    </EditorContext>
+  );
+}
+
+function contextOf(page: EditorPage, nodes: EditorNodes): EditorContextValue {
+  const session = openSession(page);
+  const { descriptions, icons, branches } = nodes;
+  const byKey = new Map(descriptions.map((node) => [keyOfNode(node), node]));
+  return {
+    workflowId: page.workflowId,
+    session,
+    stepStates: session.stepStates,
+    nodeOf: (step) => byKey.get(keyOfNode(step)),
+    newest: newestNodes(descriptions),
+    iconOf: (step) => icons[keyOfNode(step)],
+    newStepBranchesOf: (step) => branches[keyOfNode(step)] ?? [],
+    openStep: new Value<string | null>(null),
+    isPickerOpen: new Value(false),
+    preloadPicker: NodePicker.preload,
+    preloadStepPanel: StepPanel.preload,
+  };
+}
+
+function OpenPicker() {
+  const { isPickerOpen } = useEditor();
+  const isOpen = useValue(isPickerOpen);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen && !wasOpen) setWasOpen(true);
+  const close = () => isPickerOpen.set(false);
+  // It stays after the first time, so that it can slide out.
+  return wasOpen ? (
+    <NodePicker open={isOpen} onClose={close} onFailed={close} />
+  ) : null;
+}
+
+/** The settings of the step that was opened with a double click or the gear. */
+function OpenStep() {
+  const { openStep } = useEditor();
+  const id = useValue(openStep);
+  return id === null ? null : <StepSettings key={id} id={id} />;
+}
+
+function StepSettings({ id }: { id: string }) {
+  const { session, nodeOf, openStep, workflowId } = useEditor();
+  const { change } = useCanvasActions();
+  const problems = useValue(session.check, (check) => check.problemsOf[id]);
+  const data = useStore(
+    ({ nodes }) =>
+      nodes.find((node) => node.id === id)?.data as
+        | StepNode["data"]
+        | undefined,
+  );
+  const node = data && nodeOf(data);
+  const close = () => openStep.set(null);
+  // Somebody undid the step, or its node no longer exists.
+  if (!node) return null;
+  const { draft } = session;
+  return (
+    <StepPanel
+      step={{ id, ...data }}
+      node={node}
+      earlierSteps={earlierSteps(draft, id).flatMap((step) => {
+        const earlier = nodeOf(step);
+        return earlier ? [{ step, node: earlier }] : [];
+      })}
+      usedNames={draft.steps.flatMap((step) =>
+        step.id === id ? [] : [step.name],
+      )}
+      problems={problems ?? NONE}
+      workflowId={workflowId}
+      onSave={(changed) => change(id, changed)}
+      onClose={close}
+      onFailed={close}
+    />
+  );
+}
+
+const NONE: never[] = [];

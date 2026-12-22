@@ -10,8 +10,9 @@ import type { PublishedWorkflow, WorkflowStep } from "@z8x/core/contracts";
 import { nodes } from "@z8x/nodes";
 import { formatDistanceToNow } from "date-fns";
 import { database } from "../database";
+import type { StepState } from "../editor/step-states";
 import { formatDuration } from "./format-duration";
-import { type StepState, stepStates } from "./step-states";
+import { stepStates } from "./step-states";
 import { HELD_BECAUSE, isOver, STATUS_NAMES } from "./words";
 
 /** One run as the browser shows it. All of it is text, so it needs no code there. */
