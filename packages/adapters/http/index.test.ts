@@ -1,0 +1,366 @@
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
+import type { HttpRequest } from "@z8x/core/contracts";
+import {
+  BusyError,
+  NoAnswerError,
+  PermanentError,
+  SignInExpiredError,
+  TemporaryError,
+} from "@z8x/core/node-format";
+import { describe, expect, onTestFinished, test } from "vitest";
+import { isPublicAddress } from "./addresses";
+import { callLimit } from "./call-limit";
+import { createHttpClient } from "./index";
+
+const connection = {
+  id: "connection-1",
+  app: "telegram",
+  secrets: { token: "s3cret-token" },
+};
+
+/** Starts a server on this machine and returns its address. */
+async function serve(listener: RequestListener): Promise<string> {
+  const server = createServer(listener);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const quiet = { log: () => {} };
+const client = createHttpClient({ allowedAddresses: ["127.0.0.1"], ...quiet });
+const send = (
+  request: Partial<HttpRequest> & { url: string },
+  account: typeof connection | null = null,
+) => client.send({ method: "GET", ...request }, account);
+
+/** A server that answers with what it received. */
+const echo: RequestListener = async (request, response) => {
+  let body = "";
+  for await (const chunk of request) body += chunk;
+  response.setHeader("content-type", "application/json; charset=utf-8");
+  response.end(
+    JSON.stringify({
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      body,
+    }),
+  );
+};
+
+describe("sending and reading", () => {
+  test("sends JSON, text and bytes, and adds the query", async () => {
+    const url = await serve(echo);
+    const post = async (body: HttpRequest["body"]) =>
+      (await send({ method: "POST", url: `${url}/a?b=1`, body })).body;
+
+    expect(await post({ n: 1 })).toMatchObject({
+      method: "POST",
+      body: '{"n":1}',
+      headers: { "content-type": "application/json" },
+    });
+    expect(await post("hello")).toMatchObject({
+      body: "hello",
+      headers: { "content-type": "text/plain;charset=UTF-8" },
+    });
+    expect(await post(new TextEncoder().encode("raw"))).toMatchObject({
+      body: "raw",
+    });
+    expect(
+      (await send({ url: `${url}/a?b=1`, query: { c: "x & y" } })).body,
+    ).toMatchObject({ method: "GET", url: "/a?b=1&c=x+%26+y", body: "" });
+  });
+
+  test("returns the answers whose meaning only the node knows", async () => {
+    const url = await serve((request, response) => {
+      response.statusCode = Number(request.url?.slice(1));
+      response.end("why");
+    });
+    for (const status of [201, 400, 401, 403, 404, 500, 503]) {
+      expect(await send({ url: `${url}/${status}` })).toMatchObject({
+        status,
+        body: "why",
+      });
+    }
+  });
+
+  test("keeps the text of an answer that says it is JSON but is not", async () => {
+    const url = await serve((_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end("<html>");
+    });
+    expect((await send({ url })).body).toBe("<html>");
+  });
+
+  test("refuses an address or a header that cannot be sent", async () => {
+    for (const url of [
+      "",
+      "example.com",
+      "file:///etc/passwd",
+      "https://a:b@example.com",
+    ]) {
+      await expect(send({ url })).rejects.toThrow(PermanentError);
+    }
+    const headers = { authorization: "Bearer s3cret\ntoken" };
+    const error = await send({ url: "https://example.com", headers }).catch(
+      (thrown) => thrown,
+    );
+    expect(error).toBeInstanceOf(PermanentError);
+    expect(error.message).not.toContain("s3cret");
+  });
+});
+
+describe("answers that mean the same for every app", () => {
+  test("429 is busy, with the delay the app asked for", async () => {
+    let header: string | undefined;
+    const url = await serve((_request, response) => {
+      if (header) response.setHeader("retry-after", header);
+      response.writeHead(429).end();
+    });
+    const delay = async (value?: string) => {
+      header = value;
+      const error = await send({ url }).catch((thrown) => thrown);
+      expect(error).toBeInstanceOf(BusyError);
+      return error.retryAfterMs;
+    };
+    expect(await delay("7")).toBe(7_000);
+    expect(await delay()).toBe(30_000);
+    expect(await delay("nonsense")).toBe(30_000);
+    expect(await delay("99999999")).toBe(3_600_000);
+    const inAMinute = await delay(new Date(Date.now() + 60_000).toUTCString());
+    expect(inAMinute).toBeGreaterThan(55_000);
+    expect(inAMinute).toBeLessThanOrEqual(60_000);
+  });
+
+  test("401 is an expired sign-in only when there is a sign-in", async () => {
+    const url = await serve((_request, response) => {
+      response.writeHead(401).end();
+    });
+    await expect(send({ url }, connection)).rejects.toThrow(SignInExpiredError);
+    expect((await send({ url })).status).toBe(401);
+  });
+});
+
+describe("when no answer arrives", () => {
+  test("a slow or broken answer may have been received", async () => {
+    const slow = await serve(() => {});
+    await expect(send({ url: slow, timeoutMs: 50 })).rejects.toThrow(
+      "did not answer in time",
+    );
+    const broken = await serve((request) => request.socket.destroy());
+    await expect(send({ url: broken })).rejects.toThrow(NoAnswerError);
+  });
+
+  test("the time limit also covers the body", async () => {
+    const url = await serve((_request, response) => {
+      response.write("start");
+    });
+    await expect(send({ url, timeoutMs: 100 })).rejects.toThrow(NoAnswerError);
+  });
+
+  test("a server that cannot be reached has certainly received nothing", async () => {
+    const taken = createServer();
+    await new Promise<void>((done) => taken.listen(0, "127.0.0.1", done));
+    const { port } = taken.address() as AddressInfo;
+    await new Promise((done) => taken.close(done));
+    await expect(
+      send({ method: "POST", url: `http://127.0.0.1:${port}` }),
+    ).rejects.toThrow(TemporaryError);
+  });
+});
+
+describe("the size limit", () => {
+  const sixMegabytes = Buffer.alloc(6 * 1024 * 1024, "a");
+
+  test("counts the bytes after unpacking", async () => {
+    const url = await serve((request, response) => {
+      if (request.url === "/packed") {
+        response.setHeader("content-encoding", "gzip");
+        response.end(gzipSync(sixMegabytes));
+      } else {
+        response.end(sixMegabytes);
+      }
+    });
+    await expect(send({ url })).rejects.toThrow("more than 5 MB");
+    await expect(send({ url: `${url}/packed` })).rejects.toThrow(
+      "more than 5 MB",
+    );
+  });
+});
+
+describe("internal addresses", () => {
+  test.for([
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "192.168.1.1",
+    "100.64.0.1",
+    "169.254.169.254", // AWS metadata
+    "0.0.0.0",
+    "255.255.255.255",
+    "::1",
+    "::",
+    "::ffff:127.0.0.1",
+    "::ffff:a9fe:a9fe",
+    "64:ff9b::a9fe:a9fe",
+    "2002:7f00:1::",
+    "fd00:ec2::254", // AWS metadata
+    "fe80::1",
+    "not an address",
+  ])("%s is internal", (address) => {
+    expect(isPublicAddress(address)).toBe(false);
+  });
+
+  test.for(["8.8.8.8", "172.32.0.1", "2001:4860:4860::8888"])(
+    "%s is public",
+    (address) => {
+      expect(isPublicAddress(address)).toBe(true);
+    },
+  );
+
+  const strict = createHttpClient(quiet);
+
+  test.for([
+    "http://127.0.0.1",
+    "http://2130706433", // 127.0.0.1 as one number
+    "http://0x7f.1",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://[::1]",
+    "http://[::ffff:169.254.169.254]",
+    "http://localhost", // a name that leads to one
+  ])("%s is refused", async (url) => {
+    await expect(strict.send({ method: "GET", url }, null)).rejects.toThrow(
+      "internal address",
+    );
+  });
+
+  test("a redirect to one is refused", async () => {
+    const url = await serve((_request, response) => {
+      const location = "http://169.254.169.254/latest/meta-data/";
+      response.writeHead(302, { location }).end();
+    });
+    await expect(send({ url })).rejects.toThrow("internal address");
+  });
+});
+
+describe("redirects", () => {
+  /** Two servers. The first sends everything on to the second. */
+  async function pair(status: number, answer: RequestListener = echo) {
+    const second = await serve(answer);
+    const first = await serve((_request, response) => {
+      response.writeHead(status, { location: `${second}/next` }).end();
+    });
+    return first;
+  }
+  const post = (url: string) =>
+    send({
+      method: "POST",
+      url,
+      headers: { "x-api-key": "s3cret", authorization: "s3cret" },
+      body: { n: 1 },
+    });
+
+  test("302 fetches the result, and 307 sends the same thing again", async () => {
+    expect((await post(await pair(302))).body).toMatchObject({
+      method: "GET",
+      url: "/next",
+      body: "",
+    });
+    expect((await post(await pair(307))).body).toMatchObject({
+      method: "POST",
+      body: '{"n":1}',
+    });
+  });
+
+  test("headers that may hold a secret do not go to another server", async () => {
+    const { body } = await post(await pair(307));
+    expect(JSON.stringify(body)).not.toContain("s3cret");
+  });
+
+  test("a loop ends", async () => {
+    const url = await serve((_request, response) => {
+      response.writeHead(302, { location: "/" }).end();
+    });
+    await expect(send({ url })).rejects.toThrow("more than 5 times");
+  });
+
+  test("a problem after the thing was done never causes a second sending", async () => {
+    const busy = await pair(302, (_request, response) => {
+      response.writeHead(429).end();
+    });
+    await expect(post(busy)).rejects.toThrow(NoAnswerError);
+    await expect(send({ url: busy })).rejects.toThrow(BusyError);
+  });
+});
+
+describe("calls per connected account", () => {
+  test("counts each account over the last minute", () => {
+    let now = 0;
+    const count = callLimit(() => now);
+    const google = { ...connection, id: "a", app: "google" };
+    for (let call = 0; call < 60; call++) {
+      now += 100;
+      count(google);
+    }
+    expect(() => count(google)).toThrow(BusyError);
+    // Another account, and an app with a name like a built-in one, still work.
+    count({ ...google, id: "b" });
+    count({ ...google, id: "c", app: "constructor" });
+
+    // The oldest call was at 100, so its place is free a minute later.
+    now = 60_100;
+    count(google);
+    expect(() => count(google)).toThrow(
+      expect.objectContaining({ retryAfterMs: 100 }),
+    );
+  });
+
+  test("a call over the limit is not sent", async () => {
+    let received = 0;
+    const url = await serve((_request, response) => {
+      received++;
+      response.end();
+    });
+    const google = { ...connection, id: "full", app: "google" };
+    for (let call = 0; call < 60; call++) await send({ url }, google);
+    await expect(send({ url }, google)).rejects.toThrow(BusyError);
+    expect(received).toBe(60);
+    await send({ url });
+  });
+});
+
+test("secrets stay out of logs and errors", async () => {
+  const lines: string[] = [];
+  const logged = createHttpClient({
+    allowedAddresses: ["127.0.0.1"],
+    log: (line) => lines.push(line),
+  });
+  const url = await serve((request, response) => {
+    if (request.url?.includes("lost")) request.socket.destroy();
+    else response.writeHead(request.url?.includes("busy") ? 429 : 401).end();
+  });
+  const { token } = connection.secrets;
+  const errors: string[] = [];
+  for (const path of ["lost", "busy", "expired"]) {
+    await logged
+      .send(
+        {
+          method: "POST",
+          url: `${url}/bot${token}/${path}?key=${token}`,
+          headers: { authorization: `Bearer ${token}` },
+          body: { token },
+        },
+        connection,
+      )
+      .catch((error) => errors.push(`${error.stack} ${error.cause}`));
+  }
+  expect(errors).toHaveLength(3);
+  expect(lines).toHaveLength(3);
+  expect(lines[1]).toMatch(/^POST 127\.0\.0\.1:\d+ 429 \d+ms$/);
+  expect([...lines, ...errors].join()).not.toContain(token);
+});

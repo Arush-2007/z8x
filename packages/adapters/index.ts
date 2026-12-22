@@ -1,5 +1,7 @@
 import type { Adapters } from "@z8x/core/contracts";
+import { createHttpClient } from "./http";
 import { connectDatabase } from "./postgres";
+import { createCodeRunner } from "./sandbox";
 
 export interface ConnectedAdapters {
   adapters: Adapters;
@@ -26,8 +28,8 @@ export function connectAdapters(
       connections: notBuilt("ConnectionStore"),
       keys: notBuilt("KeyVault"),
       files: notBuilt("FileStore"),
-      http: notBuilt("HttpClient"),
-      code: notBuilt("CodeRunner"),
+      http: createHttpClient(),
+      code: createCodeRunner(),
       memory: notBuilt("Memory"),
     },
     close: () => database.$disconnect(),
