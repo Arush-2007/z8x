@@ -56,3 +56,14 @@ test("the files of the logo and the tab icons are there", async ({
     expect(answer.headers()["content-type"], `${path}`).toContain("image/");
   }
 });
+
+test("the logo shows once, also on a phone", async ({ signedIn }) => {
+  const page = await signedIn("logo");
+  await page.goto("/workflows");
+  const logo = page.getByRole("link", { name: brand.name, exact: true });
+  for (const width of [390, 767, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(logo).toHaveCount(1);
+    await expect(logo).toBeVisible();
+  }
+});

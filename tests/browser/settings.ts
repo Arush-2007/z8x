@@ -12,6 +12,7 @@ export const people = [
   "dark",
   "john",
   "light",
+  "logo",
   "maya",
   "omar",
   "pages",
