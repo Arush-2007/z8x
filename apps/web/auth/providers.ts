@@ -16,4 +16,7 @@ export const providerNames = (env: Env) =>
   Object.keys(providers(env)) as Provider[];
 
 const keys = (clientId?: string, clientSecret?: string) =>
-  clientId && clientSecret ? { clientId, clientSecret } : undefined;
+  clientId && clientSecret
+    ? // GitHub also signs in people whose address it has not checked.
+      { clientId, clientSecret, requireEmailVerification: true }
+    : undefined;

@@ -1,21 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
+import { CONFIRMED } from "../../auth/pages";
 import type { Provider } from "../../auth/providers";
 import { authRequest } from "../../auth/request";
 import { SHORTEST_PASSWORD } from "../../auth/shortest-password";
 import { toast } from "../toast";
 import { Button } from "../ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../ui/card";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
+import { AuthCard, Field, isEmail } from "./auth-card";
+import { CheckInbox } from "./check-inbox";
 import { SocialSignIn } from "./social-sign-in";
 
 type Problems = Partial<Record<"email" | "password" | "confirm", string>>;
@@ -47,6 +41,7 @@ export function AuthForm({
 }) {
   const [problems, setProblems] = useState<Problems>({});
   const [isPending, setIsPending] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<string>();
   const isSignUp = kind === "signup";
   const text = texts[kind];
 
@@ -56,7 +51,7 @@ export function AuthForm({
     const email = String(form.get("email")).trim();
     const password = String(form.get("password"));
     const found: Problems = {};
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
+    if (!isEmail(email)) {
       found.email = "Please enter a valid email address";
     }
     if (!password) {
@@ -71,9 +66,24 @@ export function AuthForm({
     if (Object.keys(found).length > 0) return;
 
     setIsPending(true);
-    const { problem } = isSignUp
-      ? await authRequest("/sign-up/email", { name: email, email, password })
-      : await authRequest("/sign-in/email", { email, password });
+    const { problem, code } = isSignUp
+      ? await authRequest("/sign-up/email", {
+          name: email,
+          email,
+          password,
+          callbackURL: CONFIRMED,
+        })
+      : await authRequest("/sign-in/email", {
+          email,
+          password,
+          callbackURL: CONFIRMED,
+        });
+    // Signing in with the right password sends a new link as well.
+    if (code === "EMAIL_NOT_VERIFIED" || (isSignUp && !problem)) {
+      setIsPending(false);
+      setUnconfirmed(email);
+      return;
+    }
     if (!problem) {
       // A full load, so that nothing from before the sign-in is kept.
       window.location.assign("/workflows");
@@ -83,95 +93,74 @@ export function AuthForm({
     setIsPending(false);
   };
 
+  if (unconfirmed) {
+    return (
+      <CheckInbox
+        email={unconfirmed}
+        onBack={() => setUnconfirmed(undefined)}
+      />
+    );
+  }
   return (
-    <Card className="border-border/70 bg-card/90 shadow-lg backdrop-blur">
-      <CardHeader className="text-center">
-        <CardTitle className="text-2xl tracking-tight">{text.title}</CardTitle>
-        <CardDescription className="text-sm">
-          {text.description}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={submit} noValidate>
-          <div className="grid gap-6">
-            <SocialSignIn providers={providers} disabled={isPending} />
-            <div className="grid gap-5">
+    <AuthCard title={text.title} description={text.description}>
+      {/* Before the page is ready, a GET would put the password in the address. */}
+      <form method="post" onSubmit={submit} noValidate>
+        <div className="grid gap-6">
+          <SocialSignIn providers={providers} disabled={isPending} />
+          <div className="grid gap-5">
+            <Field
+              label="Email"
+              name="email"
+              type="email"
+              placeholder="m@example.com"
+              autoComplete="email"
+              problem={problems.email}
+            />
+            <Field
+              label="Password"
+              name="password"
+              type="password"
+              placeholder="*********"
+              autoComplete={isSignUp ? "new-password" : "current-password"}
+              problem={problems.password}
+            />
+            {!isSignUp && (
+              <Link
+                href="/forgot-password"
+                className="-mt-2 justify-self-end text-sm underline-offset-4 hover:underline"
+              >
+                Forgot password?
+              </Link>
+            )}
+            {isSignUp && (
               <Field
-                label="Email"
-                name="email"
-                type="email"
-                placeholder="m@example.com"
-                autoComplete="email"
-                problem={problems.email}
-              />
-              <Field
-                label="Password"
-                name="password"
+                label="Confirm Password"
+                name="confirm"
                 type="password"
                 placeholder="*********"
-                autoComplete={isSignUp ? "new-password" : "current-password"}
-                problem={problems.password}
+                autoComplete="new-password"
+                problem={problems.confirm}
               />
-              {isSignUp && (
-                <Field
-                  label="Confirm Password"
-                  name="confirm"
-                  type="password"
-                  placeholder="*********"
-                  autoComplete="new-password"
-                  problem={problems.confirm}
-                />
-              )}
-              <Button
-                type="submit"
-                className="h-10 w-full rounded-xl text-sm font-semibold"
-                disabled={isPending}
-              >
-                {text.button}
-              </Button>
-            </div>
-            <div className="text-center text-sm">
-              {text.question}{" "}
-              <Link
-                href={text.other.href}
-                className="underline underline-offset-4"
-              >
-                {text.other.label}
-              </Link>
-            </div>
+            )}
+            <Button
+              type="submit"
+              className="h-10 w-full rounded-xl text-sm font-semibold"
+              disabled={isPending}
+            >
+              {text.button}
+            </Button>
           </div>
-        </form>
-      </CardContent>
-    </Card>
-  );
-}
-
-function Field({
-  label,
-  problem,
-  ...input
-}: React.ComponentProps<typeof Input> & { label: string; problem?: string }) {
-  const id = useId();
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-      <Label
-        htmlFor={id}
-        data-error={problem !== undefined}
-        className="data-[error=true]:text-destructive"
-      >
-        {label}
-      </Label>
-      <Input
-        id={id}
-        aria-invalid={problem !== undefined}
-        aria-describedby={problem && `${id}-problem`}
-        {...input}
-      />
-      {problem && (
-        <p id={`${id}-problem`} className="text-destructive text-sm">
-          {problem}
-        </p>
-      )}
-    </div>
+          <div className="text-center text-sm">
+            {text.question}{" "}
+            <Link
+              href={text.other.href}
+              className="underline underline-offset-4"
+            >
+              {text.other.label}
+            </Link>
+          </div>
+        </div>
+      </form>
+    </AuthCard>
   );
 }

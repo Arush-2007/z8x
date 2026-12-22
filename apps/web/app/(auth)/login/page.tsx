@@ -1,12 +1,15 @@
 import { providerNames } from "../../../auth/providers";
 import { AuthForm } from "../../../components/auth/auth-form";
-import { SignInProblem } from "../../../components/auth/sign-in-problem";
+import { SignInMessage } from "../../../components/auth/sign-in-message";
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  const { error } = await searchParams;
+  const { error, message } = await searchParams;
   return (
     <>
-      {error && <SignInProblem code={String(error)} />}
+      <SignInMessage
+        error={error && String(error)}
+        message={message && String(message)}
+      />
       <AuthForm kind="login" providers={providerNames(process.env)} />
     </>
   );
