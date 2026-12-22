@@ -4,12 +4,12 @@ import {
   type RunGlance,
   type RunPlace,
 } from "@z8x/adapters/postgres";
-import { database, setting } from "../database";
+import { database, databaseAddress } from "../database";
 import { type LiveRun, LiveRuns } from "./live-runs";
 import { readRunView } from "./run-view";
 
 const live = new LiveRuns({
-  listen: (callback) => listenForRuns(setting("DATABASE_URL"), callback),
+  listen: (callback) => listenForRuns(databaseAddress(), callback),
   async read(place, before) {
     const read = await readRunView(place, before?.versionId);
     return (
