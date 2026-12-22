@@ -1,4 +1,5 @@
-/** Tables, queries, and later `RunStore`, `TriggerStore`, `ConnectionStore` and `Memory`. */
+/** Tables, queries, `TriggerStore`, and later `RunStore`, `ConnectionStore` and `Memory`. */
 export * from "./channels";
 export * from "./client";
+export { triggerStore } from "./triggers";
 export * from "./workflow-versions";

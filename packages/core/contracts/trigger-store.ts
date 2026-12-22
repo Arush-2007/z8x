@@ -1,8 +1,174 @@
+import type { SavedError } from "./items";
+import type { Json, JsonObject } from "./json";
+
+/** One trigger as saved when its workflow was published. */
+export interface SavedTrigger {
+  id: string;
+  workspaceId: string;
+  workflowId: string;
+  /** The node's type and version. */
+  type: string;
+  version: number;
+  /** With the workflow's own inputs filled in. */
+  settings: JsonObject;
+}
+
+/** A run that a trigger asks for. The store takes the rest from the trigger. */
+export interface WantedRun {
+  triggerId: string;
+  items: JsonObject[];
+  /** Begins with the trigger's id. A second run with the same key is not added. */
+  duplicateKey: string;
+  /** How many rounds of workflows starting workflows led here. */
+  depth: number;
+}
+
+export interface WebhookTrigger extends SavedTrigger {
+  /** False while the workflow is paused, or its workspace has expired. */
+  active: boolean;
+}
+
+export type WebhookAnswer =
+  | "started"
+  /** The same event started a run before. */
+  | "duplicate"
+  /** More than the address may receive in a minute. Nothing was saved. */
+  | "too-many"
+  /** Paused, expired, or out of runs for this month. */
+  | "ignored";
+
+export interface DueSchedule extends SavedTrigger {
+  dueAt: Date;
+  /** The workspace's own. */
+  timeZone: string;
+}
+
+/** Proof that a worker holds a check. A later claim has another `expiresAt`. */
+export interface CheckClaim {
+  workspaceId: string;
+  checkId: string;
+  workerId: string;
+  expiresAt: Date;
+}
+
+export interface ClaimedCheck extends CheckClaim {
+  connectionId: string;
+  resource: string;
+  /** What was last seen, or null before the first look. */
+  snapshot: Json;
+  /** When the last successful look began. Null before the first one. */
+  lookedAt: Date | null;
+  /** When this look began, by the database's clock. */
+  claimedAt: Date;
+  /** How many looks have failed in a row. */
+  failures: number;
+  /** The plan of the workspace, which decides how often to look. */
+  plan: string;
+  /** Every trigger watching the resource, without paused workflows. */
+  watchers: SavedTrigger[];
+}
+
+/** What a workflow wrote to a resource that triggers may watch. */
+export interface OwnChange {
+  workflowId: string;
+  place: string;
+  value: Json;
+  depth: number;
+}
+
+export interface Health {
+  /** Null when no worker has ever run. */
+  secondsSinceWorkerWasAlive: number | null;
+  /** Runs that waited too long although no limit held them back. */
+  runsLeftWaiting: number;
+}
+
 /**
  * The tables behind triggers: due schedules, checks, `own_changes` and new runs.
- * The trigger loop and the webhook intake reach them only through this.
+ * The trigger loop, the webhook intake and the health address reach them only
+ * through this.
  *
- * Empty until the triggers are built.
+ * Every method that adds runs leaves out those of a paused workflow, of an
+ * expired workspace and above the plan's runs per month. It counts the others in
+ * `usage` and wakes the run loop, all in one statement.
  */
-// biome-ignore lint/suspicious/noEmptyInterface: the triggers session fills it in
-export interface TriggerStore {}
+export interface TriggerStore {
+  /** Finds a trigger by the last part of its address. */
+  findWebhook(token: string): Promise<WebhookTrigger | null>;
+
+  /** Counts the request for the limit per address, and adds its run. */
+  startFromWebhook(
+    trigger: { workspaceId: string; id: string },
+    run: WantedRun,
+  ): Promise<WebhookAnswer>;
+
+  /**
+   * Schedules whose time has come, the oldest first. It includes paused ones, so
+   * that their next time moves on and they do not start late when resumed.
+   */
+  dueSchedules(atMost: number): Promise<DueSchedule[]>;
+
+  /**
+   * Moves each schedule to its next time and adds its run, or no run when `run`
+   * is null. Skips one that another worker has moved, or is moving.
+   */
+  startSchedules(
+    schedules: {
+      triggerId: string;
+      dueAt: Date;
+      nextRunAt: Date;
+      run: WantedRun | null;
+    }[],
+  ): Promise<void>;
+
+  /**
+   * Takes the next checks that are due. One whose triggers are all paused is not
+   * taken, and forgets what it saw, so changes made meanwhile start nothing.
+   */
+  claimChecks(request: {
+    workerId: string;
+    atMost: number;
+    atMostPerConnection: number;
+    claimForMs: number;
+  }): Promise<ClaimedCheck[]>;
+
+  /** Changes that workflows made to these places since then. */
+  ownChanges(query: {
+    workspaceId: string;
+    resource: string;
+    places: string[];
+    since: Date;
+  }): Promise<OwnChange[]>;
+
+  /**
+   * Ends a check: saves what was seen and adds the runs in one statement. Returns
+   * false when another worker holds the check now. Nothing was saved then.
+   */
+  saveCheck(
+    claim: CheckClaim,
+    result: {
+      /** Undefined when nothing changed, so a large snapshot is not written again. */
+      snapshot: Json | undefined;
+      lookedAt: Date;
+      nextCheckInMs: number;
+      runs: WantedRun[];
+    },
+  ): Promise<boolean>;
+
+  /** Ends a check that failed. What was last seen stays. */
+  failCheck(
+    claim: CheckClaim,
+    failure: { error: SavedError; nextCheckInMs: number },
+  ): Promise<void>;
+
+  /** Hands checks back unfinished, so another worker can take them at once. */
+  releaseChecks(claims: CheckClaim[]): Promise<void>;
+
+  /** Notes that this worker is alive. */
+  workerAlive(workerId: string): Promise<void>;
+
+  /** Deletes old workers, old `own_changes`, and checks that nothing watches. */
+  removeOld(): Promise<void>;
+
+  health(options: { waitingTooLongMs: number }): Promise<Health>;
+}

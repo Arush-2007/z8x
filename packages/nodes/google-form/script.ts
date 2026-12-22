@@ -1,0 +1,173 @@
+/** Lower case, as the web app gives the names of headers. */
+export const SIGNATURE_HEADER = "x-z8x-signature";
+
+/**
+ * The Apps Script that a customer pastes into their Google Form.
+ *
+ * - It signs the exact text it sends, as UTF-8 bytes. The shorter
+ *   `computeHmacSha256Signature` does not say how it turns text into bytes, and
+ *   an answer with an accent or an emoji could then be refused.
+ * - It fails loudly. An error makes Google email the owner of the form, while a
+ *   caught one would leave a form that silently starts nothing.
+ * - An answer that our server could not take is sent again every hour. Sending
+ *   one twice is harmless, because its id starts only one run.
+ */
+export function formScript({
+  address,
+  secret,
+}: {
+  address: string;
+  secret: string;
+}): string {
+  return `// Sends every answer to this form to your workflow.
+//
+// 1. In your form, open the menu with three dots and choose Apps Script.
+// 2. Replace everything there with this text, and save it.
+// 3. Choose "setup" at the top, press Run, and allow what Google asks.
+//
+// The secret below is like a password: whoever has it can start your workflow.
+var ADDRESS = ${JSON.stringify(address)};
+var SECRET = ${JSON.stringify(secret)};
+
+var HOUR = 60 * 60 * 1000;
+var REPORT_AFTER = 24 * HOUR;
+var GIVE_UP_AFTER = 7 * 24 * HOUR;
+// Google stops a script after 6 minutes.
+var WORK_AT_MOST = 4.5 * 60 * 1000;
+var WAITING = 'waiting:';
+
+// Run this once. Running it again is harmless.
+function setup() {
+  ScriptApp.getProjectTriggers().forEach(function (trigger) {
+    var name = trigger.getHandlerFunction();
+    if (name === 'onFormSubmit' || name === 'sendWaiting') {
+      ScriptApp.deleteTrigger(trigger);
+    }
+  });
+  ScriptApp.newTrigger('onFormSubmit')
+    .forForm(FormApp.getActiveForm()).onFormSubmit().create();
+  ScriptApp.newTrigger('sendWaiting').timeBased().everyHours(1).create();
+}
+
+// Google calls this for every answer.
+function onFormSubmit(event) {
+  var result = send(event.source, event.response);
+  if (!result.delivered) {
+    PropertiesService.getScriptProperties()
+      .setProperty(WAITING + event.response.getId(), String(Date.now()));
+  }
+}
+
+// Google calls this every hour. It sends the answers that did not arrive.
+function sendWaiting() {
+  var startedAt = Date.now();
+  var saved = PropertiesService.getScriptProperties();
+  var since = saved.getProperties();
+  var keys = Object.keys(since)
+    .filter(function (key) { return key.indexOf(WAITING) === 0; })
+    .sort(function (a, b) { return since[a] - since[b]; });
+  if (keys.length === 0) return;
+
+  var form = FormApp.getActiveForm();
+  var late = 0;
+  var lost = [];
+  var serverIsDown = false;
+  var problem = null;
+
+  keys.forEach(function (key) {
+    var delivered = false;
+    // After a failure the others would fail as well, so they wait an hour.
+    while (!delivered && !serverIsDown && !problem) {
+      try {
+        var response = form.getResponse(key.slice(WAITING.length));
+        // Null when the owner has deleted the answer.
+        var result = response ? send(form, response) : { delivered: true };
+        delivered = result.delivered;
+        if (!delivered) {
+          var left = WORK_AT_MOST - (Date.now() - startedAt);
+          if (result.waitMs && result.waitMs < left) {
+            Utilities.sleep(result.waitMs);
+          } else {
+            serverIsDown = true;
+          }
+        } else if (Date.now() - startedAt > WORK_AT_MOST) {
+          serverIsDown = true;
+        }
+      } catch (error) {
+        problem = error;
+      }
+    }
+    var age = Date.now() - Number(since[key]);
+    if (delivered) {
+      saved.deleteProperty(key);
+    } else if (age > GIVE_UP_AFTER) {
+      saved.deleteProperty(key);
+      lost.push(key.slice(WAITING.length));
+    } else if (age > REPORT_AFTER) {
+      late++;
+    }
+  });
+
+  // An error here makes Google email the owner of the form.
+  if (lost.length > 0) {
+    throw new Error('Gave up after 7 days. These answers did not start your ' +
+      'workflow: ' + lost.join(', ') + (problem ? '. ' + problem.message : ''));
+  }
+  if (problem) throw problem;
+  if (late > 0) {
+    throw new Error(late + ' answers have not arrived for over 24 hours. ' +
+      'They are sent again every hour, for 7 days.');
+  }
+}
+
+// Says whether the answer arrived, and how long to wait if the server is busy.
+// Throws when trying again cannot help, because the setup is wrong.
+function send(form, response) {
+  var responses = {};
+  response.getItemResponses().forEach(function (item) {
+    var question = String(item.getItem().getTitle()).trim();
+    if (question) responses[question] = item.getResponse();
+  });
+  var body = JSON.stringify({
+    formId: form.getId(),
+    formTitle: form.getTitle() || '',
+    responseId: response.getId(),
+    timestamp: response.getTimestamp(),
+    respondentEmail: response.getRespondentEmail() || '',
+    responses: responses
+  });
+
+  var answer;
+  try {
+    answer = UrlFetchApp.fetch(ADDRESS, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: body,
+      headers: { 'X-Z8x-Signature': sign(body) },
+      // Otherwise an error would hide which code the server answered.
+      muteHttpExceptions: true
+    });
+  } catch (error) {
+    console.warn('The server could not be reached: ' + error.message);
+    return { delivered: false };
+  }
+
+  var code = answer.getResponseCode();
+  if (code >= 200 && code < 300) return { delivered: true };
+  if (code === 429) return { delivered: false, waitMs: 60 * 1000 };
+  if (code === 408 || code >= 500) return { delivered: false };
+  throw new Error('Your workflow refused this answer (' + code + '): ' +
+    answer.getContentText() + '. Copy the script from your workflow again.');
+}
+
+// The signature of the exact text that is sent.
+function sign(body) {
+  var bytes = Utilities.computeHmacSignature(
+    Utilities.MacAlgorithm.HMAC_SHA_256, body, SECRET, Utilities.Charset.UTF_8);
+  return 'sha256=' + bytes.map(function (byte) {
+    // Google gives bytes from -128 to 127.
+    return ('0' + (byte & 255).toString(16)).slice(-2);
+  }).join('');
+}
+`;
+}

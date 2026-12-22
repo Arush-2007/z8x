@@ -1,5 +1,5 @@
 import type { Adapters } from "@z8x/core/contracts";
-import { connectDatabase } from "./postgres";
+import { connectDatabase, triggerStore } from "./postgres";
 
 export interface ConnectedAdapters {
   adapters: Adapters;
@@ -22,7 +22,7 @@ export function connectAdapters(
   return {
     adapters: {
       runs: notBuilt("RunStore"),
-      triggers: notBuilt("TriggerStore"),
+      triggers: triggerStore(database),
       connections: notBuilt("ConnectionStore"),
       keys: notBuilt("KeyVault"),
       files: notBuilt("FileStore"),
