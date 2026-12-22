@@ -66,7 +66,10 @@ async function measure(
     };
     texts = [];
     const startedAt = performance.now();
-    const worker = t.worker({ adapters });
+    // The looks and saves that come with the clock, one of each a second, would
+    // make the number depend on how fast this machine is.
+    const settings = { lookEveryMs: 60_000, saveEveryMs: 60_000 };
+    const worker = t.worker({ adapters, settings });
     await finished;
     const ms = performance.now() - startedAt;
     const trips = texts.filter((text) => !text.startsWith("LISTEN")).length;
