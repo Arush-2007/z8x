@@ -75,8 +75,8 @@ test("a person cannot reach the runs of another workspace", async ({
   signedIn,
   database,
 }) => {
-  const [asha, nina] = [await signedIn("asha"), await signedIn("nina")];
-  const runOf = async (person: "asha" | "nina") => {
+  const [tara, nina] = [await signedIn("tara"), await signedIn("nina")];
+  const runOf = async (person: "tara" | "nina") => {
     const workflow = await publishReal(
       database,
       await workspaceOf(database, person),
@@ -91,7 +91,7 @@ test("a person cannot reach the runs of another workspace", async ({
     });
     return { id, workflowId: workflow.workflowId };
   };
-  const [secret, own] = [await runOf("asha"), await runOf("nina")];
+  const [secret, own] = [await runOf("tara"), await runOf("nina")];
 
   const answer = await nina.goto(`/executions/${secret.id}`);
   expect(answer?.status()).toBe(404);
@@ -105,7 +105,7 @@ test("a person cannot reach the runs of another workspace", async ({
   expect(latest.status()).toBe(404);
   await nina.goto("/executions");
   await expect(nina.getByText("Plan of nina")).toBeVisible();
-  await expect(nina.getByText("Plan of asha")).toHaveCount(0);
+  await expect(nina.getByText("Plan of tara")).toHaveCount(0);
 
   // The same requests as from the page, but with the id of the other's run.
   await nina.goto(`/executions/${own.id}`);
@@ -128,8 +128,8 @@ test("a person cannot reach the runs of another workspace", async ({
     }),
   ).toEqual([{ status: "paused" }]);
 
-  await asha.goto(`/executions/${secret.id}`);
-  await expect(asha.getByText("Execution for Plan of asha")).toBeVisible();
+  await tara.goto(`/executions/${secret.id}`);
+  await expect(tara.getByText("Execution for Plan of tara")).toBeVisible();
 });
 
 test("the bell shows what is new since it was last opened", async ({

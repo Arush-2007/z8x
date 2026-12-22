@@ -1,12 +1,12 @@
 import net from "node:net";
 import type { Page } from "@playwright/test";
 import type { Database } from "@z8x/adapters/postgres";
-import type { HttpRequest } from "@z8x/core/contracts";
+import { type HttpRequest, workflowDraft } from "@z8x/core/contracts";
 import { NoAnswerError, SignInExpiredError } from "@z8x/core/node-format";
 import { numberIn, orders, post, publishReal } from "../real-workflow";
 import { addRun, startWorker } from "./runs";
 import { address } from "./settings";
-import { expect, test, workspaceOf } from "./setup";
+import { addWorkflow, draftOf, expect, test, workspaceOf } from "./setup";
 
 // One after another, because they share a worker.
 test.describe.configure({ mode: "default" });
@@ -41,6 +41,9 @@ test.beforeAll(async ({ database }) => {
     async after(request) {
       note("after", request);
       return {};
+    },
+    async closed() {
+      throw new SignInExpiredError("Sign in again");
     },
     async bank() {
       if (!isSignedIn) throw new SignInExpiredError("Sign in again");
@@ -208,6 +211,12 @@ test("a run that is over before the page opens needs no live connection", async 
   });
   await page.goto(`/executions/${id}`);
   await expect(status(page, "Success")).toBeVisible();
+  // The page of a run has the same bar on top as every other page.
+  const bar = page.locator("header");
+  await expect(
+    bar.getByRole("button", { name: "Notifications" }),
+  ).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Toggle theme" })).toBeVisible();
   const row = step(page, "Step_after");
   await row.getByRole("button", { name: "Show input / output" }).click();
   await expect(row.getByText("3 items")).toHaveCount(2);
@@ -350,4 +359,158 @@ test("the list follows a run, and the latest run of a workflow has a stream", as
       held: "success",
     });
   await expect(list.getByText("Success")).toBeVisible();
+});
+
+/** How the canvas draws each step, by its name. */
+const drawn = (page: Page) => async () =>
+  Object.fromEntries(
+    await page
+      .locator(".react-flow__node")
+      .evaluateAll((steps) =>
+        steps.map((step) => [
+          step.querySelector("p")?.textContent,
+          step.querySelector("[data-state]")?.getAttribute("data-state"),
+        ]),
+      ),
+  );
+
+test("the canvas follows a run that starts elsewhere, and then the next one", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("canvas");
+  mayAnswer = Promise.withResolvers();
+  const workflow = await publishReal(
+    database,
+    await workspaceOf(database, "canvas"),
+    [post("held"), post("after")],
+    ["order > held", "held > after"],
+  );
+  const live = page.waitForResponse((answer) => answer.url().endsWith("/live"));
+  await page.goto(`/workflows/${workflow.workflowId}`);
+  await live;
+  const states = expect.poll(drawn(page));
+  const none = {
+    Order: "initial",
+    Step_held: "initial",
+    Step_after: "initial",
+  };
+  const during = {
+    Order: "success",
+    Step_held: "loading",
+    Step_after: "initial",
+  };
+  const done = {
+    Order: "success",
+    Step_held: "success",
+    Step_after: "success",
+  };
+  await states.toEqual(none);
+
+  await addRun(database, workflow, orders(1));
+  await states.toEqual(during);
+  // Whoever opens the editor in the middle of a run sees it too.
+  await page.reload();
+  await states.toEqual(during);
+  mayAnswer.resolve();
+  await states.toEqual(done);
+
+  // Nothing of the first run is left in the second one.
+  mayAnswer = Promise.withResolvers();
+  await addRun(database, workflow, orders(1));
+  await states.toEqual(during);
+  mayAnswer.resolve();
+  await states.toEqual(done);
+
+  // The canvas of a workflow that nothing runs starts clean.
+  const again = page.waitForResponse((answer) =>
+    answer.url().endsWith("/live"),
+  );
+  await page.reload();
+  await again;
+  await pause(300);
+  await states.toEqual(none);
+});
+
+test("a run of an older version shows only the steps that are still there", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("newer");
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  mayAnswer = Promise.withResolvers();
+  const workflow = await publishReal(
+    database,
+    await workspaceOf(database, "newer"),
+    [post("held"), post("after")],
+    ["order > held", "held > after"],
+  );
+  const where = { id: workflow.workflowId };
+  const saved = await database.workflow.findUniqueOrThrow({ where });
+  const draft = workflowDraft.parse(saved.draft);
+  await database.workflow.update({
+    where,
+    data: {
+      draft: {
+        ...draft,
+        steps: draft.steps.map((step) =>
+          step.id === "after" ? { ...step, id: "new", name: "Step_new" } : step,
+        ),
+        lines: [{ from: "order", to: "held", branch: null }],
+      },
+    },
+  });
+  await addRun(database, workflow, orders(1));
+  await page.goto(`/workflows/${workflow.workflowId}`);
+  const states = expect.poll(drawn(page));
+  await states.toEqual({
+    Order: "success",
+    Step_held: "loading",
+    Step_new: "initial",
+  });
+  mayAnswer.resolve();
+  await states.toEqual({
+    Order: "success",
+    Step_held: "success",
+    Step_new: "initial",
+  });
+  expect(problems).toEqual([]);
+});
+
+test("Execute workflow shows what was done, skipped and what waits", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("execute");
+  const text = { text: "hello", change: "trim" };
+  const isBig = { value: "500", operator: "greater_than", compareTo: "100" };
+  const { path } = await addWorkflow(
+    database,
+    "execute",
+    draftOf(
+      [
+        ["start", "manual-trigger", "START"],
+        ["check", "condition", "CHECK", isBig],
+        ["yes", "format-text", "YES", text],
+        ["no", "format-text", "NO", text],
+        [
+          "bank",
+          "http-request",
+          "BANK",
+          { method: "GET", url: "https://closed.test" },
+        ],
+      ],
+      ["start > check", "check:true > yes", "check:false > no", "yes > bank"],
+    ),
+  );
+  await page.goto(path);
+  await page.getByRole("button", { name: "Execute workflow" }).click();
+  await expect.poll(drawn(page)).toEqual({
+    START: "success",
+    CHECK: "success",
+    YES: "success",
+    NO: "skipped",
+    BANK: "waiting",
+  });
 });

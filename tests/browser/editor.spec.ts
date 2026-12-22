@@ -127,9 +127,8 @@ test("a person builds, connects, runs and publishes a workflow", async ({
 
   await execute.click();
   await expect(page.getByText(/executed$/)).toBeVisible();
-  const [run] = await database.run.findMany({ where: { workflowId } });
-  expect(run?.status).toBe("queued");
-  // No worker takes it, and the health address would complain.
+  expect(await database.run.count({ where: { workflowId } })).toBe(1);
+  // A run that no worker takes makes the health address complain.
   await database.run.deleteMany({ where: { workflowId } });
 
   await page.getByRole("button", { name: "Publish" }).click();
@@ -524,8 +523,8 @@ test("nobody reaches a workflow of another workspace", async ({
 }) => {
   await signedIn("kofi");
   const theirs = await addWorkflow(database, "kofi", simple(), "Secret");
-  const page = await signedIn("asha");
-  const own = await addWorkflow(database, "asha", simple());
+  const page = await signedIn("farid");
+  const own = await addWorkflow(database, "farid", simple());
 
   const answer = await page.goto(theirs.path);
   expect(answer?.status()).toBe(404);

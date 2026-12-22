@@ -55,7 +55,7 @@ export const StepNodeView = memo(function StepNodeView({
         <div
           data-slot="base-node"
           data-state={status}
-          className="relative size-20 rounded-2xl border border-muted-foreground bg-card text-card-foreground hover:bg-accent data-[state=skipped]:border-dashed data-[state=skipped]:text-muted-foreground/60"
+          className="relative size-20 rounded-2xl border border-muted-foreground bg-card text-card-foreground hover:bg-accent data-[state=skipped]:border-dashed"
           onDoubleClick={open}
         >
           {problems && (

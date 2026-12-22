@@ -3,6 +3,8 @@ import { connectionOptions, ImpatientClient } from "./client";
 import { RUN_CHANNEL } from "./runs/channel";
 
 const TRY_AGAIN_MS = 1_000;
+/** Doing it twice changes nothing, so it also asks if the connection is alive. */
+const LISTEN = `LISTEN ${RUN_CHANNEL}`;
 /** A listener only waits, so it must ask to notice that its connection is dead. */
 const ASK_EVERY_MS = 30_000;
 
@@ -24,7 +26,7 @@ export function listenForRuns(
     client = mine;
     let isOver = false;
     const asking = setInterval(
-      () => mine.query("SELECT 1").catch(() => {}),
+      () => mine.query(LISTEN).catch(() => {}),
       ASK_EVERY_MS,
     );
     const again = () => {
@@ -39,7 +41,7 @@ export function listenForRuns(
     mine.on("notification", ({ payload }) => callback(payload ?? null));
     mine
       .connect()
-      .then(() => mine.query(`LISTEN ${RUN_CHANNEL}`))
+      .then(() => mine.query(LISTEN))
       .then(() => callback(null), again);
   };
   connect();
