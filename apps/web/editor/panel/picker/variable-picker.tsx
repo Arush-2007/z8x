@@ -77,7 +77,9 @@ export function VariablePicker({
   const onlyKey =
     query && sources.length === 1 ? (sources[0]?.key ?? null) : null;
   const opened =
-    sources.find(({ key }) => key === (openedKey ?? onlyKey)) ?? null;
+    sources.find(({ key }) => key === openedKey) ??
+    sources.find(({ key }) => key === onlyKey) ??
+    null;
   const wasOpenedByHand = opened !== null && opened.key === openedKey;
 
   const close = () => {

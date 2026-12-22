@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { JsonObject } from "@z8x/core/contracts";
 import {
   addRun,
   addWorkflow,
@@ -32,7 +33,16 @@ test("the picker shows what the latest runs gave, and writes it", async ({
     database,
     workflow,
     "form",
-    [{ responses: { Name: "Asha", "Phone no.": "98200", "A < B": "yes" } }],
+    [
+      {
+        responses: {
+          Name: "Asha",
+          "Phone no.": "98200",
+          "A < B": "yes",
+          "Bill\nno.": "7",
+        },
+      },
+    ],
     { large: { kind: "file", key: "runs/1/large.json", count: 1 } },
   );
   const reads: string[] = [];
@@ -96,12 +106,17 @@ test("the picker shows what the latest runs gave, and writes it", async ({
   ).toBeVisible();
   await picker.getByRole("button", { name: /^Result/ }).click();
   await expect(value).toHaveValue("@<CODE_1.result>@");
+  // An input cannot hold the line break of this question, so it shows a sign.
+  await value.pressSequentially(" @<google_form_1.responses.bill");
+  await value.press("Enter");
+  await value.pressSequentially("!");
+  await expect(value).toHaveValue(/Bill↵no\.>@!$/);
 
   await save(panel);
   // The ids are saved, so a new name of a step changes nothing.
   expect((await savedStep(page, "if")).settings).toMatchObject({
     value: "Call @<form.responses.Phone no.>@",
-    compareTo: "@<large.result>@",
+    compareTo: "@<large.result>@ @<form.responses.Bill\nno.>@!",
   });
 });
 
@@ -275,6 +290,113 @@ test("what is wrong is said under its field, and the panel stays open", async ({
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(panel.getByRole("alert")).toContainText("You are signed out.");
   await expect(url).toHaveValue("https://example.com");
+});
+
+test("nothing changes while the panel saves, and closing stops it", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("meera");
+  await openPage(page, {
+    steps: [
+      aStep("one", "format-text", { text: "old", change: "none" }),
+      aStep("two", "condition"),
+    ],
+  });
+  const answers: (() => void)[] = [];
+  await page.route("**/api/settings-check", async (route) => {
+    await new Promise<void>((answer) => answers.push(answer));
+    await route.continue();
+  });
+  const panel = await openPanel(page, "FORMAT_TEXT_1");
+  const text = panel.getByLabel("Text", { exact: true });
+  await text.fill("new");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => answers.length).toBe(1);
+  await page.keyboard.type("lost?");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Close without saving" })
+    .click();
+  await expect(panel).toBeHidden();
+
+  // The answer comes when another panel is open.
+  const other = await openPanel(page, "CONDITION_1");
+  const field = other.getByLabel("Field", { exact: true });
+  await field.fill("typed here");
+  const answered = page.waitForResponse("**/api/settings-check");
+  answers[0]?.();
+  await answered;
+  await expect(field).toHaveValue("typed here");
+  expect((await savedStep(page, "one")).settings).toMatchObject({
+    text: "old",
+  });
+});
+
+test("a refused name keeps the panel open", async ({ signedIn }) => {
+  const page = await signedIn("neha");
+  await openPage(page, {
+    steps: [
+      aStep("one", "format-text", { text: "a", change: "none" }),
+      { ...aStep("two", "manual-trigger"), name: "TAKEN" },
+    ],
+  });
+  const panel = await openPanel(page, "FORMAT_TEXT_1");
+  await panel.getByTitle("Click to rename").click();
+  const name = panel.getByLabel("Node name");
+  await name.fill("TAKEN");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(name).toBeFocused();
+  await expect(panel.getByRole("alert")).toContainText("two nodes the same");
+  await name.fill("FREE");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Open FREE" })).toBeVisible();
+});
+
+test("a body is not lost by looking at it in the other way", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("rohan");
+  const request = (id: string, body: JsonObject) => ({
+    ...aStep(id, "http-request", {
+      method: "POST",
+      url: "https://a.example",
+      body,
+    }),
+    name: id,
+  });
+  await openPage(page, {
+    steps: [request("FLAT", { amount: 5 }), request("DEEP", { a: { b: 1 } })],
+  });
+  let panel = await openPanel(page, "FLAT");
+  await panel.getByRole("radio", { name: "Text", exact: true }).click();
+  await expect(
+    panel.getByRole("textbox", { name: "Request Body" }),
+  ).toHaveValue('{\n  "amount": 5\n}');
+  await save(panel);
+  expect((await savedStep(page, "FLAT")).settings.body).toEqual({ amount: 5 });
+
+  panel = await openPanel(page, "DEEP");
+  await panel.getByRole("radio", { name: "Fields", exact: true }).click();
+  await expect(panel.getByRole("alert")).toContainText("Fields can only show");
+  await save(panel);
+  expect((await savedStep(page, "DEEP")).settings.body).toEqual({
+    a: { b: 1 },
+  });
+});
+
+test("a schedule shows the time that it saves", async ({ signedIn }) => {
+  const page = await signedIn("sana");
+  await openPage(page, { steps: [aStep("s", "schedule-trigger")] });
+  const panel = await openPanel(page, "SCHEDULE_TRIGGER_1");
+  await panel.getByLabel("Hour", { exact: true }).fill("25");
+  await expect(panel.getByLabel("Hour", { exact: true })).toHaveValue("23");
+  await panel.getByLabel("Minute", { exact: true }).fill("75");
+  await expect(panel.getByLabel("Minute", { exact: true })).toHaveValue("59");
+  await save(panel);
+  expect((await savedStep(page, "s")).settings).toMatchObject({
+    cron: "59 23 * * *",
+  });
 });
 
 const clipboard = (page: Page) =>

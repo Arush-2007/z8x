@@ -1,9 +1,10 @@
-import type { JsonObject } from "@z8x/core/contracts";
+import type { Json, JsonObject } from "@z8x/core/contracts";
 import { type DescribedSchema, describeNodes } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
 import {
   type Form,
+  inMode,
   type JsonValue,
   type ListItem,
   newRow,
@@ -14,6 +15,7 @@ import {
   settingsOf,
   shownSettings,
   sortProblems,
+  withText,
 } from "./form";
 
 const steps = [
@@ -197,6 +199,71 @@ describe("a body of any JSON", () => {
       { setting: "body", message: "This is not correct JSON." },
     ]);
   });
+});
+
+describe("showing a body in the other way", () => {
+  const input = inputOf("http-request");
+  const bodyOf = (body: Json) => {
+    const form = open(input, { method: "POST", body });
+    return { form, body: form.values.body as JsonValue };
+  };
+  const savedIn = (body: Json, mode: JsonValue["mode"]) => {
+    const { form, body: shown } = bodyOf(body);
+    const next = inMode(shown, mode);
+    return (
+      next &&
+      save(input, { ...form, values: { ...form.values, body: next } }).body
+    );
+  };
+
+  test("saves the same", () => {
+    const flat = { amount: 5, none: null, who: "@<id-1.a b>@", yes: true };
+    expect(savedIn(flat, "text")).toEqual(flat);
+    expect(savedIn(JSON.stringify(flat), "fields")).toEqual(flat);
+    const { body } = bodyOf(flat);
+    const text = inMode(body, "text");
+    expect(text && inMode(text, "fields")?.rows).toMatchObject(
+      body.rows.map(({ name, value }) => ({ name, value })),
+    );
+  });
+
+  test("is refused when something would be lost", () => {
+    const bodies: Json[] = [{ a: { b: 1 } }, [1], {}, "Hi @<id-1.a>@", "{}"];
+    for (const body of bodies) {
+      expect(savedIn(body, "fields"), JSON.stringify(body)).toBeNull();
+    }
+    const { body } = bodyOf({ a: "1" });
+    expect(inMode({ ...body, rows: [newRow("", "1")] }, "text")).toBeNull();
+  });
+
+  test("a text that was cleared may hold anything", () => {
+    const { form, body } = bodyOf({ rows: [1] });
+    const cleared = withText(body, "");
+    expect(inMode(cleared, "fields")).toMatchObject({ mode: "fields" });
+    form.values.body = withText(cleared, "plain");
+    expect(problemsInForm(input, form)).toEqual([]);
+    expect(save(input, form).body).toBe("plain");
+  });
+});
+
+test("what nobody changed is saved as it was", () => {
+  const bodies: Json[] = [
+    null,
+    {},
+    [],
+    { a: null, b: false, c: 0 },
+    { a: [null] },
+  ];
+  for (const body of bodies) {
+    const settings = { method: "POST", url: "https://a.example", body };
+    const input = inputOf("http-request");
+    expect(save(input, open(input, settings)).body).toEqual(body);
+  }
+  const values = { none: null, list: [null], n: 3 };
+  const input = inputOf("code");
+  expect(save(input, open(input, { code: "return 1", values })).values).toEqual(
+    values,
+  );
 });
 
 describe("names and values", () => {

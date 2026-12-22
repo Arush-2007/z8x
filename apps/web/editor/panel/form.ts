@@ -15,7 +15,7 @@ export interface JsonValue {
   mode: "fields" | "text";
   rows: Row[];
   text: string;
-  /** The text shows saved data, so it is saved as data again. */
+  /** The text shows data, so it is saved as data and not as a text. */
   isData: boolean;
 }
 
@@ -86,11 +86,7 @@ function formOf(
     values: Object.fromEntries(
       shown.map((setting) => [
         setting.name,
-        startValue(
-          setting,
-          saved[setting.name] ?? setting.schema.default,
-          toNames,
-        ),
+        startValue(setting, savedOrDefault(setting, saved), toNames),
       ]),
     ),
     hidden: Object.fromEntries(
@@ -98,6 +94,15 @@ function formOf(
     ),
   };
 }
+
+/** Only a field for any JSON can hold null. */
+const savedOrDefault = (
+  { name, schema, field }: Setting,
+  saved: JsonObject,
+): Json | undefined =>
+  field.kind === "json" && saved[name] === null
+    ? null
+    : (saved[name] ?? schema.default);
 
 function startValue(
   { schema, field }: Setting,
@@ -175,15 +180,55 @@ function jsonValueOf(saved: Json | undefined, toNames: Translate): JsonValue {
   if (typeof saved === "string") {
     return { ...empty, mode: "text", text: toNames(saved) };
   }
-  if (isRecord(saved) && !Object.values(saved).some(isNested)) {
-    return { ...empty, rows: rowsOf(saved, toNames) };
-  }
-  // Rows cannot show lists and objects inside each other.
+  if (fitsInRows(saved)) return { ...empty, rows: rowsOf(saved, toNames) };
   const text = toNames(JSON.stringify(saved, null, 2));
   return { ...empty, mode: "text", text, isData: true };
 }
 
-const isNested = (value: Json) => value !== null && typeof value === "object";
+/** Rows cannot show lists and objects inside each other, or that there are none. */
+function fitsInRows(value: Json): value is JsonObject {
+  if (!isRecord(value)) return false;
+  const inner = Object.values(value);
+  return (
+    inner.length > 0 &&
+    inner.every((each) => each === null || typeof each !== "object")
+  );
+}
+
+/**
+ * Shows the same JSON in the other way. Null when that way cannot show it, so
+ * that nothing is lost by looking.
+ */
+export function inMode(
+  value: JsonValue,
+  mode: JsonValue["mode"],
+): JsonValue | null {
+  if (mode === value.mode) return value;
+  const same: Translate = (text) => text;
+  if (mode === "text") {
+    if (problemsInRows("", value.rows).length > 0) return null;
+    const record = recordOf(value.rows, same);
+    const isEmpty = Object.keys(record).length === 0;
+    return {
+      mode,
+      rows: [],
+      text: isEmpty ? "" : JSON.stringify(record, null, 2),
+      isData: !isEmpty,
+    };
+  }
+  const empty: JsonValue = { mode, rows: [], text: "", isData: false };
+  if (value.text.trim() === "") return empty;
+  if (!isJson(value.text)) return null;
+  const data: Json = JSON.parse(value.text);
+  return fitsInRows(data) ? { ...empty, rows: rowsOf(data, same) } : null;
+}
+
+/** Someone who clears the text may write anything, not only JSON. */
+export const withText = (value: JsonValue, text: string): JsonValue => ({
+  ...value,
+  text,
+  isData: value.isData && text.trim() !== "",
+});
 
 function isRecord(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -317,7 +362,11 @@ const recordOf = (rows: Row[], toIds: Translate): JsonObject =>
   Object.fromEntries(
     rows
       .filter((row) => !isBlank(row))
-      .map(({ name, value, saved }) => [name.trim(), saved ?? toIds(value)]),
+      .map(({ name, value, saved }) => [
+        name.trim(),
+        // Null is a value too.
+        saved === undefined ? toIds(value) : saved,
+      ]),
   );
 
 function jsonFrom(

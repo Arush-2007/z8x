@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,6 +62,7 @@ export function StepPanel({
     ),
   }));
   const [name, setName] = useState(opened.name);
+  const [nameProblem, setNameProblem] = useState<string | null>(null);
   const [connectionId, setConnectionId] = useState(opened.connectionId);
   const [form, setForm] = useState(opened.form);
   // What is missing in a new step is said when it is saved, not at once.
@@ -73,7 +74,16 @@ export function StepPanel({
   const [failure, setFailure] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
+  const headerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLFormElement>(null);
+  /** Counts the tries to save. An answer to an older one comes too late. */
+  const tries = useRef(0);
+  useEffect(
+    () => () => {
+      tries.current++;
+    },
+    [],
+  );
 
   const sorted = useMemo(
     () => sortProblems(problems, placesOf(node.input, form)),
@@ -81,10 +91,13 @@ export function StepPanel({
   );
   const needsAccount = node.connection !== null && connectionId === null;
   const hasChanges =
+    nameProblem !== null ||
     JSON.stringify([name, connectionId, form]) !==
-    JSON.stringify([opened.name, opened.connectionId, opened.form]);
+      JSON.stringify([opened.name, opened.connectionId, opened.form]);
 
   const change = (next: Form, changed: string) => {
+    // The picker is beside the form, so it can still be clicked.
+    if (isSaving) return;
     setForm(next);
     setFailure(null);
     // Said about what was there before.
@@ -107,11 +120,22 @@ export function StepPanel({
     );
   };
 
+  const close = () => {
+    tries.current++;
+    setIsSaving(false);
+    if (hasChanges) setIsLeaving(true);
+    else onClose();
+  };
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     // The dialogs inside are not inside this form on the page, but React still
     // tells it about them.
     if (event.target !== event.currentTarget || isSaving) return;
+    if (nameProblem) {
+      headerRef.current?.querySelector("input")?.focus();
+      return;
+    }
     const found = problemsInForm(node.input, form);
     if (found.length > 0) return refuse(found);
 
@@ -121,11 +145,19 @@ export function StepPanel({
       (typed) =>
         earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
     );
+    const thisTry = ++tries.current;
+    const focused = document.activeElement;
     setIsSaving(true);
     setFailure(null);
     const { type, version } = node;
     const answer = await checkStep({ type, version, settings });
+    if (tries.current !== thisTry) return;
     setIsSaving(false);
+    // A form that is inert loses the focus.
+    requestAnimationFrame(() => {
+      if (focused instanceof HTMLElement)
+        focused.focus({ preventScroll: true });
+    });
     if ("problem" in answer) return setFailure(answer.problem);
     if (answer.problems.length > 0) return refuse(answer.problems);
     onSave({ name, settings, connectionId });
@@ -133,10 +165,7 @@ export function StepPanel({
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={() => (hasChanges ? setIsLeaving(true) : onClose())}
-    >
+    <Dialog open onOpenChange={close}>
       <DialogContent
         className="max-h-[85vh]"
         onEscapeKeyDown={(event) => {
@@ -144,8 +173,14 @@ export function StepPanel({
           if (isTitleInput(event.target)) event.preventDefault();
         }}
       >
-        <DialogHeader>
-          <StepTitle name={name} usedNames={usedNames} onRename={setName} />
+        <DialogHeader ref={headerRef} inert={isSaving}>
+          <StepTitle
+            name={name}
+            usedNames={usedNames}
+            onRename={setName}
+            problem={nameProblem}
+            onProblem={setNameProblem}
+          />
           <DialogDescription>{node.input.description}</DialogDescription>
         </DialogHeader>
         <PanelProvider
@@ -157,6 +192,7 @@ export function StepPanel({
             ref={contentRef}
             onSubmit={save}
             noValidate
+            inert={isSaving}
             // Nothing in it may make the whole panel scroll sideways.
             className="mt-4 min-w-0 space-y-8"
           >

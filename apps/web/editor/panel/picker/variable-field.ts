@@ -61,6 +61,19 @@ export function applyPicked(
   };
 }
 
+const LINE_BREAK = "↵";
+
+/**
+ * An input drops line breaks at the next key, but the question of a form may have
+ * one, and then its reference would find nothing. So an input shows a sign.
+ */
+export const onOneLine = (text: string): string =>
+  text.replaceAll("\n", LINE_BREAK);
+
+/** The opposite. */
+export const withLineBreaks = (text: string): string =>
+  text.replaceAll(LINE_BREAK, "\n");
+
 export interface FieldSegment {
   text: string;
   isReference: boolean;

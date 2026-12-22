@@ -2,8 +2,10 @@ import { describe, expect, test } from "vitest";
 import {
   applyPicked,
   hasReference,
+  onOneLine,
   splitReferences,
   triggerRangeBefore,
+  withLineBreaks,
 } from "./variable-field";
 
 describe("triggerRangeBefore", () => {
@@ -232,4 +234,13 @@ describe("hasReference", () => {
     expect(hasReference("@< unfinished")).toBe(false);
     expect(hasReference("")).toBe(false);
   });
+});
+
+test("a line break in a name survives an input, which cannot hold one", () => {
+  const reference = "@<FORM_1.responses.Phone\n(with code)>@";
+  const shown = onOneLine(reference);
+  expect(shown).not.toContain("\n");
+  expect(shown).toHaveLength(reference.length);
+  expect(hasReference(shown)).toBe(true);
+  expect(withLineBreaks(shown)).toBe(reference);
 });

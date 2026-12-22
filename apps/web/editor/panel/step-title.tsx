@@ -18,14 +18,18 @@ export function StepTitle({
   name,
   usedNames,
   onRename,
+  problem,
+  onProblem: setProblem,
 }: {
   name: string;
   usedNames: string[];
   onRename: (name: string) => void;
+  /** Why the typed name was refused. While there is one, nothing is saved. */
+  problem: string | null;
+  onProblem: (problem: string | null) => void;
 }) {
   // Null while nobody is renaming. It starts empty, so there is nothing to clear.
   const [typed, setTyped] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const isEditing = typed !== null;
 

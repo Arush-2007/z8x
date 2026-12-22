@@ -6,7 +6,7 @@ import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
 import { written } from "./picker-sources";
 import { useVariableField } from "./use-variable-field";
-import { hasReference } from "./variable-field";
+import { hasReference, onOneLine, withLineBreaks } from "./variable-field";
 import {
   HIGHLIGHTABLE,
   HIGHLIGHTED,
@@ -21,8 +21,12 @@ type Props<Control extends "input" | "textarea"> = Omit<
 
 /** A line of text that can hold references to earlier steps. */
 export function VariableInput(props: Props<"input">) {
-  const { value, onChange, className, ...others } = props;
-  const field = useVariableField<HTMLInputElement>({ value, onChange });
+  const { onChange, className, ...others } = props;
+  const value = onOneLine(props.value);
+  const field = useVariableField<HTMLInputElement>({
+    value,
+    onChange: (text) => onChange(withLineBreaks(text)),
+  });
   const isHighlighted = hasReference(value);
   return (
     <div ref={field.fieldRef} className="grid w-full grid-cols-1">
@@ -46,7 +50,7 @@ export function VariableInput(props: Props<"input">) {
       ) : null}
       <VariablePicker
         {...field.picker}
-        onPick={(path) => field.insert(written(path))}
+        onPick={(path) => field.insert(onOneLine(written(path)))}
       />
     </div>
   );

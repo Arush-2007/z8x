@@ -59,6 +59,8 @@ function shorten(text: string): string {
 /** Why no reference can hold this path. Null when one can. */
 export function whyNotReferable(path: string): string | null {
   if (/[<>]/.test(path)) return "A name with < or > cannot be used.";
+  // Every field on a page turns this kind of line break into another.
+  if (path.includes("\r")) return "This name cannot be used.";
   const [reference] = referencesIn(`@<step.${path}>@`);
   return reference?.path === path
     ? null

@@ -17,6 +17,7 @@ import {
   cronToPreset,
   type SchedulePreset,
   WEEKDAYS,
+  within,
 } from "./schedule-presets";
 
 type Kind = SchedulePreset["kind"];
@@ -54,7 +55,10 @@ export function ScheduleField({
         className="w-24"
         value={choice[name]}
         onChange={(event) =>
-          change({ [name]: Number.parseInt(event.target.value, 10) || 0 })
+          // At once, so that the field always shows what is saved.
+          change({
+            [name]: within(Number.parseInt(event.target.value, 10), 0, max),
+          })
         }
       />
     </div>

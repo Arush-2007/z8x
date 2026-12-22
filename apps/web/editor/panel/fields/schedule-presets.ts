@@ -36,7 +36,8 @@ export const COMMON_TIMEZONES = [
   "Pacific/Auckland",
 ] as const;
 
-const within = (value: number, min: number, max: number): number =>
+/** The nearest number that is allowed. */
+export const within = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, Math.trunc(value) || 0));
 
 export function buildCron(preset: SchedulePreset): string {
