@@ -46,8 +46,7 @@ export class RunConnections {
     const connection = {
       id: sealed.id,
       app: sealed.app,
-      // What `KeyVault.seal` was given: the secrets as JSON.
-      secrets: JSON.parse(text) as Record<string, string>,
+      secrets: secretsIn(text),
     };
     this.opened.set(sealed.id, connection);
     return connection;
@@ -62,5 +61,15 @@ export class RunConnections {
       await this.adapters.connections.refresh(this.workspaceId, refused),
     );
     this.opened.delete(id);
+  }
+}
+
+/** What `KeyVault.seal` was given: the secrets as JSON. */
+function secretsIn(text: string): Record<string, string> {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // The error of `JSON.parse` quotes the text, and this one holds secrets.
+    throw new PermanentError("This connection is damaged. Connect it again.");
   }
 }

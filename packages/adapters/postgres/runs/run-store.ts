@@ -31,7 +31,7 @@ export function postgresRunStore(database: Database, url: string): RunStore {
     async claimRuns(request) {
       // Most looks find nothing, so they cost one trip instead of a transaction.
       const [look] = await database.$queryRaw<{ isAnyDue: boolean }[]>`
-        SELECT EXISTS (SELECT 1 FROM runs r WHERE ${isDue}) AS "isAnyDue"`;
+        SELECT EXISTS (SELECT 1 ${dueRuns}) AS "isAnyDue"`;
       if (!look?.isAnyDue) return [];
       const [, claimed] = await database.$transaction([
         database.$queryRaw(takeTurnToClaim),
@@ -91,23 +91,41 @@ export function postgresRunStore(database: Database, url: string): RunStore {
   };
 }
 
+/** The lock's number: any that no other lock of ours uses. */
+export const CLAIM_LOCK = 7_318_001;
+
 /**
  * One worker claims at a time. Two that count the running runs at the same
  * moment would both find room for one more, and pass the limits.
  *
  * A worker that freezes while it holds this lock would stop every other one. So
  * Postgres ends the transaction of a worker that says nothing for two seconds.
- * The number of the lock is any that no other lock of ours uses.
  */
 const takeTurnToClaim = sql`
   SELECT set_config('idle_in_transaction_session_timeout', '2s', true),
-    pg_advisory_xact_lock(7318001)::text`;
+    pg_advisory_xact_lock(${CLAIM_LOCK}::bigint)::text`;
 
 /** A run whose claim ran out is due as well, because its worker is gone. */
 const isDue = sql`(
   (r.status IN ('queued', 'waiting') AND r.wake_at <= now())
   OR (r.status = 'running'
       AND (r.claim_expires_at IS NULL OR r.claim_expires_at < now())))`;
+
+/**
+ * The runs that are due, without the ones that are held. Pausing a workflow, or
+ * a payment that ran out, holds the runs that have not begun: they stay in the
+ * queue and start by themselves afterwards. A run that has begun goes on to its
+ * end, and a test run is never held. The triggers use the same two conditions.
+ */
+const dueRuns = sql`
+  FROM runs r
+  JOIN workflows w ON w.id = r.workflow_id
+  JOIN workspaces s ON s.id = r.workspace_id
+  JOIN workflow_versions v ON v.id = r.workflow_version_id
+  WHERE ${isDue} AND (
+    r.started_at IS NOT NULL OR v.is_private
+    OR (w.paused_at IS NULL
+        AND (s.paid_until IS NULL OR s.paid_until > now())))`;
 
 /**
  * Picks runs in three steps: what is due, what the limits leave room for, and
@@ -133,7 +151,7 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
           PARTITION BY r.workflow_id
           ORDER BY r.started_at IS NULL, r.wake_at, r.created_at, r.id
         ) AS place
-      FROM runs r WHERE ${isDue}
+      ${dueRuns}
     ),
     allowed AS (
       SELECT due.*,

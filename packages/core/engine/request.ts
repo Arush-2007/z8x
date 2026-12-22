@@ -50,9 +50,9 @@ export function sendRequests(
       fillIn(request.result, { ...values, response }),
     );
     if (!result.success) {
-      throw new PermanentError(
-        "The app answered, but not in the way this step expects",
-      );
+      const message = "The app answered, but not in the way this step expects";
+      // It did accept what a `write` sent, so sending it again is not safe.
+      throw isWrite ? new NoAnswerError(message) : new PermanentError(message);
     }
     return item.output(result.data);
   };
@@ -74,6 +74,10 @@ export function sendRequests(
     return { items: results };
   };
 }
+
+/** An answer that says the app did not do what it was asked. */
+export const isRefusal = (status: number) =>
+  status >= 400 && status < 500 && status !== 408;
 
 /** The client has already turned 401, 429 and silence into errors. */
 function refuseFailure({ status, body }: HttpResponse, isWrite: boolean) {

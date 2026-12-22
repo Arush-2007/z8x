@@ -304,6 +304,7 @@ class Run {
         ],
         extras,
       );
+      extras = noExtras();
       if (status === "waiting") return;
       this.counted += 1;
       if (error) this.hasFailures = true;
@@ -346,9 +347,18 @@ class Run {
       left = again.map(({ index }) => index);
       const delay = this.delayFor(again, tries);
       const wakeAt = new Date(Date.now() + delay);
-      if (await this.waitInPlace(delay)) continue;
       const [first] = again;
-      await record("waiting", first ? savedError(first) : null);
+      const reason = first ? savedError(first) : null;
+      if (
+        node.sideEffect === "paid" &&
+        delay <= this.engine.settings.longestWaitInPlaceMs
+      ) {
+        // What was paid for is saved before the wait, so a crash cannot lose it.
+        await record("waiting", reason);
+        await this.journal.save();
+      }
+      if (await this.waitInPlace(delay)) continue;
+      await record("waiting", reason);
       return { pause: { status: "queued", wakeAt } };
     }
 
@@ -421,11 +431,13 @@ class Run {
     const isLeft = (index: number) =>
       (rows.get(index)?.status ?? "waiting") === "waiting";
     let left = arriving.map((_, index) => index).filter(isLeft);
+    // Refused before the first send. Otherwise the owner would shorten the list,
+    // run it again, and send the first thousands twice.
+    if (this.counted + left.length > settings.stepsPerRun) {
+      return this.failTooLong(step.id);
+    }
     while (left.length > 0) {
       const group = left.slice(0, atOnce);
-      if (this.counted + group.length > settings.stepsPerRun) {
-        return this.failTooLong(step.id);
-      }
       this.journal.inFlight = { stepId: step.id, itemIndexes: group };
       await this.journal.save();
       const haltNow = this.haltNow();

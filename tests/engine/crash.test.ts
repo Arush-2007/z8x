@@ -61,12 +61,20 @@ test("killed at random moments, no worker repeats or loses a saved send", async 
     resending.push(...(await t.start(resends, items, 1)));
   };
 
+  const countSent = async () => {
+    const [row] = await t.database().$queryRaw<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM sent`;
+    return row?.count ?? 0;
+  };
   let kills = 0;
   for (let round = 0; round < 14; round += 1) {
     await add();
     // Every other worker has changed code for the cheap steps.
     const worker = await startWorker(round % 2 === 1);
-    await pause(20 + Math.random() * 180);
+    // While it sends: as soon as something new has arrived, and not on a timer.
+    const before = await countSent();
+    await until(async () => (await countSent()) > before);
+    await pause(Math.random() * 40);
     worker.kill("SIGKILL");
     await once(worker, "exit");
     kills += 1;
@@ -115,6 +123,8 @@ test("killed at random moments, no worker repeats or loses a saved send", async 
   console.log(
     `${kills} kills, ${asking.length + resending.length} runs, ${paused} paused for a person with at most ${mostUnsure} items in doubt`,
   );
+  // Otherwise the test did not reach what it is about.
+  expect(paused).toBeGreaterThan(0);
 }, 90_000);
 
 test("frozen workers that wake up later write and send nothing more", async () => {

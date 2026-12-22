@@ -79,11 +79,10 @@ test("items follow the line of their branch, and the same line counts once", () 
     ["sort", 0],
     ["sort", 2],
   ]);
-  // The item that left by “false” has nowhere further to go.
-  expect(reachedAnEnd(sort, output)).toBe(true);
-  expect(
-    reachedAnEnd(sort, { ...output, branches: ["true"], origins: [[]] }),
-  ).toBe(false);
+  // The item that left by “false” was filtered out. It did not get through.
+  expect(reachedAnEnd(sort, output)).toBe(false);
+  expect(reachedAnEnd(yes, output)).toBe(true);
+  expect(reachedAnEnd(yes, { ...output, origins: [] })).toBe(false);
 });
 
 test("retries wait longer each time, and never less than the app asked", () => {

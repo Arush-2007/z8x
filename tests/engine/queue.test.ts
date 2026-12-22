@@ -1,9 +1,13 @@
+import { connectDatabase } from "@z8x/adapters/postgres";
+import { CLAIM_LOCK, postgresRunStore } from "@z8x/adapters/postgres/runs";
 import type { ClaimedRun, RunSave } from "@z8x/core/contracts";
+import pg from "pg";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
   engineTest,
   numbers,
   pause,
+  phoneLine,
   sentNumber,
   testNodes,
   until,
@@ -190,6 +194,189 @@ test("only the worker that holds a run can read or save it", async () => {
   const changed = { ...step, status: "failed" as const };
   await runs.saveResults(claim, { ...nothing, steps: [changed] }, next);
   expect((await t.steps(id))[0]?.status).toBe("succeeded");
+});
+
+test("workers claim one after another", async () => {
+  const { runs } = t.adapters();
+  const w = await t.workflow(await t.workspace(), passes, ["begin > pass"]);
+  await t.start(w);
+  const other = new pg.Client({ connectionString: t.databaseUrl() });
+  await other.connect();
+  await other.query("BEGIN");
+  await other.query("SELECT pg_advisory_xact_lock($1)", [CLAIM_LOCK]);
+
+  let isDone = false;
+  const claiming = runs.claimRuns(settings).then((claimed) => {
+    isDone = true;
+    return claimed;
+  });
+  await pause(300);
+  expect(isDone).toBe(false);
+  await other.query("COMMIT");
+  await other.end();
+  expect(await claiming).toHaveLength(1);
+});
+
+test("a worker that freezes while it claims does not stop the others", async () => {
+  const w = await t.workflow(await t.workspace(), passes, ["begin > pass"]);
+  await t.start(w);
+  const line = await phoneLine(t.databaseUrl());
+  // It asks for the lock, and is never heard from again.
+  line.cutAfter("pg_advisory_xact_lock");
+  const database = connectDatabase(line.url);
+  const frozen = postgresRunStore(database, line.url)
+    .claimRuns({ ...settings, workerId: "frozen" })
+    .catch(() => {});
+  await until(line.isCut);
+  await pause(100);
+
+  const startedAt = Date.now();
+  expect(await t.adapters().runs.claimRuns(settings)).toHaveLength(1);
+  const waited = Date.now() - startedAt;
+  expect(waited).toBeGreaterThan(1_000);
+  expect(waited).toBeLessThan(4_000);
+  line.close();
+  await frozen;
+  await database.$disconnect();
+});
+
+test("connections that go silent are replaced", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const line = await phoneLine(t.databaseUrl());
+  const database = connectDatabase(line.url);
+  // Fill the pool, because each dead connection would cost another wait.
+  await Promise.all(
+    Array.from(
+      { length: 8 },
+      () => database.$queryRaw`SELECT pg_sleep(0.05)::text`,
+    ),
+  );
+  line.cutNow();
+  const startedAt = Date.now();
+  await expect(database.$queryRaw`SELECT 1`).rejects.toThrow();
+  expect(Date.now() - startedAt).toBeLessThan(12_000);
+
+  const again = Date.now();
+  await Promise.all(
+    Array.from({ length: 8 }, () => database.$queryRaw`SELECT 1`),
+  );
+  expect(Date.now() - again).toBeLessThan(1_000);
+  line.close();
+  await database.$disconnect();
+}, 20_000);
+
+test("runs of a stopped workflow are held, unless they have begun", async () => {
+  const { runs } = t.adapters();
+  const paused = await t.workspace();
+  const unpaid = await t.workspace();
+  const make = (workspace: string, isPrivate = false) =>
+    t.workflow(workspace, passes, ["begin > pass"], {
+      runsAtOnce: 5,
+      isPrivate,
+    });
+  const [a, b, tried] = [
+    await make(paused),
+    await make(unpaid),
+    await make(unpaid, true),
+  ];
+  const begun: string[] = [];
+  for (const w of [a, b]) {
+    const [id = ""] = await t.start(w, [], 3);
+    await t.database().run.update({
+      where: { id },
+      data: { startedAt: new Date() },
+    });
+    begun.push(id);
+  }
+  const tests = await t.start(tried, [], 2);
+  await t.database().workflow.update({
+    where: { id: a.workflowId },
+    data: { pausedAt: new Date(), pauseReason: "person" },
+  });
+  const setPaid = (paidUntil: Date) =>
+    t
+      .database()
+      .workspace.update({ where: { id: unpaid }, data: { paidUntil } });
+  await setPaid(new Date(Date.now() - 1_000));
+
+  expect(ids(await runs.claimRuns(settings)).toSorted()).toEqual(
+    [...begun, ...tests].toSorted(),
+  );
+  // The held ones took no place, and wait where they were.
+  expect(await runs.claimRuns(settings)).toEqual([]);
+  expect(await t.database().run.count({ where: { status: "queued" } })).toBe(4);
+
+  await t.database().workflow.update({
+    where: { id: a.workflowId },
+    data: { pausedAt: null, pauseReason: null },
+  });
+  await setPaid(new Date(Date.now() + 60_000));
+  expect(await runs.claimRuns(settings)).toHaveLength(4);
+});
+
+test("a send that takes longer than the claim keeps its run", async () => {
+  const w = await t.workflow(await t.workspace(), sends, ["begin > send"]);
+  let sent = 0;
+  const options = {
+    settings: { claimForMs: 600, saveEveryMs: 100, lookEveryMs: 50 },
+    answer: async () => {
+      sent += 1;
+      await pause(2_000);
+      return undefined;
+    },
+  };
+  work(options);
+  work(options);
+  const [id = ""] = await t.start(w, numbers(3));
+  await t.settled([id]);
+  expect((await t.run(id)).status).toBe("succeeded");
+  expect(sent).toBe(3);
+});
+
+test("a worker checks its claim before it sends, if it was frozen", async () => {
+  const w = await t.workflow(
+    await t.workspace(),
+    [["send", "slow", { n: "@<begin.n>@" }]],
+    ["begin > send"],
+  );
+  const attempt = async (isTaken: boolean) => {
+    let sent = 0;
+    let thaw = () => {};
+    let isFrozen = false;
+    const worker = work({
+      // Nothing renews the claim, as if the whole program stood still.
+      settings: { claimForMs: 200, saveEveryMs: 60_000, lookEveryMs: 60_000 },
+      nodes: testNodes({
+        beforeSlowSends: () => {
+          isFrozen = true;
+          return new Promise((resolve) => {
+            thaw = resolve;
+          });
+        },
+      }),
+      answer: () => {
+        sent += 1;
+        return undefined;
+      },
+    });
+    const [id = ""] = await t.start(w, numbers(2));
+    await until(() => isFrozen);
+    if (isTaken) {
+      await t.database().run.update({
+        where: { id },
+        data: { claimedBy: "another worker" },
+      });
+    }
+    await pause(300);
+    thaw();
+    worker.stop();
+    await worker.finished;
+    return { sent, status: (await t.run(id)).status };
+  };
+  expect(await attempt(true)).toEqual({ sent: 0, status: "running" });
+  // Nobody took it, so the claim is renewed and the work goes on.
+  await t.database().run.deleteMany();
+  expect((await attempt(false)).sent).toBe(2);
 });
 
 test("a new run wakes the worker at once", async () => {

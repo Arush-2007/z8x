@@ -1,5 +1,6 @@
 import type { Adapters } from "../contracts/adapters";
 import type { Connection } from "../contracts/connection-store";
+import type { HttpRequest, HttpResponse } from "../contracts/http-client";
 import type { ItemOrigin, SavedError } from "../contracts/items";
 import type { JsonObject } from "../contracts/json";
 import type { ClaimedRun } from "../contracts/run-store";
@@ -12,8 +13,10 @@ import type {
 import {
   type Failure,
   failureOf,
+  NoAnswerError,
   NodeError,
   PermanentError,
+  TemporaryError,
 } from "../node-format/errors";
 import { inputItems } from "../node-format/items";
 import type { ReferenceSource } from "../references/resolve";
@@ -21,7 +24,7 @@ import { resolveSettings } from "../references/resolve";
 import type { RunConnections } from "./connections";
 import { type Extras, type Journal, noExtras } from "./journal";
 import type { PlannedStep } from "./plan";
-import { sendRequests } from "./request";
+import { isRefusal, sendRequests } from "./request";
 import { orAborted } from "./time";
 
 /** A step that is ready to run, with the items that arrived at it. */
@@ -84,7 +87,10 @@ export async function callNode(
 
   const failed = result.failed.filter((item) => !refused.includes(item));
   try {
-    await orAborted(context.connections.renew(connectionId), context.cut);
+    await orAborted(
+      beforeSending(() => context.connections.renew(connectionId)),
+      context.cut,
+    );
   } catch (error) {
     if (context.cut.aborted) throw error;
     const failure = failureOf(error, "none");
@@ -156,9 +162,12 @@ async function callOnce(
   };
   if (ready.length === 0) return nothing;
 
+  const requests = new CallRequests();
   let result: NodeResult<JsonObject> & Partial<GivenExtras>;
   try {
-    const connection = await connections.open(node, step.connectionId);
+    const connection = await beforeSending(() =>
+      connections.open(node, step.connectionId),
+    );
     const run = node.request ? sendRequests(node, node.request) : node.run;
     if (!run) throw new PermanentError(`“${node.name}” can only start a run`);
     const args: RunArgs<unknown, JsonObject> = {
@@ -169,7 +178,7 @@ async function callOnce(
         })),
       ),
       connection,
-      tools: toolsFor(step.id, connection, context),
+      tools: toolsFor(step.id, connection, requests, context),
       resumed: null,
     };
     // An async function, so that a node that throws at once is caught here too.
@@ -179,8 +188,21 @@ async function callOnce(
     if (!(error instanceof NodeError)) {
       console.error(`The node “${node.type}” broke`, error);
     }
-    for (const { index, settings } of ready) fail(index, error, settings);
+    // The node gave up at the first failure, while others may still be on their
+    // way. What became of them decides whether the group can be sent again.
+    requests.close();
+    const isUnsure =
+      node.sideEffect === "write" &&
+      mayHaveArrived(error, await orAborted(requests.outcomes(), cut));
+    const reason = isUnsure
+      ? new NoAnswerError(
+          `The step broke while it was sending, so some items may have arrived. ${messageOf(error)}`,
+        )
+      : error;
+    for (const { index, settings } of ready) fail(index, reason, settings);
     return nothing;
+  } finally {
+    requests.close();
   }
 
   const given: GivenItem[] = [];
@@ -228,9 +250,76 @@ function checked(node: AnyNode, settings: JsonObject): unknown {
   );
 }
 
+/**
+ * Our own services failed, such as the database, before the node was called. So
+ * nothing was sent, and trying again may work.
+ */
+async function beforeSending<Value>(work: () => Promise<Value>) {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof NodeError) throw error;
+    throw new TemporaryError(messageOf(error));
+  }
+}
+
+/**
+ * What one call of a node sent. When a `write` throws, its error speaks for one
+ * request at most, and says nothing about the others in the same group.
+ */
+class CallRequests {
+  private readonly sent: Promise<"accepted" | "refused">[] = [];
+  private isClosed = false;
+
+  /** From now on, the call may not start any more requests. */
+  close() {
+    this.isClosed = true;
+  }
+
+  async send(
+    request: HttpRequest,
+    work: () => Promise<HttpResponse>,
+  ): Promise<HttpResponse> {
+    if (this.isClosed) {
+      throw new PermanentError("This step is over, so it cannot send any more");
+    }
+    const answer = work();
+    if (request.method !== "GET") {
+      this.sent.push(answer.then(outcomeOf, outcomeOfError));
+    }
+    return answer;
+  }
+
+  /** What became of everything that was sent. */
+  async outcomes(): Promise<("accepted" | "refused")[]> {
+    return Promise.all(this.sent);
+  }
+}
+
+/** Whether something may have arrived that the node's error does not speak for. */
+function mayHaveArrived(
+  error: unknown,
+  outcomes: ("accepted" | "refused")[],
+): boolean {
+  // After a single request, only the node can read the answer: some apps answer
+  // 200 and say in the text that they did nothing.
+  if (error instanceof NodeError && outcomes.length <= 1) return false;
+  return outcomes.includes("accepted");
+}
+
+const outcomeOf = ({ status }: HttpResponse) =>
+  isRefusal(status) ? "refused" : "accepted";
+
+/** Without a clear refusal, the request may have been accepted. */
+const outcomeOfError = (error: unknown) =>
+  error instanceof NodeError && !(error instanceof NoAnswerError)
+    ? "refused"
+    : "accepted";
+
 function toolsFor(
   stepId: string,
   connection: Connection | null,
+  requests: CallRequests,
   { adapters, claim, journal, cut }: CallContext,
 ): NodeTools {
   /** A node that the run has let go of must not reach the outside any more. */
@@ -245,7 +334,9 @@ function toolsFor(
     http: {
       send: async (request) => {
         await allowed();
-        return adapters.http.send(request, connection);
+        return requests.send(request, () =>
+          adapters.http.send(request, connection),
+        );
       },
     },
     files: { read: notBuilt, save: notBuilt },

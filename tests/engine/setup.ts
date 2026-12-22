@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localFileStore } from "@z8x/adapters/local";
@@ -235,3 +236,65 @@ export const sentNumber = ({ body }: HttpRequest) => (body as { n: number }).n;
 
 export const numbers = (count: number) =>
   Array.from({ length: count }, (_, n) => ({ n }));
+
+/**
+ * A way to the database that can go silent without closing, as when its host
+ * dies. New connections work again afterwards.
+ */
+export async function phoneLine(databaseUrl: string) {
+  const target = new URL(databaseUrl);
+  const calls = new Set<{
+    isDead: boolean;
+    near: net.Socket;
+    far: net.Socket;
+  }>();
+  let word = "";
+  let isCut = false;
+  const server = net.createServer((near) => {
+    const far = net.connect(Number(target.port || 5432), target.hostname);
+    const call = { isDead: false, near, far };
+    calls.add(call);
+    near.on("data", (data) => {
+      if (call.isDead) return;
+      far.write(data);
+      if (word && data.includes(word)) {
+        isCut = true;
+        call.isDead = true;
+      }
+    });
+    far.on("data", (data) => {
+      if (!call.isDead) near.write(data);
+    });
+    for (const [socket, other] of [
+      [near, far],
+      [far, near],
+    ] as const) {
+      socket.on("error", () => {});
+      socket.on("close", () => {
+        if (!call.isDead) other.destroy();
+      });
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = new URL(databaseUrl);
+  url.hostname = "127.0.0.1";
+  url.port = String((server.address() as net.AddressInfo).port);
+  return {
+    url: url.href,
+    /** The call that says this word is not heard from again. */
+    cutAfter(text: string) {
+      word = text;
+    },
+    isCut: () => isCut,
+    cutNow() {
+      for (const call of calls) call.isDead = true;
+    },
+    close() {
+      for (const { near, far } of calls) {
+        near.destroy();
+        far.destroy();
+      }
+      server.close();
+    },
+  };
+}

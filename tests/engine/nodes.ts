@@ -3,12 +3,17 @@ import { defineNode, merge, nodeList, z } from "@z8x/core/node-format";
 export interface NodeOptions {
   /** Stands for a deploy that changed the code: cheap nodes turn their items around. */
   turnedAround?: boolean;
+  /** What the node `slow` waits for before it sends. */
+  beforeSlowSends?: () => Promise<void>;
 }
 
 const number = z.object({ n: z.coerce.number() });
 
 /** Small nodes for the engine's tests. Everything they send goes to `http`. */
-export function testNodes({ turnedAround = false }: NodeOptions = {}) {
+export function testNodes({
+  turnedAround = false,
+  beforeSlowSends = async () => {},
+}: NodeOptions = {}) {
   const ordered = <Item>(items: Item[]) =>
     turnedAround ? items.toReversed() : items;
 
@@ -216,6 +221,96 @@ export function testNodes({ turnedAround = false }: NodeOptions = {}) {
           id: "@<response.body.id>@",
           text: "Sent as @<response.body.id>@",
         },
+      },
+    }),
+    /** Pays for each item, and says which ones failed. */
+    "think-each": defineNode({
+      type: "think-each",
+      version: 1,
+      name: "Think about each",
+      input: number,
+      output: number,
+      sideEffect: "paid",
+      run: async ({ items, tools }) => {
+        let costUsd = 0;
+        const results = await Promise.all(
+          items.map(async (item) => {
+            try {
+              await tools.http.send({
+                method: "POST",
+                url: "https://outside.test/think",
+                body: item.input,
+              });
+              costUsd += 0.01;
+              return item.output(item.input);
+            } catch (error) {
+              return item.fail(error as never);
+            }
+          }),
+        );
+        return { items: results, costUsd };
+      },
+    }),
+    /** The most natural way to write a node: no `catch` for each item. */
+    careless: defineNode({
+      type: "careless",
+      version: 1,
+      name: "Careless",
+      input: number,
+      output: number,
+      sideEffect: "write",
+      ifUnsure: "ask",
+      run: async ({ items, tools }) => ({
+        items: await Promise.all(
+          items.map(async (item) => {
+            const { body } = await tools.http.send({
+              method: "POST",
+              url: "https://outside.test/careless",
+              body: item.input,
+            });
+            if (body) throw new TypeError("a mistake in the node");
+            return item.output(item.input);
+          }),
+        ),
+      }),
+    }),
+    /** Throws, and only then sends. */
+    late: defineNode({
+      type: "late",
+      version: 1,
+      name: "Late",
+      input: number,
+      output: number,
+      sideEffect: "write",
+      ifUnsure: "ask",
+      run: async ({ tools }) => {
+        setTimeout(() => {
+          tools.http
+            .send({ method: "POST", url: "https://outside.test/late" })
+            .catch(() => {});
+        }, 20);
+        throw new TypeError("a mistake in the node");
+      },
+    }),
+    /** Takes its time before it sends. */
+    slow: defineNode({
+      type: "slow",
+      version: 1,
+      name: "Slow",
+      input: number,
+      output: number,
+      sideEffect: "write",
+      ifUnsure: "ask",
+      run: async ({ items, tools }) => {
+        await beforeSlowSends();
+        for (const { input } of items) {
+          await tools.http.send({
+            method: "POST",
+            url: "https://outside.test/slow",
+            body: input,
+          });
+        }
+        return { items: items.map((item) => item.output(item.input)) };
       },
     }),
     ask: send("ask", "ask"),

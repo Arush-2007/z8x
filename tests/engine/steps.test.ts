@@ -1,3 +1,4 @@
+import type { JsonObject } from "@z8x/core/contracts";
 import {
   BusyError,
   NoAnswerError,
@@ -365,6 +366,204 @@ test("a run whose worker died while sending asks, or sends with the same keys", 
   );
 });
 
+test("a write that throws never repeats what may have arrived", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const workspace = await t.workspace();
+  const w = await t.workflow(
+    workspace,
+    [["send", "careless", n("begin")]],
+    ["begin > send"],
+  );
+  let arrived: number[] = [];
+  let fault: ((n: number) => Error | null) | null = null;
+  let answer: ReturnType<Answer>;
+  work({
+    answer: async (request) => {
+      const number = sentNumber(request);
+      const error = fault?.(number);
+      // The others arrive first, and the last ones only after the node threw.
+      await pause(number * 3);
+      if (error) throw error;
+      arrived.push(number);
+      return answer;
+    },
+  });
+  const send = async (count: number) => {
+    arrived = [];
+    const { id, run, steps } = await runToEnd(w, numbers(count));
+    await pause(50);
+    const kinds = steps.map(({ error }) => (error as { kind: string })?.kind);
+    return { id, status: run.status, kinds: [...new Set(kinds)] };
+  };
+
+  // One of ten is refused, and the node lets that error out for all ten.
+  for (const error of [
+    new BusyError("slow down", 1),
+    new TemporaryError("try later"),
+    new SignInExpiredError("sign in"),
+    new PermanentError("no such chat"),
+  ]) {
+    fault = (number) => (number === 5 ? error : null);
+    expect(await send(10)).toMatchObject({
+      status: "paused",
+      kinds: ["unknown"],
+    });
+    expect(new Set(arrived).size).toBe(arrived.length);
+  }
+
+  // The node breaks on the answer, but every item had arrived.
+  fault = null;
+  answer = { body: { broken: true } };
+  expect(await send(10)).toMatchObject({
+    status: "paused",
+    kinds: ["unknown"],
+  });
+  expect(arrived).toHaveLength(10);
+
+  // With one request, the error speaks for all there is.
+  answer = undefined;
+  let refusals = 0;
+  fault = () => (refusals++ < 2 ? new BusyError("slow down", 1) : null);
+  expect((await send(1)).status).toBe("succeeded");
+  expect(arrived).toEqual([0]);
+  // Nothing got through at all, so all of them can go again.
+  refusals = -4;
+  fault = () => (refusals++ < 0 ? new BusyError("slow down", 1) : null);
+  expect((await send(4)).status).toBe("succeeded");
+  expect(arrived.toSorted()).toEqual([0, 1, 2, 3]);
+});
+
+test("a write that threw cannot start another request", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const w = await t.workflow(
+    await t.workspace(),
+    [["send", "late", n("begin")]],
+    ["begin > send"],
+  );
+  let sent = 0;
+  work({
+    answer: () => {
+      sent += 1;
+      return undefined;
+    },
+  });
+  expect((await runToEnd(w)).run.status).toBe("failed");
+  await pause(100);
+  expect(sent).toBe(0);
+});
+
+test("what was paid for is saved before the wait for a retry", async () => {
+  const w = await t.workflow(
+    await t.workspace(),
+    [["ai", "think-each", n("begin")]],
+    ["begin > ai"],
+  );
+  const asked: number[] = [];
+  let isBusy = true;
+  const options = {
+    settings: { firstRetryMs: 1_500 },
+    answer: (request: Parameters<Answer>[0]) => {
+      asked.push(sentNumber(request));
+      if (sentNumber(request) === 3 && isBusy) throw new BusyError("busy", 1);
+      return undefined;
+    },
+  };
+  const first = work(options);
+  const [id = ""] = await t.start(w, numbers(5));
+  await until(async () => (await t.steps(id)).length > 0);
+  const where = { workspaceId: w.workspaceId };
+  const cost = async () =>
+    Number((await t.database().usage.findFirst({ where }))?.costUsd);
+  expect(await cost()).toBeCloseTo(0.04);
+  expect((await t.run(id)).status).toBe("running");
+
+  // Another worker goes on from what was saved, and pays only for the last one.
+  await t.database().run.update({
+    where: { id },
+    data: { claimedBy: "gone", claimExpiresAt: new Date(0) },
+  });
+  first.stop();
+  await first.finished;
+  isBusy = false;
+  work(options);
+  await t.settled([id]);
+  expect((await t.run(id)).status).toBe("succeeded");
+  expect(asked.toSorted()).toEqual([0, 1, 2, 3, 3, 4]);
+  expect(await cost()).toBeCloseTo(0.05);
+  expect((await t.steps(id))[0]?.itemOrigins).toHaveLength(5);
+});
+
+test("items that were filtered out did not get through", async () => {
+  const w = await t.workflow(
+    await t.workspace(),
+    [
+      ["unpaid", "sort", n("begin")],
+      ["remind", "ask", n("unpaid")],
+    ],
+    ["begin > unpaid", "unpaid:odd > remind"],
+  );
+  work({
+    answer: () => {
+      throw new PermanentError("No such number");
+    },
+  });
+  expect((await runToEnd(w, numbers(4))).run.status).toBe("failed");
+});
+
+test("a short outage of our own services is tried again", async () => {
+  const workspaceId = await t.workspace();
+  const { id: connectionId } = await t.database().connection.create({
+    data: {
+      workspaceId,
+      app: "example",
+      name: "Example",
+      encryptedData: Buffer.from('{"token":"old"}'),
+      lockedKey: Buffer.from(""),
+      masterKeyVersion: "1",
+    },
+  });
+  const w = await t.workflow(
+    workspaceId,
+    [["me", "signed", n("begin"), connectionId]],
+    ["begin > me"],
+  );
+  const adapters = t.adapters();
+  const { open } = adapters.keys;
+  let openings = 0;
+  let renewals = 0;
+  let isAccepted = false;
+  adapters.keys.open = async (...args) => {
+    openings += 1;
+    if (openings === 1) throw new Error("The key service is away");
+    return open(...args);
+  };
+  adapters.connections.refresh = async (_workspaceId, refused) => {
+    renewals += 1;
+    if (renewals === 1) throw new Error("The database is away");
+    isAccepted = true;
+    return refused;
+  };
+  adapters.http.send = async () => {
+    if (!isAccepted) throw new SignInExpiredError("Sign in again");
+    return { status: 200, headers: {}, body: null };
+  };
+  const first = work({ adapters });
+  const { run, whole } = await runToEnd(w);
+  expect(run.status).toBe("succeeded");
+  expect(whole("me")?.attempts).toBe(3);
+  first.stop();
+  await first.finished;
+
+  // A damaged secret must not end up in the saved error.
+  adapters.keys.open = async () => "secret-token";
+  work({ adapters });
+  const damaged = await runToEnd(w);
+  expect(damaged.whole("me")?.error).toEqual({
+    kind: "permanent",
+    message: "This connection is damaged. Connect it again.",
+  });
+});
+
 test("saves keys, changes and cost together with the result", async () => {
   const w = await t.workflow(
     await t.workspace(),
@@ -538,10 +737,11 @@ test("sends a node that is described as one request", async () => {
   );
   const requests: Parameters<Answer>[0][] = [];
   let status = 200;
+  let body: JsonObject | string = { id: 7 };
   work({
     answer: (request) => {
       requests.push(request);
-      return { status, body: { id: 7 } };
+      return { status, body };
     },
   });
   const [id = ""] = await t.start(w, [{ to: "a/b", n: 5 }]);
@@ -564,6 +764,10 @@ test("sends a node that is described as one request", async () => {
   status = 400;
   expect((await runToEnd(w)).run.status).toBe("failed");
   status = 502;
+  expect((await runToEnd(w)).run.status).toBe("paused");
+  // Accepted, with an answer that makes no sense. It must not go out again.
+  status = 200;
+  body = "<html>";
   expect((await runToEnd(w)).run.status).toBe("paused");
 });
 
@@ -656,10 +860,19 @@ test("stops at the limits for steps and for time", async () => {
     [["send", "ask", n("begin")]],
     ["begin > send"],
   );
-  const first = work({ settings: { stepsPerRun: 15 } });
+  let sent = 0;
+  const first = work({
+    settings: { stepsPerRun: 15 },
+    answer: () => {
+      sent += 1;
+      return undefined;
+    },
+  });
   const long = await runToEnd(w, numbers(30));
   expect(long.run.status).toBe("failed");
-  expect(long.steps.filter(({ itemIndex }) => itemIndex >= 0)).toHaveLength(10);
+  // Refused before the first send, so a shorter list repeats nothing.
+  expect(sent).toBe(0);
+  expect(long.steps).toHaveLength(1);
   expect(long.whole("send")?.error).toMatchObject({
     message: expect.stringContaining("the limit of 15"),
   });

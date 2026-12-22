@@ -91,13 +91,11 @@ export function arrivingItems(
   });
 }
 
-/** Whether an item of this step went as far as the lines go. */
-export function reachedAnEnd(
+/**
+ * Whether an item got through to the end of its path. One that leaves by a
+ * branch with no line was filtered out, which is not the same.
+ */
+export const reachedAnEnd = (
   { leavesBy }: PlannedStep,
-  { origins, branches }: RunOutput,
-): boolean {
-  if (leavesBy.has(null)) return false;
-  return origins.some(
-    (_origin, index) => !leavesBy.has(branches?.[index] ?? null),
-  );
-}
+  { origins }: RunOutput,
+): boolean => leavesBy.size === 0 && origins.length > 0;
