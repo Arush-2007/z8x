@@ -9,7 +9,7 @@ const answerBytes = new Uint8Array(shared, 8);
 
 function ask(request) {
   Atomics.store(signal, 0, 0);
-  parentPort.postMessage({ request, now: world.now });
+  parentPort.postMessage({ request, world });
   Atomics.wait(signal, 0, 0);
   const text = Buffer.from(answerBytes.slice(0, signal[1])).toString("utf8");
   return JSON.parse(text);
@@ -78,6 +78,7 @@ const services = {
     getScriptProperties: () => ({
       getProperties: () => ({ ...world.properties }),
       setProperty(key, value) {
+        if (world.storageIsFull) throw new Error("Storage is full");
         if (typeof value !== "string") throw new Error("Only text is saved");
         world.properties[key] = value;
       },

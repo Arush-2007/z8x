@@ -32,6 +32,11 @@ const isHeld = (claim: CheckClaim) => Prisma.sql`(
 const inMs = (ms: number) =>
   Prisma.sql`now() + ${Math.round(ms)}::bigint * interval '1 millisecond'`;
 
+/** Keeps a time that publishing has set since the check was claimed. */
+const nextCheck = (claim: CheckClaim, ms: number) => Prisma.sql`
+  CASE WHEN next_check_at >= ${claim.claimedAt}
+    THEN next_check_at ELSE ${inMs(ms)} END`;
+
 export function checkQueries(
   database: Database,
 ): Pick<
@@ -102,13 +107,14 @@ export function checkQueries(
         WHERE workspace_id = ${workspaceId}::uuid AND resource = ${resource}
           AND place = ANY(${places}) AND created_at >= ${since}`,
 
-    async saveCheck(claim, { snapshot, lookedAt, nextCheckInMs, runs }) {
+    async saveCheck(claim, { snapshot, nextCheckInMs, runs }) {
       const [answer] = await database.$queryRaw<{ held: boolean }[]>`
         WITH held AS (
           UPDATE checks SET
             snapshot = CASE WHEN ${snapshot !== undefined}
               THEN ${jsonFor(snapshot ?? null)}::jsonb ELSE snapshot END,
-            looked_at = ${lookedAt}, next_check_at = ${inMs(nextCheckInMs)},
+            looked_at = ${claim.claimedAt},
+            next_check_at = ${nextCheck(claim, nextCheckInMs)},
             failures = 0, error = NULL,
             claimed_by = NULL, claim_expires_at = NULL
           WHERE ${isHeld(claim)}
@@ -127,7 +133,8 @@ export function checkQueries(
     async failCheck(claim, { error, nextCheckInMs }) {
       await database.$executeRaw`
         UPDATE checks SET error = ${jsonFor(error)}::jsonb,
-          failures = failures + 1, next_check_at = ${inMs(nextCheckInMs)},
+          failures = failures + 1,
+          next_check_at = ${nextCheck(claim, nextCheckInMs)},
           claimed_by = NULL, claim_expires_at = NULL
         WHERE ${isHeld(claim)}`;
     },

@@ -190,7 +190,6 @@ class Checks {
     if (!this.held.has(check)) return;
     await triggers.saveCheck(check, {
       ...result,
-      lookedAt: check.claimedAt,
       nextCheckInMs: usualDelay(check),
     });
     this.held.delete(check);

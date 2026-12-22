@@ -9,7 +9,8 @@ export const SIGNATURE_HEADER = "x-z8x-signature";
  *   an answer with an accent or an emoji could then be refused.
  * - It fails loudly. An error makes Google email the owner of the form, while a
  *   caught one would leave a form that silently starts nothing.
- * - An answer that our server could not take is sent again every hour. Sending
+ * - It keeps an answer until our server has taken it, and tries again every hour.
+ *   So an answer also arrives after the owner has mended a wrong setup. Sending
  *   one twice is harmless, because its id starts only one run.
  */
 export function formScript({
@@ -51,10 +52,21 @@ function setup() {
 
 // Google calls this for every answer.
 function onFormSubmit(event) {
+  var saved = PropertiesService.getScriptProperties();
+  var key = WAITING + event.response.getId();
+  // Kept before it is sent, so it is not lost if the setup is wrong or Google
+  // stops this script. sendWaiting sends what is still kept.
+  var notKept = null;
+  try {
+    saved.setProperty(key, String(Date.now()));
+  } catch (error) {
+    notKept = error;
+  }
   var result = send(event.source, event.response);
-  if (!result.delivered) {
-    PropertiesService.getScriptProperties()
-      .setProperty(WAITING + event.response.getId(), String(Date.now()));
+  if (result.delivered) {
+    saved.deleteProperty(key);
+  } else if (notKept) {
+    throw notKept;
   }
 }
 
@@ -156,7 +168,7 @@ function send(form, response) {
   if (code === 429) return { delivered: false, waitMs: 60 * 1000 };
   if (code === 408 || code >= 500) return { delivered: false };
   throw new Error('Your workflow refused this answer (' + code + '): ' +
-    answer.getContentText() + '. Copy the script from your workflow again.');
+    answer.getContentText() + '. Copy the script from your workflow again. The answer is kept for 7 days.');
 }
 
 // The signature of the exact text that is sent.

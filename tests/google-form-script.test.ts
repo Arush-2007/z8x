@@ -47,14 +47,47 @@ test.for([null, 408, 429, 500, 503])(
 );
 
 test.for([400, 401, 404, 413])(
-  "a wrong setup is reported at once after %s",
-  async (status) => {
-    const { form } = await connect(() => status);
+  "a wrong setup is reported at once after %s, and the answer arrives once it is right",
+  async (refusal) => {
+    let status = refusal;
+    const { form, received } = await connect(() => status);
     await form.submit("a", {});
+    expect(form.emails).toHaveLength(1);
     expect(form.emails[0]).toContain(String(status));
     expect(form.emails[0]).toContain("from the server");
+
+    status = 200;
+    await form.passHours(1);
+    expect(received).toEqual(["a"]);
+    expect(form.waiting()).toBe(0);
+    expect(form.emails).toHaveLength(1);
   },
 );
+
+test("an answer is kept before it is sent, in case Google stops the script", async () => {
+  let kept = 0;
+  const form: FakeForm = new FakeForm(script, async () => {
+    kept = form.waiting();
+    return { status: 200, text: "" };
+  });
+  await form.run("setup");
+  await form.submit("a", {});
+  expect(kept).toBe(1);
+  expect(form.waiting()).toBe(0);
+});
+
+test("an answer is still sent when Google has no room to keep it", async () => {
+  let status = 200;
+  const { form, received } = await connect(() => status);
+  form.world.storageIsFull = true;
+  await form.submit("a", {});
+  expect(received).toEqual(["a"]);
+  expect(form.emails).toEqual([]);
+
+  status = 503;
+  await form.submit("b", {});
+  expect(form.emails[0]).toContain("Storage is full");
+});
 
 test("the owner hears about it after 24 hours, and it gives up after 7 days", async () => {
   const { form } = await connect(() => null);

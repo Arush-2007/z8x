@@ -1,4 +1,4 @@
-import { triggerStore } from "@z8x/adapters/postgres";
+import { connectDatabase, triggerStore } from "@z8x/adapters/postgres";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { testDatabase } from "./database";
 import {
@@ -135,5 +135,32 @@ test("the loop goes on after the database could not be reached", async () => {
   });
   await movedOn(scope);
   expect(errors).toHaveBeenCalledTimes(1);
+  expect(await runsOf(database(), scope)).toHaveLength(1);
+});
+
+test("times stay right when the database is not set to UTC", async () => {
+  const [row] = await database().$queryRaw<{ name: string }[]>`
+    SELECT current_database() AS name`;
+  await database().$executeRawUnsafe(
+    `ALTER DATABASE ${row?.name} SET timezone = 'Asia/Kolkata'`,
+  );
+  const url = new URL(
+    process.env.TEST_DATABASE_URL ??
+      "postgresql://z8x:z8x@localhost:5432/postgres",
+  );
+  url.pathname = row?.name ?? "";
+  // The setting counts only for new connections.
+  const indian = connectDatabase(url.href);
+  onTestFinished(() => indian.$disconnect());
+
+  const scope = await makeSchedule();
+  await makeDue(scope, 1000);
+  const { nextRunAt } = await trigger(scope);
+  const due = await triggerStore(indian).dueSchedules(100);
+  expect(due.find(({ workflowId }) => workflowId === scope.workflowId)).toEqual(
+    expect.objectContaining({ dueAt: nextRunAt }),
+  );
+  startLoop(indian, testNodes());
+  await movedOn(scope);
   expect(await runsOf(database(), scope)).toHaveLength(1);
 });

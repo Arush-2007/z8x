@@ -49,6 +49,8 @@ export interface CheckClaim {
   checkId: string;
   workerId: string;
   expiresAt: Date;
+  /** When this look began, by the database's clock. */
+  claimedAt: Date;
 }
 
 export interface ClaimedCheck extends CheckClaim {
@@ -58,8 +60,6 @@ export interface ClaimedCheck extends CheckClaim {
   snapshot: Json;
   /** When the last successful look began. Null before the first one. */
   lookedAt: Date | null;
-  /** When this look began, by the database's clock. */
-  claimedAt: Date;
   /** How many looks have failed in a row. */
   failures: number;
   /** The plan of the workspace, which decides how often to look. */
@@ -143,13 +143,16 @@ export interface TriggerStore {
   /**
    * Ends a check: saves what was seen and adds the runs in one statement. Returns
    * false when another worker holds the check now. Nothing was saved then.
+   *
+   * When a workflow was published during the look, the next one follows at once
+   * and not after `nextCheckInMs`, because this one did not know its triggers.
+   * The same holds for `failCheck`.
    */
   saveCheck(
     claim: CheckClaim,
     result: {
       /** Undefined when nothing changed, so a large snapshot is not written again. */
       snapshot: Json | undefined;
-      lookedAt: Date;
       nextCheckInMs: number;
       runs: WantedRun[];
     },

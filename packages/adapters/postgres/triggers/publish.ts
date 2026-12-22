@@ -14,7 +14,9 @@ export async function saveTriggers(
 ): Promise<void> {
   await refuseWrongConnections(tx, workspaceId, triggers);
 
-  // Looks soon, so that a new trigger does not miss what changes from now on.
+  // Looks soon, so that a new trigger does not miss what changes from now on. A
+  // look that is going on compares this time with its own start, so it must be
+  // the time of this statement and not of the whole transaction.
   await tx.$executeRaw`
     INSERT INTO checks (workspace_id, connection_id, resource)
     SELECT DISTINCT ${workspaceId}::uuid, a."connectionId", a.resource
@@ -23,7 +25,7 @@ export async function saveTriggers(
     )}::jsonb) AS a ("connectionId" uuid, resource text)
     ORDER BY 2, 3
     ON CONFLICT (connection_id, resource)
-      DO UPDATE SET next_check_at = excluded.next_check_at`;
+      DO UPDATE SET next_check_at = clock_timestamp()`;
 
   const steps = triggers.map(({ startNode }) => startNode);
   await tx.$executeRaw`

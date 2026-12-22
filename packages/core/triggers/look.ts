@@ -75,7 +75,7 @@ export async function look(
   );
   return {
     snapshot: sameJson(before, after) ? undefined : after,
-    runs: await runsFor(found, recent),
+    runs: await runsFor(found, recent, check.claimedAt),
   };
 }
 
@@ -162,10 +162,17 @@ async function ownChanges(
   );
 }
 
-/** One run for each trigger, with everything this look found for it. */
+/**
+ * One run for each trigger, with everything this look found for it.
+ *
+ * The time of the look is part of the key. What was seen is saved together with
+ * the runs, so no change is found twice, and a cell that goes back to an earlier
+ * value is a new event although its node gives it the same key.
+ */
 async function runsFor(
   found: Found[],
   recent: ReadonlyMap<string, OwnChange[]>,
+  lookedAt: Date,
 ): Promise<WantedRun[]> {
   const wanted = new Map<
     string,
@@ -190,7 +197,10 @@ async function runsFor(
     [...wanted].map(async ([triggerId, { items, keys, depth }]) => ({
       triggerId,
       items,
-      duplicateKey: await duplicateKey(triggerId, keys),
+      duplicateKey: await duplicateKey(triggerId, [
+        lookedAt.toISOString(),
+        ...keys,
+      ]),
       depth,
     })),
   );

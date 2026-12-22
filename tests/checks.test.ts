@@ -128,6 +128,21 @@ test("the first look starts nothing, and changes seen together make one run", as
   expect(await started(scope)).toHaveLength(1);
 });
 
+test("a cell that changes back and forth starts a run every time", async () => {
+  const sheet = await makeSheet();
+  const scope = await sheet.publish();
+  startLoop(database(), nodes);
+  await sheet.look();
+  for (const value of ["New", "Called", "New", "Called"]) {
+    sheet.write({ B2: value });
+    await sheet.look();
+  }
+  const runs = await started(scope);
+  expect(
+    runs.map((run) => (run.triggerData as { cells: Json }[])[0]?.cells),
+  ).toEqual(["New", "Called", "New", "Called"].map((B2) => ({ B2 })));
+});
+
 test("ten triggers of several workflows share one check and one look", async () => {
   const sheet = await makeSheet();
   const scopes: Scope[] = [];
@@ -168,6 +183,39 @@ test("a new trigger on another tab first records what is there", async () => {
   expect(await started(second)).toHaveLength(1);
   expect(await started(first)).toEqual([]);
 });
+
+test.for(["saved", "failed"])(
+  "a trigger published during a look that is then %s is looked at right after it",
+  async (end) => {
+    const sheet = await makeSheet();
+    await sheet.publish();
+    const store = triggerStore(database());
+    const [claim] = await store.claimChecks({
+      workerId: "busy",
+      atMost: 5,
+      atMostPerConnection: 2,
+      claimForMs: 60_000,
+    });
+    if (!claim) throw new Error("Not claimed");
+    await sheet.publish({ sheet: sheet.step("B") });
+
+    const nextCheckInMs = 5 * 60_000;
+    if (end === "saved") {
+      const saved = await store.saveCheck(claim, {
+        snapshot: {},
+        nextCheckInMs,
+        runs: [],
+      });
+      expect(saved).toBe(true);
+    } else {
+      const error = { kind: "temporary", message: "busy" } as const;
+      await store.failCheck(claim, { error, nextCheckInMs });
+    }
+    const row = await sheet.row();
+    expect(row.claimedBy).toBeNull();
+    expect(row.nextCheckAt.getTime()).toBeLessThanOrEqual(Date.now());
+  },
+);
 
 test("a workflow is not started by its own change, but another one is, one round deeper", async () => {
   const sheet = await makeSheet();
@@ -317,7 +365,6 @@ test("a worker that lost its check saves nothing", async () => {
 
   const result = {
     snapshot: { seen: true },
-    lookedAt: old.claimedAt,
     nextCheckInMs: 60_000,
     runs: [
       {

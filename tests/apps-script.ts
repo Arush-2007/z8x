@@ -27,6 +27,7 @@ interface World {
   now: number;
   slept: number;
   properties: Record<string, string>;
+  storageIsFull: boolean;
   responses: FormAnswer[];
   triggers: { name: string; kind: string }[];
 }
@@ -48,7 +49,14 @@ export class FakeForm {
     private readonly server: Server,
     now = Date.parse("2027-01-01T09:00:00Z"),
   ) {
-    this.world = { now, slept: 0, properties: {}, responses: [], triggers: [] };
+    this.world = {
+      now,
+      slept: 0,
+      properties: {},
+      storageIsFull: false,
+      responses: [],
+      triggers: [],
+    };
   }
 
   async submit(id: string, answers: FormAnswer["answers"], email = "") {
@@ -97,7 +105,9 @@ export class FakeForm {
           return;
         }
         try {
-          const answer = await this.server(message.request, message.now);
+          // What Google would still have if it stopped the script here.
+          this.world = message.world;
+          const answer = await this.server(message.request, message.world.now);
           const bytes = new TextEncoder().encode(JSON.stringify(answer));
           new Uint8Array(shared, 8).set(bytes);
           Atomics.store(signal, 1, bytes.length);
