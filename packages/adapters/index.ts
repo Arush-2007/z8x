@@ -1,5 +1,12 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Adapters } from "@z8x/core/contracts";
+import { createHttpClient } from "./http";
+import { localFileStore } from "./local";
 import { connectDatabase, triggerStore } from "./postgres";
+import { postgresConnectionStore } from "./postgres/connections";
+import { postgresRunStore } from "./postgres/runs";
+import { createCodeRunner } from "./sandbox";
 
 export interface ConnectedAdapters {
   adapters: Adapters;
@@ -21,13 +28,13 @@ export function connectAdapters(
 
   return {
     adapters: {
-      runs: notBuilt("RunStore"),
+      runs: postgresRunStore(database, url),
       triggers: triggerStore(database),
-      connections: notBuilt("ConnectionStore"),
+      connections: postgresConnectionStore(database),
       keys: notBuilt("KeyVault"),
-      files: notBuilt("FileStore"),
-      http: notBuilt("HttpClient"),
-      code: notBuilt("CodeRunner"),
+      files: localFileStore(env.FILES_FOLDER ?? join(tmpdir(), "z8x")),
+      http: createHttpClient(),
+      code: createCodeRunner(),
       memory: notBuilt("Memory"),
     },
     close: () => database.$disconnect(),

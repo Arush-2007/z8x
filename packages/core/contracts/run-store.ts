@@ -39,7 +39,12 @@ export interface SavedStep {
   stepId: string;
   /** `WHOLE_STEP`, or the item's place when something is sent for each item. */
   itemIndex: number;
-  /** `waiting` is a step that asked to wait, or asked a person. */
+  /**
+   * `waiting` is a step that asked to wait, or asked a person. With an `error`,
+   * it is a step or item that will be tried again, or, if the error is `unknown`,
+   * one that may have been sent and needs a person to say. Only a waiting row is
+   * ever replaced.
+   */
   status: "succeeded" | "failed" | "skipped" | "waiting";
   output: SavedOutput | null;
   /** Covers every item, even when `output` is only a sample. */
@@ -50,6 +55,7 @@ export interface SavedStep {
    */
   branches: ItemBranches | null;
   attempts: number;
+  /** On a step that succeeded, it means that some of its items failed. */
   error: SavedError | null;
   /** Only for a failed step: its settings with every reference filled in. */
   failedSettings: JsonObject | null;
@@ -77,6 +83,7 @@ export interface LoadedRun {
     earlierSteps: SavedStep[];
   } | null;
   depth: number;
+  /** How many times a worker has taken the run since it last saved a step or paused. */
   attempts: number;
   /** Time spent working so far, over every attempt. */
   activeMs: number;
@@ -153,10 +160,11 @@ export interface RunStore {
   /** Takes the next runs that are due, in fair turns between workspaces. */
   claimRuns(request: ClaimRequest): Promise<ClaimedRun[]>;
 
+  /** Null when this worker does not hold the run any more. */
   loadRun(
     claim: RunClaim,
     options: { withWorkflow: boolean },
-  ): Promise<LoadedRun>;
+  ): Promise<LoadedRun | null>;
 
   /** Saves results and renews the claim, or gives the run up when `pause` is set. */
   saveResults(
