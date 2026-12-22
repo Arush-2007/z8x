@@ -403,6 +403,10 @@ describe("a login for any web address", () => {
   const basic = login({ kind: "basic", username: "asha", password: KEY });
   const header = login({ kind: "header", header: "X-Key", value: KEY });
   const every = [bearer, basic, header];
+  /** Other headers of these names do go to another host. */
+  const named = ["User-Agent", "Accept", "Content-Type"].map((name) =>
+    login({ kind: "header", header: name, value: KEY }),
+  );
 
   /** A server that keeps the headers it got. */
   async function listening(answer: RequestListener = (_, r) => r.end("ok")) {
@@ -427,8 +431,8 @@ describe("a login for any web address", () => {
     ]);
   });
 
-  test.each(every)(
-    "never reaches another host ($secrets.kind)",
+  test.each([...every, ...named])(
+    "never reaches another host ($secrets.kind $secrets.header)",
     async (each) => {
       const second = await listening();
       for (const status of [301, 302, 303, 307, 308]) {

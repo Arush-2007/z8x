@@ -37,6 +37,8 @@ interface Sending {
   url: URL;
   headers: Headers;
   body: string | Uint8Array | undefined;
+  /** The header of the login, which only the first host may get. */
+  loginHeader: string | undefined;
   /**
    * Still to the host that the request was made for, which may get the headers
    * that can hold a secret.
@@ -150,22 +152,20 @@ function prepare(
   }
   if (!headers.has("user-agent")) headers.set("user-agent", "z8x");
 
-  if (body === undefined) {
-    return { method, url, headers, body, isTrusted: true, delivered: false };
-  }
+  const first = {
+    method,
+    url,
+    loginHeader: login?.name.toLowerCase(),
+    isTrusted: true,
+    delivered: false,
+  };
+  if (body === undefined) return { ...first, headers, body };
   if (method === "GET") {
     throw new PermanentError("A GET request cannot have a body");
   }
   const [bytes, contentType] = encode(body);
   if (!headers.has("content-type")) headers.set("content-type", contentType);
-  return {
-    method,
-    url,
-    headers,
-    body: bytes,
-    isTrusted: true,
-    delivered: false,
-  };
+  return { ...first, headers, body: bytes };
 }
 
 function readAddress(address: string): URL {
@@ -214,7 +214,10 @@ function redirected(sending: Sending, response: Response): Sending | null {
   if (!keepsHeaders) {
     // Any other header may hold a secret that was meant for the first app.
     for (const name of [...headers.keys()]) {
-      if (!["accept", "content-type", "user-agent"].includes(name)) {
+      if (
+        name === sending.loginHeader ||
+        !["accept", "content-type", "user-agent"].includes(name)
+      ) {
         headers.delete(name);
       }
     }
@@ -223,6 +226,7 @@ function redirected(sending: Sending, response: Response): Sending | null {
   if (!fetchesResult) return { ...sending, url, headers, isTrusted };
   headers.delete("content-type");
   return {
+    ...sending,
     method: "GET",
     url,
     headers,

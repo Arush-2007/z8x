@@ -105,7 +105,14 @@ describe("a login for any web address", () => {
     expect(header("basic", { username: "a:b", password: "c" })).toEqual({
       username: "A user name cannot have a colon",
     });
-    for (const name of ["Host", "a b", "Content-Length"]) {
+    for (const name of [
+      "Host",
+      "a b",
+      "Content-Length",
+      "Expect",
+      "upgrade",
+      "Keep-Alive",
+    ]) {
       expect(header("header", { header: name, value: "a" })).toEqual({
         header: "This cannot be the name of a header",
       });

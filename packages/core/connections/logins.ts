@@ -149,9 +149,9 @@ export const logins: readonly Login[] = [
             placeholder: "X-API-Key",
             isSecret: false,
             must: {
-              // The client sets the ones named here by itself.
+              // The client sets the ones named here by itself, or cannot send them.
               match:
-                /^(?!(host|connection|content-length|transfer-encoding)$)[!#$%&'*+.^_`|~0-9a-z-]+$/i,
+                /^(?!(host|connection|content-length|transfer-encoding|expect|upgrade|keep-alive)$)[!#$%&'*+.^_`|~0-9a-z-]+$/i,
               problem: "This cannot be the name of a header",
             },
           },
