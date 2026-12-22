@@ -8,8 +8,8 @@ A workflow automation platform. Read the rules before changing anything.
 - Anything new plugs into a place that already exists: a trigger or action is one folder in `packages/nodes`, an outside tool is an adapter behind a contract, a limit is one entry in `packages/core/limits`, and a screen or alert reads saved rows. If adding one seems to need a change in the engine, stop and ask the owner first.
 - TypeScript in strict mode. One repository, two programs: `web` and `worker`.
 - Postgres is the only queue and the only source of truth. No Redis, no Inngest, no separate scheduler.
-- Only the worker runs workflows or decrypts saved credentials.
-- Layers, modelled on the MIRA browser: `packages/core` holds rules and contracts, `packages/adapters` holds Postgres, AWS and Google code, `packages/nodes` holds one folder per integration, `apps` holds the programs. `core` never imports an adapter, a node or an app. `nodes` imports only `core`.
+- Only the worker runs workflows or decrypts saved connections. Webhook secrets are calculated in the web app from a separate key, so it can refuse a wrong signature before anything is saved.
+- Layers, modelled on the MIRA browser: `packages/core` holds rules and contracts, `packages/adapters` holds Postgres, AWS and Google code, `packages/nodes` holds one folder per integration, `apps` holds the programs. `core` never imports an adapter, a node or an app, and uses only `zod` from npm. `nodes` imports only `core`.
 - Outside tools are reached through a contract in `core`, and adapters are supplied at start-up so tests can replace them. Add a contract only where a production version and a test version both exist.
 - Database trips per run depend on what the run sends outside, never on its number of steps. No query inside a loop over steps or items.
 - A saved step is never recalculated or repeated, even if its code has changed since.
@@ -45,9 +45,9 @@ packages/core/engine          The run loop (empty)
 packages/core/triggers        The trigger loop (empty)
 packages/core/limits          Every limit, one entry each
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
-packages/core/references      @<step.field>@: filling them in, and checking them at publish time
-packages/adapters/index.ts    Chooses which version of each contract the programs use
-packages/adapters/postgres    Prisma schema, migrations, client and queries
+packages/core/references      @<step.field>@: filling them in, and checking them and the lines at publish time
+packages/adapters/index.ts    Chooses which version of each contract the programs use. One line each
+packages/adapters/postgres    Prisma schema, migrations, client, queries and the NOTIFY channel name
 packages/adapters/aws, google, http, sandbox, local   Empty until their adapters are built
 packages/nodes/<type>         One node. The folder's name is the node's type
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
@@ -71,4 +71,5 @@ Other tests sit next to the code they test, as `*.test.ts`.
 
 1. Make the folder `packages/nodes/<type>` with an `index.ts` that exports `defineNode({...})` by default. `format-text` is an example.
 2. Import only from `@z8x/core`, including `z`. The build fails otherwise.
-3. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.
+3. Name every setting that is a formula or code in `neverFilled`, and take the values it uses in separate settings.
+4. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.
