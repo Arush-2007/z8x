@@ -68,6 +68,14 @@ test.concurrent.for([
     "only-the-worker-opens-logins",
   ],
   ["web", 'import "@z8x/adapters/local";', "only-the-worker-opens-logins"],
+  ...["master-key", "vault", "envelope"].map(
+    (file) =>
+      [
+        "web",
+        `import "../../../packages/adapters/keys/${file}";`,
+        "only-the-worker-opens-logins",
+      ] as const,
+  ),
   ["web", 'import "@z8x/adapters/keys";', "allowed"],
 ] as const)(
   "%s: %s → %s",

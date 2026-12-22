@@ -56,11 +56,11 @@ export default {
     {
       name: "only-the-worker-opens-logins",
       comment:
-        "The web app seals logins and never opens one. It takes `keys` and `postgres`, not these.",
+        "The web app seals logins and never opens one. Of `keys` it takes only the index, and of `postgres` not the connections of the worker.",
       severity: "error",
       from: { path: "^apps/web/" },
       to: {
-        path: "^packages/adapters/(index|keys/(vault|envelope)|postgres/connections/index|local/|aws/)",
+        path: "^packages/adapters/(index|keys/(?!index[.]ts$)|postgres/connections/index|local/|aws/)",
       },
     },
     {
