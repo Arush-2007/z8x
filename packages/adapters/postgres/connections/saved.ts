@@ -7,6 +7,7 @@ import type { SealedSecret, WorkflowStep } from "@z8x/core/contracts";
 import { WORK_CHANNEL } from "../channels";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
+import { isUnsure } from "../run-history";
 import { RUN_CHANNEL } from "../runs/channel";
 import { idOf } from "../runs-by-hand";
 
@@ -251,11 +252,10 @@ async function wakeUsers(
     UPDATE checks SET next_check_at = clock_timestamp()
     WHERE connection_id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid`;
   await tx.$queryRaw`
-    WITH resumed AS (
-      UPDATE runs r SET status = 'queued', wake_at = now()
-      FROM workflow_versions v
-      WHERE v.id = r.workflow_version_id
-        AND r.workspace_id = ${workspaceId}::uuid AND r.status = 'paused'
+    WITH paused AS (
+      SELECT r.id FROM runs r
+      JOIN workflow_versions v ON v.id = r.workflow_version_id
+      WHERE r.workspace_id = ${workspaceId}::uuid AND r.status = 'paused'
         AND v.document @> ${usesOf(id)}
         AND EXISTS (
           SELECT 1 FROM run_steps f, jsonb_array_elements(v.document -> 'steps') s
@@ -263,9 +263,15 @@ async function wakeUsers(
             AND f.error ->> 'kind' = 'sign-in-expired'
             AND s ->> 'id' = f.node_id AND s ->> 'connectionId' = ${id})
         AND NOT EXISTS (
-          SELECT 1 FROM run_steps f
-          WHERE f.run_id = r.id AND f.item_index >= 0
-            AND f.status = 'waiting' AND f.error ->> 'kind' = 'unknown')
+          SELECT 1 FROM run_steps f WHERE f.run_id = r.id AND ${isUnsure})
+      -- Whoever locks several runs takes them in this order, so that no two
+      -- wait for each other.
+      ORDER BY r.id
+      FOR UPDATE OF r
+    ),
+    resumed AS (
+      UPDATE runs r SET status = 'queued', wake_at = now()
+      FROM paused WHERE r.id = paused.id
       RETURNING r.id
     ),
     told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text) FROM resumed)

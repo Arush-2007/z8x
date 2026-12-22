@@ -19,6 +19,8 @@ import {
   DialogFooter,
   DialogHeader,
 } from "../../components/ui/dialog";
+import { textOfAnswer } from "../../credentials/login-answers";
+import { loginAddress } from "../../credentials/requests";
 import type { StepPanelProps } from "../step-panel-props";
 import { Account } from "./account";
 import {
@@ -37,6 +39,7 @@ import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
 import { isTitleInput, StepTitle } from "./step-title";
 import { TriggerPart } from "./trigger";
+import { useAccount } from "./use-account";
 
 /**
  * The settings of one step, for any node, built from the node's description.
@@ -51,6 +54,8 @@ export function StepPanel({
   workflowId,
   onSave,
   onClose,
+  saveDraft,
+  returned,
 }: StepPanelProps) {
   const [opened] = useState(() => ({
     name: step.name,
@@ -63,7 +68,10 @@ export function StepPanel({
   }));
   const [name, setName] = useState(opened.name);
   const [nameProblem, setNameProblem] = useState<string | null>(null);
-  const [connectionId, setConnectionId] = useState(opened.connectionId);
+  const [connectionId, setConnectionId] = useState(
+    returned?.connectionId ?? opened.connectionId,
+  );
+  const account = useAccount(node.connection, connectionId, setConnectionId);
   const [form, setForm] = useState(opened.form);
   // What is missing in a new step is said when it is saved, not at once.
   const [problems, setProblems] = useState<FormProblem[]>(() =>
@@ -73,7 +81,11 @@ export function StepPanel({
   );
   const [failure, setFailure] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isLeaving, setIsLeaving] = useState(false);
+  /** Where the person wants to go while something is not saved. */
+  const [leavingFor, setLeavingFor] = useState<"canvas" | "app" | null>(null);
+  const [loginProblem, setLoginProblem] = useState(
+    textOfAnswer(returned?.answer ?? null),
+  );
   const headerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLFormElement>(null);
   /** Counts the tries to save. An answer to an older one comes too late. */
@@ -89,7 +101,6 @@ export function StepPanel({
     () => sortProblems(problems, placesOf(node.input, form)),
     [problems, node.input, form],
   );
-  const needsAccount = node.connection !== null && connectionId === null;
   const hasChanges =
     nameProblem !== null ||
     JSON.stringify([name, connectionId, form]) !==
@@ -123,9 +134,45 @@ export function StepPanel({
   const close = () => {
     tries.current++;
     setIsSaving(false);
-    if (hasChanges) setIsLeaving(true);
+    if (hasChanges) setLeavingFor("canvas");
     else onClose();
   };
+
+  const logIn = async () => {
+    if (!node.connection || isSaving) return;
+    setLeavingFor(null);
+    setLoginProblem(null);
+    setIsSaving(true);
+    // The step itself may be new. The way back leads to it.
+    const isSaved = await saveDraft();
+    if (isSaved) {
+      const { type, version } = node;
+      const back = { workflow: workflowId, step: step.id, type, version };
+      // Going back in the browser may show this page as it was left.
+      window.addEventListener("pageshow", () => setIsSaving(false), {
+        once: true,
+      });
+      window.location.assign(loginAddress(node.connection.app, back));
+      return;
+    }
+    setIsSaving(false);
+    setLoginProblem(
+      "Your last changes to the workflow could not be saved, so you stay here. Try again when they are.",
+    );
+  };
+  const accountPart = account ? (
+    <>
+      {loginProblem ? (
+        <p role="alert" className="text-destructive text-sm">
+          {loginProblem}
+        </p>
+      ) : null}
+      <Account
+        account={account}
+        onLogIn={() => (hasChanges ? setLeavingFor("app") : void logIn())}
+      />
+    </>
+  ) : null;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -160,7 +207,11 @@ export function StepPanel({
     });
     if ("problem" in answer) return setFailure(answer.problem);
     if (answer.problems.length > 0) return refuse(answer.problems);
-    onSave({ name, settings, connectionId });
+    onSave({
+      name,
+      settings,
+      connectionId: account?.connectionId ?? connectionId,
+    });
     onClose();
   };
 
@@ -196,14 +247,8 @@ export function StepPanel({
             // Nothing in it may make the whole panel scroll sideways.
             className="mt-4 min-w-0 space-y-8"
           >
-            {node.connection ? (
-              <Account
-                connection={node.connection}
-                connectionId={connectionId}
-                onChange={setConnectionId}
-              />
-            ) : null}
-            {needsAccount ? null : (
+            {node.connection?.optional ? null : accountPart}
+            {account?.hidesSettings ? null : (
               <>
                 <TriggerPart
                   start={node.start}
@@ -218,6 +263,7 @@ export function StepPanel({
                 {node.start === "schedule" ? (
                   <NextRuns schema={node.input} form={form} />
                 ) : null}
+                {node.connection?.optional ? accountPart : null}
                 <Messages messages={sorted.get(null) ?? []} />
                 {failure ? (
                   <p role="alert" className="text-destructive text-sm">
@@ -233,18 +279,34 @@ export function StepPanel({
             )}
           </form>
         </PanelProvider>
-        <AlertDialog open={isLeaving} onOpenChange={setIsLeaving}>
+        <AlertDialog
+          open={leavingFor !== null}
+          onOpenChange={(open) => !open && setLeavingFor(null)}
+        >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Close without saving?</AlertDialogTitle>
+              <AlertDialogTitle>
+                {leavingFor === "app"
+                  ? "Log in without saving?"
+                  : "Close without saving?"}
+              </AlertDialogTitle>
               <AlertDialogDescription>
                 What you changed in {name} will be lost.
+                {leavingFor === "app"
+                  ? " The app opens in this tab, and brings you back to this step."
+                  : null}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <AlertDialogAction onClick={onClose}>
-                Close without saving
+              <AlertDialogAction
+                onClick={() =>
+                  leavingFor === "app" ? void logIn() : onClose()
+                }
+              >
+                {leavingFor === "app"
+                  ? "Log in without saving"
+                  : "Close without saving"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

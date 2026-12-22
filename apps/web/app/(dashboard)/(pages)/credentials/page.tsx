@@ -1,7 +1,41 @@
+import { listLogins } from "@z8x/adapters/postgres";
+import { formatDistanceToNow } from "date-fns";
 import { requireWorkspace } from "../../../../auth/workspace";
-import { PageTitle } from "../../../../components/page-title";
+import { CredentialsPage } from "../../../../credentials/credentials-page";
+import { iconsOf } from "../../../../credentials/icons";
+import { shownLogins } from "../../../../credentials/shown-logins";
+import { loginTools } from "../../../../credentials/tools";
+import { database } from "../../../../database";
 
-export default async function CredentialsPage() {
-  await requireWorkspace();
-  return <PageTitle>Credentials</PageTitle>;
+export default async function Page({
+  searchParams,
+}: PageProps<"/credentials">) {
+  const { workspace } = await requireWorkspace();
+  const { login, connection } = await searchParams;
+  const saved = await listLogins(database(), { workspaceId: workspace.id });
+  const logins = shownLogins(loginTools());
+  return (
+    <CredentialsPage
+      logins={logins}
+      icons={iconsOf(logins)}
+      answer={{
+        login: typeof login === "string" ? login : null,
+        isConnected: connection !== undefined,
+      }}
+      credentials={saved.map(
+        ({ id, app, name, accountName, createdAt, updatedAt, refusedAt }) => ({
+          id,
+          app,
+          name,
+          accountName,
+          created: ago(createdAt),
+          updated: ago(updatedAt),
+          refused: refusedAt && ago(refusedAt),
+        }),
+      )}
+    />
+  );
 }
+
+/** Written here, so that the browser needs no code for it. */
+const ago = (date: Date) => formatDistanceToNow(date, { addSuffix: true });

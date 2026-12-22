@@ -8,6 +8,7 @@ import { ThemeProvider } from "../../../components/theme-provider";
 import { Toasts } from "../../../components/toasts";
 import { Button } from "../../../components/ui/button";
 import { EditorContext, type EditorContextValue } from "../../editor-context";
+import type { StepPanelProps } from "../../step-panel-props";
 import { StepPanel } from "../step-panel";
 import "../../../app/globals.css";
 
@@ -27,6 +28,7 @@ declare global {
       steps?: WorkflowStep[];
       nodes?: NodeDescription[];
       problems?: DraftProblem[];
+      returned?: StepPanelProps["returned"];
     };
   }
 }
@@ -35,6 +37,7 @@ const NO_WORKFLOW = "00000000-0000-0000-0000-000000000000";
 const {
   workflowId = NO_WORKFLOW,
   problems = [],
+  returned = null,
   ...test
 } = window.panelTest ?? {};
 const nodes = [...window.nodes, ...(test.nodes ?? [])];
@@ -106,6 +109,8 @@ function Page() {
             )
           }
           onClose={() => setOpenId(null)}
+          saveDraft={async () => true}
+          returned={returned}
         />
       ) : null}
     </main>

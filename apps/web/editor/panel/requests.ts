@@ -55,7 +55,7 @@ export const makeNewAddress = (workflowId: string, stepId: string) =>
     method: "POST",
   });
 
-async function ask<Asked extends object>(
+export async function ask<Asked extends object>(
   path: string,
   options: RequestInit = {},
 ): Promise<Answer<Asked>> {

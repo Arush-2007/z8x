@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { JsonObject } from "@z8x/core/contracts";
 import {
   defineNode,
@@ -8,6 +8,11 @@ import {
   z,
 } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
+import type {
+  LoginChoice,
+  SavedChoice,
+  ShownLogin,
+} from "../../apps/web/credentials/shown-logins";
 import { problemsWith } from "../../apps/web/editor/panel/check";
 import {
   aStep,
@@ -286,7 +291,7 @@ const withAccount = defineNode({
   name: "With account",
   description: "Only for tests",
   icon: "circle",
-  connection: { app: "google" },
+  connection: { app: "google", scopes: ["sheets.read"] },
   input: z.object({ short: text("Short text") }).describe("Needs an account."),
   output: z.object({}),
   sideEffect: "none",
@@ -364,16 +369,196 @@ test("a node that nobody has seen before gets a panel that works", async ({
   });
 });
 
-test("a step without its account shows only that it needs one", async ({
+/** The web app has no such app yet, so its answers are played. */
+async function playAccounts(page: Page, choice: LoginChoice) {
+  await page.route("**/api/connections*", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") return route.fulfill({ json: choice });
+    const { typed, connectionId } = request.postDataJSON();
+    if (typed.token === "wrong") {
+      return route.fulfill({ json: { problem: "Google did not accept it." } });
+    }
+    const id = connectionId ?? "new-one";
+    const old = choice.saved.find((login) => login.id === id);
+    if (old) old.isRefused = false;
+    else choice.saved.push(account(id));
+    return route.fulfill({ json: { id } });
+  });
+}
+
+const account = (id: string, change: Partial<SavedChoice> = {}) => ({
+  id,
+  name: `${id}@example.com`,
+  accountName: `${id}@example.com`,
+  scopes: ["sheets.read"],
+  isRefused: false,
+  ...change,
+});
+
+const google = {
+  app: "google",
+  name: "Google",
+  icon: "globe",
+  description: "",
+  kind: "app",
+  isAvailable: true,
+  page: null,
+  ways: [],
+  hasOwnName: true,
+} satisfies ShownLogin;
+
+const openLonely = async (
+  page: Page,
+  choice: LoginChoice,
+  connectionId: string | null = null,
+) => {
+  await playAccounts(page, choice);
+  await page.route("**/api/settings-check", (route) =>
+    route.fulfill({ json: { problems: [] } }),
+  );
+  await openPage(page, {
+    steps: [
+      { ...aStep("lonely", "with-account", { short: "a" }), connectionId },
+    ],
+    nodes: madeUpNodes,
+  });
+  return openPanel(page, "WITH_ACCOUNT_1");
+};
+
+/** Where the browser was sent to log in. */
+async function leaving(page: Page, click: () => Promise<void>) {
+  await page.route("**/connections/start*", (route) =>
+    route.fulfill({ body: "The app" }),
+  );
+  await click();
+  await expect(page.getByText("The app")).toBeVisible();
+  return Object.fromEntries(new URL(page.url()).searchParams);
+}
+
+test("a step without its account has one button, and leaves for the app", async ({
   signedIn,
 }) => {
   const page = await signedIn("isha");
-  await openPage(page, {
-    steps: [aStep("lonely", "with-account")],
-    nodes: madeUpNodes,
+  const panel = await openLonely(page, { login: google, saved: [] });
+  const button = panel.getByRole("button", {
+    name: "Log in to Google or create an account",
   });
-  const panel = await openPanel(page, "WITH_ACCOUNT_1");
-  await expect(panel.getByText("This step needs an account")).toBeVisible();
+  await expect(button).toBeVisible();
   await expect(panel.getByLabel("Short text")).toBeHidden();
   await expect(panel.getByRole("button", { name: "Save" })).toBeHidden();
+  expect(await leaving(page, () => button.click())).toEqual({
+    app: "google",
+    workflow: "00000000-0000-0000-0000-000000000000",
+    step: "lonely",
+    type: "with-account",
+    version: "1",
+  });
+});
+
+test("the only account is chosen already, and is no change by itself", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("pooja");
+  const choice: LoginChoice = { login: google, saved: [account("asha")] };
+  const panel = await openLonely(page, choice);
+  const accounts = panel.getByRole("combobox", { name: "Account" });
+  await expect(accounts).toHaveText("asha@example.com");
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+
+  await openPanel(page, "WITH_ACCOUNT_1");
+  await save(panel);
+  expect((await savedStep(page, "lonely")).connectionId).toBe("asha");
+
+  // Something typed would be lost by going to the app.
+  await openPanel(page, "WITH_ACCOUNT_1");
+  await panel.getByLabel("Short text").fill("changed");
+  await accounts.click();
+  await page.getByRole("option", { name: "Use another…" }).click();
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(panel.getByLabel("Short text")).toHaveValue("changed");
+  await accounts.click();
+  await page.getByRole("option", { name: "Use another…" }).click();
+  await leaving(page, () =>
+    page.getByRole("button", { name: "Log in without saving" }).click(),
+  );
+});
+
+test("of several accounts one is chosen before the settings show", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("deepa");
+  const panel = await openLonely(page, {
+    login: google,
+    saved: [
+      account("asha", { scopes: [] }),
+      account("ben", { isRefused: true }),
+      account("carla"),
+    ],
+  });
+  await expect(panel.getByText("Choose an account")).toBeVisible();
+  await expect(panel.getByLabel("Short text")).toBeHidden();
+
+  await choose(panel, "Account", "asha@example.com");
+  await expect(panel.getByLabel("Short text")).toBeVisible();
+  await expect(panel.getByRole("listitem")).toHaveText(["sheets.read"]);
+  await expect(panel.getByRole("button", { name: "Allow" })).toBeVisible();
+  await choose(panel, "Account", "ben@example.com");
+  await expect(
+    panel.getByText("Google no longer accepts this login."),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Connect again" }),
+  ).toBeVisible();
+  await choose(panel, "Account", "carla@example.com");
+  await expect(panel.getByRole("button", { name: "Allow" })).toBeHidden();
+  await save(panel);
+  expect((await savedStep(page, "lonely")).connectionId).toBe("carla");
+});
+
+test("an app with keys takes one in the panel, and a new one for an old one", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("mohan");
+  const choice: LoginChoice = {
+    login: {
+      ...google,
+      kind: "key",
+      page: { url: "https://example.com/keys", how: "Make a key there." },
+      ways: [
+        {
+          id: "key",
+          name: "Key",
+          fields: [{ name: "token", title: "Google key", isSecret: true }],
+        },
+      ],
+    },
+    saved: [],
+  };
+  const panel = await openLonely(page, choice, "deleted");
+  await expect(panel.getByText("no longer exists")).toBeVisible();
+  await expect(panel.getByText("Make a key there.")).toBeVisible();
+  await expect(
+    panel.getByRole("link", { name: "Get your key at Google" }),
+  ).toHaveAttribute("href", "https://example.com/keys");
+  await expect(panel.getByLabel("Short text")).toBeHidden();
+  await panel.getByLabel("Google key").fill("wrong");
+  await panel.getByRole("button", { name: "Save login" }).click();
+  await expect(panel.getByText("Google did not accept it.")).toBeVisible();
+  await panel.getByLabel("Google key").fill("right");
+  await panel.getByRole("button", { name: "Save login" }).click();
+  await expect(panel.getByRole("combobox", { name: "Account" })).toHaveText(
+    "new-one@example.com",
+  );
+  await save(panel);
+  expect((await savedStep(page, "lonely")).connectionId).toBe("new-one");
+
+  for (const login of choice.saved) login.isRefused = true;
+  await openPanel(page, "WITH_ACCOUNT_1");
+  await panel.getByRole("button", { name: "Replace the key" }).click();
+  await panel.getByLabel("Google key").fill("newer");
+  await panel.getByRole("button", { name: "Replace the key" }).click();
+  await expect(panel.getByText("was not accepted")).toBeHidden();
+  await save(panel);
+  expect((await savedStep(page, "lonely")).connectionId).toBe("new-one");
 });

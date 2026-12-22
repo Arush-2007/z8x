@@ -10,6 +10,7 @@ const limits = [
   { path: "/login", limit: 185 },
   { path: "/workflows", limit: 245, person: "size" },
   { path: "/executions", limit: 245, person: "sizes" },
+  { path: "/credentials", limit: 245, person: "weight" },
 ] as const;
 const EDITOR_LIMIT = 250;
 
