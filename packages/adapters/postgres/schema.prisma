@@ -461,21 +461,31 @@ model File {
 
 /// A saved sign-in or key. Only the worker decrypts it.
 model Connection {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId      String   @map("workspace_id") @db.Uuid
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String    @map("workspace_id") @db.Uuid
   /// Such as `google`.
   app              String
   name             String
-  encryptedData    Bytes    @map("encrypted_data")
+  encryptedData    Bytes     @map("encrypted_data")
   /// This connection's own key, locked by the master key.
-  lockedKey        Bytes    @map("locked_key")
-  masterKeyVersion String   @map("master_key_version")
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lockedKey        Bytes     @map("locked_key")
+  masterKeyVersion String    @map("master_key_version")
+  /// Whose account it is, in the app's own words. Null when the app has no way to
+  /// say, such as for a key for any web address.
+  accountId        String?   @map("account_id")
+  accountName      String?   @map("account_name")
+  /// What the person allowed at the app.
+  scopes           String[]  @default([])
+  /// When the app last refused it. Null again once the person connects again.
+  refusedAt        DateTime? @map("refused_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   checks    Check[]
 
+  /// One account is saved once per workspace. Connecting it again renews it.
+  @@unique([workspaceId, app, accountId])
   @@index([workspaceId, app])
   @@map("connections")
 }

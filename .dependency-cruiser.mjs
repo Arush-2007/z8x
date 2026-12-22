@@ -54,6 +54,16 @@ export default {
       to: { path: "^(packages/nodes|apps)/|^@z8x/(?!core|adapters)" },
     },
     {
+      name: "only-the-worker-opens-logins",
+      comment:
+        "The web app seals logins and never opens one. It takes `keys` and `postgres`, not these.",
+      severity: "error",
+      from: { path: "^apps/web/" },
+      to: {
+        path: "^packages/adapters/(index|keys/(vault|envelope)|postgres/connections/index|local/|aws/)",
+      },
+    },
+    {
       name: "every-import-exists",
       comment: "An import that cannot be found could hide a broken layer.",
       severity: "error",

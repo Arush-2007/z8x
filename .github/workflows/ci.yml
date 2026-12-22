@@ -94,6 +94,7 @@ jobs:
             -e WEBHOOK_DIRECT_URL=https://hooks.example.com \
             -e WEBHOOK_INBOX_URL=https://inbox.example.com \
             -e SIGN_UP_EMAILS='*' \
+            -e KMS_KEY_ARN=arn:aws:kms:ap-south-1:111122223333:key/unused \
             z8x-${{ matrix.app }}
           trap 'docker logs app' EXIT
           if [ "${{ matrix.app }}" = web ]; then

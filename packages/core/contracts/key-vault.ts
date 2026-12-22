@@ -6,11 +6,15 @@ export interface SealedSecret {
   masterKeyVersion: string;
 }
 
+/** The half that the web app gets: it can save a sign-in, and never read one. */
+export interface Sealer {
+  seal(workspaceId: string, secret: string): Promise<SealedSecret>;
+}
+
 /**
  * Encrypts saved sign-ins. A secret sealed for one workspace cannot be opened
  * for another. Only the worker may call `open`.
  */
-export interface KeyVault {
-  seal(workspaceId: string, secret: string): Promise<SealedSecret>;
+export interface KeyVault extends Sealer {
   open(workspaceId: string, sealed: SealedSecret): Promise<string>;
 }

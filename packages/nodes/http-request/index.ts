@@ -143,7 +143,7 @@ const input = z
       ),
   })
   .describe(
-    "Configure settings for the HTTP Request node. Do not type an API key into it: it would be saved as plain text.",
+    "Configure settings for the HTTP Request node. If the app asks for a key or a password, choose a login for it below. Never type one into the settings, which are saved as plain text.",
   );
 type Input = z.infer<typeof input>;
 
@@ -154,6 +154,8 @@ export default defineNode({
   name: "HTTP Request",
   description: "Makes an HTTP request",
   icon: "globe",
+  // The web client adds it to the request, so this node never sees it.
+  connection: { app: "web-login", optional: true },
   input,
   output: z.object({
     status: z.number().meta(shown({ title: "Status code" })),

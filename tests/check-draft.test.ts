@@ -169,3 +169,47 @@ test("the browser can use the names and references without loading zod", async (
   expect(files).toContain("packages/core/references/step-names.ts");
   expect(files.filter((file) => file.includes("node_modules"))).toEqual([]);
 });
+
+test("a login must exist, and be for the right app", () => {
+  const withLogin = (connectionId: string | null) =>
+    workflowDraft.parse({
+      inputs: [],
+      steps: [
+        step("1", "manual-trigger", "START"),
+        {
+          ...step("2", "http-request", "CALL", {
+            method: "GET",
+            url: "https://example.com",
+          }),
+          connectionId,
+        },
+      ],
+      lines: [{ from: "1", to: "2", branch: null }],
+    });
+  const wrongWith = (id: string | null, saved?: Map<string, string>) =>
+    checkDraft(withLogin(id), nodes, saved).problems;
+
+  const saved = new Map([
+    ["ours", "web-login"],
+    ["bot", "telegram"],
+  ]);
+  // The login of this node is optional.
+  expect(wrongWith(null, saved)).toEqual([]);
+  expect(wrongWith("ours", saved)).toEqual([]);
+  const problem = { stepId: "2", setting: null, kind: "connection" };
+  expect(wrongWith("bot", saved)).toEqual([
+    {
+      ...problem,
+      message:
+        "The login of “CALL” is for telegram, not for Web login. Choose another one.",
+    },
+  ]);
+  expect(wrongWith("gone", saved)).toEqual([
+    {
+      ...problem,
+      message: "“CALL” uses a login that no longer exists. Choose another one.",
+    },
+  ]);
+  // Without the list it cannot know.
+  expect(wrongWith("gone")).toEqual([]);
+});

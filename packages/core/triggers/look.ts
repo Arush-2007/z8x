@@ -1,3 +1,4 @@
+import { openConnection } from "../connections";
 import type { Adapters } from "../contracts/adapters";
 import type {
   Connection,
@@ -110,11 +111,8 @@ async function nodeCaller(
   const sealed = saved.get(connectionId);
   if (!sealed) throw new PermanentError("The connection no longer exists");
 
-  const open = async ({ id, app, sealed }: SealedConnection) => ({
-    id,
-    app,
-    secrets: JSON.parse(await keys.open(workspaceId, sealed)),
-  });
+  const open = (found: SealedConnection) =>
+    openConnection(keys, workspaceId, found);
   let connection: Connection = await open(sealed);
 
   return async (node, triggers, snapshot) => {

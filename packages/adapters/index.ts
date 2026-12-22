@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Adapters } from "@z8x/core/contracts";
 import { createHttpClient } from "./http";
+import { keyVaultFor } from "./keys/vault";
 import { localFileStore } from "./local";
 import { connectDatabase, databaseUrl, triggerStore } from "./postgres";
 import { postgresConnectionStore } from "./postgres/connections";
@@ -25,15 +26,17 @@ export function connectAdapters(
   const url = databaseUrl(env);
   if (!url) throw new Error("DATABASE_URL is not set");
   const database = connectDatabase(url);
+  const http = createHttpClient();
+  const keys = keyVaultFor(env);
 
   return {
     adapters: {
       runs: postgresRunStore(database, url),
       triggers: triggerStore(database),
-      connections: postgresConnectionStore(database),
-      keys: notBuilt("KeyVault"),
+      connections: postgresConnectionStore(database, { keys, http, env }),
+      keys,
       files: localFileStore(env.FILES_FOLDER ?? join(tmpdir(), "z8x")),
-      http: createHttpClient(),
+      http,
       code: createCodeRunner(),
       memory: notBuilt("Memory"),
     },

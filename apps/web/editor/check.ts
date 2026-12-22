@@ -1,6 +1,8 @@
+import { readAppsOfLogins } from "@z8x/adapters/postgres";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import { checkDraft, type DraftCheck } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
+import { database } from "../database";
 import { needsRealEvent } from "./lib/real-event";
 
 /** What the server finds in a draft. The editor shows it after every save. */
@@ -10,9 +12,14 @@ export interface EditorCheck extends DraftCheck {
 }
 
 /** Only for the server: it knows every node, and they are too heavy to send. */
-export function checkForEditor(draft: WorkflowDraft): EditorCheck {
+export async function checkForEditor(
+  draft: WorkflowDraft,
+  workspaceId: string,
+): Promise<EditorCheck> {
+  const { steps } = draft;
+  const logins = await readAppsOfLogins(database(), { workspaceId, steps });
   return {
-    ...checkDraft(draft, nodes),
+    ...checkDraft(draft, nodes, logins),
     needsEvent: needsRealEvent(
       draft,
       ({ type, version }) => nodes.find(type, version)?.start?.kind ?? null,

@@ -1,3 +1,4 @@
+import { nameOfApp, openConnection } from "../connections";
 import type { Adapters } from "../contracts/adapters";
 import type {
   Connection,
@@ -25,29 +26,31 @@ export class RunConnections {
     );
   }
 
-  /** Null for a node that needs no connection. */
+  /**
+   * Null for a node that needs no connection, or whose optional one was not
+   * chosen. One that was chosen and is gone is an error in both cases.
+   */
   async open(node: AnyNode, id: string | null): Promise<Connection | null> {
-    if (!node.connection) return null;
+    if (!node.connection || (node.connection.optional && !id)) return null;
     const already = id && this.opened.get(id);
     if (already) return already;
 
     const sealed = id ? this.sealed.get(id) : undefined;
     if (!sealed) {
       throw new PermanentError(
-        `This step has no connection to ${node.connection.app}. Choose one and publish again.`,
+        `This step has no connection to ${nameOfApp(node.connection.app)}. Choose one and publish again.`,
       );
     }
     if (sealed.app !== node.connection.app) {
       throw new PermanentError(
-        `This step needs a connection to ${node.connection.app}, not to ${sealed.app}`,
+        `This step needs a connection to ${nameOfApp(node.connection.app)}, not to ${nameOfApp(sealed.app)}`,
       );
     }
-    const text = await this.adapters.keys.open(this.workspaceId, sealed.sealed);
-    const connection = {
-      id: sealed.id,
-      app: sealed.app,
-      secrets: secretsIn(text),
-    };
+    const connection = await openConnection(
+      this.adapters.keys,
+      this.workspaceId,
+      sealed,
+    );
     this.opened.set(sealed.id, connection);
     return connection;
   }
@@ -61,15 +64,5 @@ export class RunConnections {
       await this.adapters.connections.refresh(this.workspaceId, refused),
     );
     this.opened.delete(id);
-  }
-}
-
-/** What `KeyVault.seal` was given: the secrets as JSON. */
-function secretsIn(text: string): Record<string, string> {
-  try {
-    return JSON.parse(text);
-  } catch {
-    // The error of `JSON.parse` quotes the text, and this one holds secrets.
-    throw new PermanentError("This connection is damaged. Connect it again.");
   }
 }

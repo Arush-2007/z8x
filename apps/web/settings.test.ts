@@ -9,6 +9,7 @@ const good = {
   BETTER_AUTH_URL: "https://app.example.com",
   WEBHOOK_DIRECT_URL: "https://hooks.example.com",
   WEBHOOK_INBOX_URL: "https://inbox.example.com",
+  KMS_KEY_ARN: "arn:aws:kms:ap-south-1:111122223333:key/example",
   SIGN_UP_EMAILS: "*",
 };
 
@@ -30,6 +31,7 @@ test("the public values of .env.example may not start", () => {
     expect.stringContaining("BETTER_AUTH_URL is still the example"),
     expect.stringContaining("WEBHOOK_DIRECT_URL is still the example"),
     expect.stringContaining("WEBHOOK_INBOX_URL is still the example"),
+    expect.stringContaining("KMS_KEY_ARN must be"),
   ]);
 });
 
@@ -38,6 +40,7 @@ test.each([
   ["BETTER_AUTH_URL", "app.example.com"],
   ["WEBHOOK_DIRECT_URL", "hooks.example.com"],
   ["WEBHOOK_INBOX_URL", "ftp://inbox.example.com"],
+  ["KMS_KEY_ARN", "alias/logins"],
   ["SIGN_UP_EMAILS", "  "],
 ])("%s=%s may not start", (name, value) => {
   expect(problemsWithSettings({ ...good, [name]: value })).toHaveLength(1);

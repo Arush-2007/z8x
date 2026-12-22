@@ -20,6 +20,9 @@ export function problemsWithSettings(env: Env): string[] {
     // Customers paste these into other apps, so a wrong one is hard to take back.
     problemWithAddress(env, "WEBHOOK_DIRECT_URL", "https://hooks.example.com"),
     problemWithAddress(env, "WEBHOOK_INBOX_URL", "https://inbox.example.com"),
+    env.KMS_KEY_ARN?.startsWith("arn:")
+      ? null
+      : "KMS_KEY_ARN must be the ARN of the AWS key that locks saved logins. LOCAL_MASTER_KEY works only in development.",
     env.SIGN_UP_EMAILS?.trim()
       ? null
       : "SIGN_UP_EMAILS is not set. List the addresses that may sign up, or * for everyone.",

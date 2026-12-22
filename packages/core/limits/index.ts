@@ -44,6 +44,8 @@ export const limits = {
   codeMemoryMb: 64,
   /** What the code may return, as JSON. */
   megabytesPerCodeResult: 5,
+  /** For one field of a saved login. A web server takes headers of about 8,000. */
+  charactersPerSecret: 8_000,
   /** A larger draft is not saved. Checking it takes longer with the square of its steps. */
   draft: { steps: 300, bytes: 1_000_000 },
 } as const satisfies Limits;
@@ -80,5 +82,6 @@ interface Limits {
   codeTimeoutMs: number;
   codeMemoryMb: number;
   megabytesPerCodeResult: number;
+  charactersPerSecret: number;
   draft: { steps: number; bytes: number };
 }
