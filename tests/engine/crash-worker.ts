@@ -8,7 +8,7 @@ import pg from "pg";
 import { testNodes } from "./nodes";
 
 const [, , url = "", turnedAround] = process.argv;
-const outside = new pg.Pool({ connectionString: url, max: 10 });
+const outside = new pg.Pool({ connectionString: url, max: 3 });
 const missing = {} as never;
 const adapters: Adapters = {
   runs: postgresRunStore(connectDatabase(url), url),

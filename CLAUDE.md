@@ -41,14 +41,17 @@ A workflow automation platform. Read the rules before changing anything.
 apps/web                      Next.js: the website, the editor and incoming webhooks
 apps/worker                   Starts startRunLoop and startTriggerLoop. Needs no change to fill them in
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
-packages/core/engine          The run loop (empty)
+packages/core/engine          The run loop: claims runs, runs their steps, saves the results
 packages/core/triggers        The trigger loop (empty)
 packages/core/limits          Every limit, one entry each
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
 packages/core/references      @<step.field>@: filling them in, and checking them and the lines at publish time
 packages/adapters/index.ts    Chooses which version of each contract the programs use. One line each
 packages/adapters/postgres    Prisma schema, migrations, client, queries and the NOTIFY channel name
-packages/adapters/aws, google, http, sandbox, local   Empty until their adapters are built
+packages/adapters/postgres/runs         The queue and the step results, in single statements
+packages/adapters/postgres/connections  Reads saved sign-ins, still sealed
+packages/adapters/local       Files on disk
+packages/adapters/aws, google, http, sandbox   Empty until their adapters are built
 packages/nodes/<type>         One node. The folder's name is the node's type
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
 tests                         Tests that need a database or several packages

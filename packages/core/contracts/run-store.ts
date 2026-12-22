@@ -83,7 +83,7 @@ export interface LoadedRun {
     earlierSteps: SavedStep[];
   } | null;
   depth: number;
-  /** How many times a worker has taken the run since it last saved a step. */
+  /** How many times a worker has taken the run since it last saved a step or paused. */
   attempts: number;
   /** Time spent working so far, over every attempt. */
   activeMs: number;

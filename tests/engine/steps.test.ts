@@ -316,6 +316,55 @@ test("a send without an answer waits for a person, unless repeating is harmless"
   expect(sent).toHaveLength(13);
 });
 
+test("a run whose worker died while sending asks, or sends with the same keys", async () => {
+  const workspace = await t.workspace();
+  const keys: string[] = [];
+  const resume = async (type: "ask" | "safe") => {
+    const w = await t.workflow(
+      workspace,
+      [["send", type, n("begin")]],
+      ["begin > send"],
+    );
+    const [id = ""] = await t.start(w, numbers(4));
+    // Items 0 to 2 were on their way. Item 1 had failed once before that.
+    await t.database().run.update({
+      where: { id },
+      data: { inFlight: { stepId: "send", itemIndexes: [0, 1, 2] } },
+    });
+    await t.database().runStep.create({
+      data: {
+        workspaceId: workspace,
+        runId: id,
+        nodeId: "send",
+        itemIndex: 1,
+        status: "waiting",
+        attempts: 1,
+        error: { kind: "temporary", message: "try later" },
+      },
+    });
+    return id;
+  };
+  const asks = await resume("ask");
+  const resends = await resume("safe");
+  work({
+    answer: ({ body }) => void keys.push((body as { key: string }).key),
+  });
+  await t.settled([asks, resends]);
+
+  expect(await t.run(asks)).toMatchObject({ status: "paused", inFlight: null });
+  expect(await t.steps(asks)).toMatchObject(
+    [0, 1, 2].map((itemIndex) => ({
+      itemIndex,
+      status: "waiting",
+      error: { kind: "unknown" },
+    })),
+  );
+  expect((await t.run(resends)).status).toBe("succeeded");
+  expect(keys.toSorted()).toEqual(
+    [0, 1, 2, 3].map((i) => `${resends}:send:${i}`),
+  );
+});
+
 test("saves keys, changes and cost together with the result", async () => {
   const w = await t.workflow(
     await t.workspace(),

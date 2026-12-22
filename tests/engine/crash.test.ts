@@ -115,34 +115,43 @@ test("killed at random moments, no worker repeats or loses a saved send", async 
   console.log(
     `${kills} kills, ${asking.length + resending.length} runs, ${paused} paused for a person with at most ${mostUnsure} items in doubt`,
   );
-  expect(paused).toBeGreaterThan(0);
 }, 90_000);
 
-test("a frozen worker that wakes up later writes and sends nothing more", async () => {
+test("frozen workers that wake up later write and send nothing more", async () => {
   const w = await makeWorkflow("safe");
-  const frozen = await startWorker(false);
-  const [id = ""] = await t.start(w, numbers(100));
+  const others = await Promise.all([1, 2, 3].map(() => makeWorkflow("safe")));
+  // Several, so that some freeze while they send and some while they claim.
+  const frozen = await Promise.all([1, 2].map(() => startWorker(false)));
+  const ids: string[] = [];
+  for (const workflow of [w, ...others]) {
+    ids.push(...(await t.start(workflow, numbers(100), 5)));
+  }
   const sent = async () => {
     const [row] = await t.database().$queryRaw<{ count: number }[]>`
       SELECT count(*)::int AS count FROM sent
-      WHERE starts_with(key, ${id})`;
+      WHERE split_part(key, ':', 1) = ANY(${ids})`;
     return row?.count ?? 0;
   };
-  await until(async () => (await sent()) > 30);
-  frozen.kill("SIGSTOP");
+  await until(async () => (await sent()) > 300);
+  const held = await t
+    .database()
+    .run.count({ where: { id: { in: ids }, status: "running" } });
+  for (const worker of frozen) worker.kill("SIGSTOP");
 
   const other = await startWorker(true);
-  await t.settled([id]);
+  await t.settled(ids);
   other.kill("SIGKILL");
   await once(other, "exit");
-  const before = { run: await t.run(id), steps: await t.steps(id) };
-  expect(before.run.status).toBe("succeeded");
+  const everything = async () =>
+    Promise.all(ids.map(async (id) => [await t.run(id), await t.steps(id)]));
+  const before = await everything();
   const sentBefore = await sent();
+  for (const id of ids) expect((await t.run(id)).status).toBe("succeeded");
 
-  frozen.kill("SIGCONT");
+  for (const worker of frozen) worker.kill("SIGCONT");
   await pause(1_000);
-  frozen.kill("SIGKILL");
-  expect({ run: await t.run(id), steps: await t.steps(id) }).toEqual(before);
-  // Only the group that was already on its way can still arrive.
-  expect((await sent()) - sentBefore).toBeLessThanOrEqual(10);
+  for (const worker of frozen) worker.kill("SIGKILL");
+  expect(await everything()).toEqual(before);
+  // Only a group that was already on its way can still arrive.
+  expect((await sent()) - sentBefore).toBeLessThanOrEqual(held * 10);
 }, 30_000);

@@ -29,10 +29,12 @@ export function postgresRunStore(database: Database, url: string): RunStore {
     onWork: async (callback) => listenForWork(url, callback),
 
     async claimRuns(request) {
+      // Most looks find nothing, so they cost one trip instead of a transaction.
+      const [look] = await database.$queryRaw<{ isAnyDue: boolean }[]>`
+        SELECT EXISTS (SELECT 1 FROM runs r WHERE ${isDue}) AS "isAnyDue"`;
+      if (!look?.isAnyDue) return [];
       const [, claimed] = await database.$transaction([
-        // One worker claims at a time. Two that count the running runs at the
-        // same moment would both find room for one more, and pass the limits.
-        database.$queryRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK})::text`,
+        database.$queryRaw(takeTurnToClaim),
         database.$queryRaw<ClaimedRun[]>(claimQuery(request)),
       ]);
       return claimed.map((run) => ({ ...run, workerId: request.workerId }));
@@ -59,13 +61,15 @@ export function postgresRunStore(database: Database, url: string): RunStore {
     },
 
     async saveResults(claim, save, next) {
-      const change =
-        "pause" in next
-          ? pauseChange(next.pause)
-          : sql`claim_expires_at = now() + ${next.claimForMs} * interval '1 millisecond'`;
+      const isPause = "pause" in next;
+      const change = isPause
+        ? pauseChange(next.pause)
+        : sql`claim_expires_at = now() + ${next.claimForMs} * interval '1 millisecond'`;
       return firstAnswer(
         await database.$queryRaw<{ stopRequested: boolean }[]>(
-          saveQuery(claim, save, change),
+          saveQuery(claim, save, change, {
+            isProgress: isPause || save.steps.length > 0,
+          }),
         ),
       );
     },
@@ -77,34 +81,42 @@ export function postgresRunStore(database: Database, url: string): RunStore {
         claimed_by = NULL, claim_expires_at = NULL`;
       return firstAnswer(
         await database.$queryRaw<{ stopRequested: boolean }[]>(
-          saveQuery(
-            claim,
-            { ...save, inFlight: null },
-            change,
-            end.status === "failed" ? pauseAfterFailures : undefined,
-          ),
+          saveQuery(claim, { ...save, inFlight: null }, change, {
+            isProgress: true,
+            alsoDo: end.status === "failed" ? pauseAfterFailures : undefined,
+          }),
         ),
       );
     },
   };
 }
 
-/** Any number that no other lock of ours uses. */
-const CLAIM_LOCK = 7_318_001;
+/**
+ * One worker claims at a time. Two that count the running runs at the same
+ * moment would both find room for one more, and pass the limits.
+ *
+ * A worker that freezes while it holds this lock would stop every other one. So
+ * Postgres ends the transaction of a worker that says nothing for two seconds.
+ * The number of the lock is any that no other lock of ours uses.
+ */
+const takeTurnToClaim = sql`
+  SELECT set_config('idle_in_transaction_session_timeout', '2s', true),
+    pg_advisory_xact_lock(7318001)::text`;
+
+/** A run whose claim ran out is due as well, because its worker is gone. */
+const isDue = sql`(
+  (r.status IN ('queued', 'waiting') AND r.wake_at <= now())
+  OR (r.status = 'running'
+      AND (r.claim_expires_at IS NULL OR r.claim_expires_at < now())))`;
 
 /**
  * Picks runs in three steps: what is due, what the limits leave room for, and
  * whose turn it is. A workspace that has little running goes first, so one with
  * thousands of runs waiting cannot hold up the others.
  *
- * A run that has begun goes before one that has not. A run whose claim ran out
- * is due as well: its worker is gone.
+ * A run that has begun goes before one that has not.
  */
 function claimQuery(request: ClaimRequest): Prisma.Sql {
-  const isDue = sql`(
-    (r.status IN ('queued', 'waiting') AND r.wake_at <= now())
-    OR (r.status = 'running'
-        AND (r.claim_expires_at IS NULL OR r.claim_expires_at < now())))`;
   return sql`
     WITH busy AS (
       SELECT workspace_id, workflow_id, count(*) AS runs FROM runs
@@ -204,7 +216,14 @@ function saveQuery(
   claim: RunClaim,
   save: RunSave,
   change: Prisma.Sql,
-  alsoDo: Prisma.Sql = Prisma.empty,
+  {
+    isProgress,
+    alsoDo = Prisma.empty,
+  }: {
+    /** The worker is clearly not dying of this run, so stop counting. */
+    isProgress: boolean;
+    alsoDo?: Prisma.Sql;
+  },
 ): Prisma.Sql {
   const steps = save.steps.map((step) => ({
     node_id: step.stepId,
@@ -229,7 +248,7 @@ function saveQuery(
       UPDATE runs r SET ${change},
         in_flight = ${inFlight}::jsonb,
         active_ms = active_ms + ${Math.round(save.activeMs)}::int,
-        attempts = CASE WHEN ${steps.length > 0} THEN 0 ELSE attempts END
+        attempts = CASE WHEN ${isProgress} THEN 0 ELSE attempts END
       WHERE ${isHeldBy(claim)}
       RETURNING r.id, r.workspace_id, r.workflow_id, r.workflow_version_id,
         r.depth, r.status, r.wake_at, r.stop_requested
