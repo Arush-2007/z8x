@@ -141,7 +141,9 @@ test("a cell that changes back and forth starts a run every time", async () => {
   expect(
     runs.map((run) => (run.triggerData as { cells: Json }[])[0]?.cells),
   ).toEqual(["New", "Called", "New", "Called"].map((B2) => ({ B2 })));
-});
+  // The loop looks once a second, so four looks take more than four of the usual
+  // five, and a busy computer may need one more.
+}, 15_000);
 
 test("ten triggers of several workflows share one check and one look", async () => {
   const sheet = await makeSheet();
