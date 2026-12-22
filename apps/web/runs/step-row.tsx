@@ -1,0 +1,185 @@
+"use client";
+
+import { type ReactNode, useState } from "react";
+import { Button } from "../components/ui/button";
+import {
+  DataSection,
+  ItemsTable,
+  Note,
+  SentItemData,
+  SourceTables,
+} from "./data-view";
+import type { RunView, StepLine } from "./run-view";
+import { StepStatusIcon } from "./status-icon";
+import type { Items, StepData } from "./step-data";
+import { UnsureItem } from "./unsure-item";
+import { useStepData } from "./use-step-data";
+
+export function StepRow({
+  run,
+  step,
+  icon,
+}: {
+  run: RunView;
+  step: StepLine;
+  icon: ReactNode;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  // Nobody should have to look for a question that holds up the run.
+  const isAsking = run.status === "paused" && step.unsure > 0;
+  const data = useStepData(
+    { runId: run.id, stepId: step.id, version: step.version },
+    isOpen || isAsking,
+  );
+  const isLoaded = typeof data === "object";
+  return (
+    <li className="rounded-md border p-3" aria-label={step.name}>
+      <div className="flex items-center gap-2">
+        <StepStatusIcon step={step} isRunOver={run.isOver} />
+        {icon}
+        <span className="truncate text-sm font-medium">{step.name}</span>
+        {step.nodeName && (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {step.nodeName}
+          </span>
+        )}
+        {step.duration && (
+          <span className="ml-auto text-xs text-muted-foreground">
+            {step.duration}
+          </span>
+        )}
+      </div>
+
+      {step.error && !isAsking && (
+        <p className="mt-2 break-words font-mono text-sm text-red-700">
+          {step.error}
+        </p>
+      )}
+      {isAsking && isLoaded && (
+        <div className="mt-3 space-y-2">
+          {data.unsure.map((item) => (
+            <UnsureItem
+              key={item.itemIndex}
+              runId={run.id}
+              stepId={step.id}
+              item={item}
+            />
+          ))}
+        </div>
+      )}
+
+      <Button
+        variant="ghost"
+        size="sm"
+        className="mt-2 h-7 px-2"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        {isOpen ? "Hide data" : "Show input / output"}
+      </Button>
+      {isOpen && (
+        <div className="mt-2 space-y-3">
+          {isLoaded ? (
+            <StepDataView step={step} data={data} />
+          ) : (
+            <Note isError={data === "failed"}>
+              {data === "failed"
+                ? "This data could not be loaded. Close it and open it again."
+                : "Loading…"}
+            </Note>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** One item is shown as it is, and several as a list. */
+const rawOf = ({ raw, count }: Items) => (count === 1 ? raw[0] : raw);
+
+function StepDataView({ step, data }: { step: StepLine; data: StepData }) {
+  const { input, output, failed, failedCount } = data;
+  if (input.kind === "start") {
+    return (
+      <>
+        <DataSection
+          label="Input"
+          raw={typeof output === "object" && output ? rawOf(output) : undefined}
+        >
+          <Output output={output} step={step} />
+        </DataSection>
+        <DataSection label="Output">
+          <p className="text-sm">Workflow was triggered.</p>
+        </DataSection>
+      </>
+    );
+  }
+  return (
+    <>
+      <DataSection
+        label="Input"
+        raw={
+          input.kind === "settings"
+            ? rawOf(input.settings)
+            : Object.fromEntries(
+                input.sources.map((source) => [source.name, rawOf(source)]),
+              )
+        }
+      >
+        {input.kind === "settings" ? (
+          <ItemsTable items={input.settings} />
+        ) : (
+          <SourceTables sources={input.sources} />
+        )}
+      </DataSection>
+      <DataSection
+        label="Output"
+        raw={typeof output === "object" && output ? rawOf(output) : undefined}
+      >
+        <Output output={output} step={step} />
+      </DataSection>
+      {failed.length > 0 && (
+        <DataSection label={`Failed items (${failedCount})`}>
+          <div className="space-y-2">
+            {failed.map((item) => (
+              <div key={item.itemIndex} className="rounded-md border p-2">
+                <p className="mb-2 break-words text-sm">
+                  <span className="font-medium">Item {item.itemIndex + 1}</span>{" "}
+                  <span className="font-mono text-red-700">{item.error}</span>
+                </p>
+                <SentItemData item={item} />
+              </div>
+            ))}
+            {failedCount > failed.length && (
+              <p className="text-xs italic text-muted-foreground">
+                Only the first {failed.length} are shown.
+              </p>
+            )}
+          </div>
+        </DataSection>
+      )}
+    </>
+  );
+}
+
+function Output({
+  output,
+  step,
+}: {
+  output: StepData["output"];
+  step: StepLine;
+}) {
+  if (output === "too-large") return <Note>Too large to show.</Note>;
+  if (output === "answer-lost") {
+    return (
+      <Note>
+        A person said that this arrived, so what the app answered is not known.
+      </Note>
+    );
+  }
+  if (output) return <ItemsTable items={output} />;
+  if (step.state === "error") {
+    return <Note isError>This node failed, so it produced no output.</Note>;
+  }
+  return <Note>Nothing yet.</Note>;
+}

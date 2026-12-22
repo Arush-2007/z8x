@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { ItemOrigin } from "../contracts";
+import { ANSWER_LOST, type ItemOrigin } from "../contracts";
 import { withStepNames } from "./reference";
 import {
   type ReferenceSource,
@@ -184,4 +184,23 @@ test("people see step names instead of ids", () => {
   expect(withStepNames("Hi @<s1.name>@ @<s2.x>@", (id) => names[id])).toBe(
     "Hi @<Find rows.name>@ @<s2.x>@",
   );
+});
+
+test("what an app answered is not known when a person said that it arrived", () => {
+  const outputs: Record<string, StepOutput> = {
+    find: first(...people),
+    send: {
+      items: [{ id: 7 }, { [ANSWER_LOST]: true }],
+      origins: [[["find", 0]], [["find", 1]]],
+    },
+  };
+
+  expect(resolve("@<send.id>@", ["send", 0], outputs)).toBe("7");
+  // Earlier values are still there for its item.
+  expect(resolve("@<find.name>@", ["send", 1], outputs)).toBe("Ben");
+  for (const text of ["@<send.id>@", "@<send>@", "Sent as @<send.id>@"]) {
+    expect(() => resolve(text, ["send", 1], outputs)).toThrow(
+      "A person said that it arrived, but what the app answered is not known",
+    );
+  }
 });

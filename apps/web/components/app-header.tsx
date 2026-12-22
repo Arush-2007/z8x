@@ -1,6 +1,7 @@
 import { SparklesIcon } from "lucide-react";
 import Link from "next/link";
 import { brand } from "../brand";
+import { AppHeaderNotifications } from "./app-header-notifications";
 import { ThemeToggle } from "./theme-toggle";
 import { SidebarTrigger } from "./ui/sidebar";
 
@@ -20,6 +21,7 @@ export function AppHeader() {
         </Link>
         <div className="ml-auto flex items-center gap-2">
           <ThemeToggle />
+          <AppHeaderNotifications />
         </div>
       </div>
     </header>

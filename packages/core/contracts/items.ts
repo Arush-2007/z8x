@@ -36,6 +36,13 @@ export interface SavedError {
   message: string;
 }
 
+/**
+ * The one field of an item that stands for a lost answer: a person said that it
+ * arrived, but nobody knows what the app gave back. A later step that needs
+ * another field of it fails, instead of going on with an empty value.
+ */
+export const ANSWER_LOST = "answer-lost";
+
 /** A step's output as saved: in full, as a sample, or as a link to a large file. */
 export type SavedOutput =
   | { kind: "full"; items: JsonObject[] }

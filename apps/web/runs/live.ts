@@ -1,0 +1,103 @@
+import {
+  glanceAtRuns,
+  listenForRuns,
+  type RunGlance,
+  type RunPlace,
+} from "@z8x/adapters/postgres";
+import { database, setting } from "../database";
+import { type LiveRun, LiveRuns } from "./live-runs";
+import { readRunView } from "./run-view";
+
+const live = new LiveRuns({
+  listen: (callback) => listenForRuns(setting("DATABASE_URL"), callback),
+  async read(place, before) {
+    const read = await readRunView(place, before?.versionId);
+    return (
+      read && {
+        runId: read.view.id,
+        versionId: read.versionId,
+        isOver: read.view.isOver,
+        glance: textOf(read.glance),
+        json: JSON.stringify(read.view),
+      }
+    );
+  },
+  glance: async (places) =>
+    (await glanceAtRuns(database(), places)).map((found) =>
+      found ? textOf(found) : "",
+    ),
+});
+
+const textOf = ({ id, status, held, stopRequested }: RunGlance) =>
+  [id, status, held, stopRequested].join(" ");
+
+const SIGN_OF_LIFE_MS = 25_000;
+/** The browser connects again by itself, and its session is checked again. */
+const LONGEST_MS = 5 * 60_000;
+
+/**
+ * Sends a run to the browser, and then every change, as server-sent events. Each
+ * message holds everything, so one that got lost does not matter.
+ *
+ * The stream of a run ends with the run. The one of a workflow goes on, because
+ * its next run may start at any time, and says null while there is none.
+ */
+export async function liveResponse(
+  place: RunPlace,
+  signal: AbortSignal,
+): Promise<Response> {
+  let send: (run: LiveRun | null) => void = () => {};
+  let latest: LiveRun | null = null;
+  const stop = await new Promise<() => void>((resolve) => {
+    const unwatch = live.watch(place, (run) => {
+      latest = run;
+      send(run);
+      // Not before `watch` has returned.
+      queueMicrotask(() => resolve(unwatch));
+    });
+    // Nobody waits any more.
+    signal.addEventListener("abort", () => {
+      unwatch();
+      resolve(unwatch);
+    });
+  });
+  const endsWithRun = place.runId !== undefined;
+  if (endsWithRun && latest === null) {
+    stop();
+    return new Response("Not found", { status: 404 });
+  }
+
+  const timers: NodeJS.Timeout[] = [];
+  const letGo = () => {
+    stop();
+    for (const timer of timers) clearTimeout(timer);
+    send = () => {};
+  };
+  const stream = new ReadableStream<string>({
+    start(controller) {
+      const end = () => {
+        letGo();
+        controller.close();
+      };
+      send = (run) => {
+        controller.enqueue(`data: ${run?.json ?? "null"}\n\n`);
+        if (endsWithRun && (run === null || run.isOver)) end();
+      };
+      timers.push(
+        setInterval(() => controller.enqueue(": alive\n\n"), SIGN_OF_LIFE_MS),
+        setTimeout(end, LONGEST_MS),
+      );
+      controller.enqueue("retry: 2000\n\n");
+      send(latest);
+    },
+    cancel: letGo,
+  });
+  return new Response(stream.pipeThrough(new TextEncoderStream()), {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      // Compressing or collecting the answer would hold the messages back.
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}

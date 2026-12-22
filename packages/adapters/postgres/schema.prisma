@@ -322,6 +322,7 @@ model Run {
   // renewing a claim cheap.
   @@index([status, wakeAt])
   @@index([workspaceId, status])
+  @@index([workspaceId, createdAt])
   @@index([workflowId, createdAt])
   @@index([workflowVersionId])
   @@index([parentRunId])

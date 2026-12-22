@@ -1,4 +1,8 @@
-import type { ItemOrigin, ItemOrigins } from "../contracts/items";
+import {
+  ANSWER_LOST,
+  type ItemOrigin,
+  type ItemOrigins,
+} from "../contracts/items";
 import type { Json, JsonObject } from "../contracts/json";
 import type { AnyNode } from "../node-format/define-node";
 import { PermanentError } from "../node-format/errors";
@@ -67,7 +71,13 @@ function referencedValue(
 ): unknown {
   if (stepId === INPUTS) return fieldOf(inputs, path);
   const index = matchingItem(stepId, item, outputs);
-  return fieldOf(outputs.get(stepId)?.items[index], path);
+  const found = outputs.get(stepId)?.items[index];
+  if (found && Object.hasOwn(found, ANSWER_LOST)) {
+    throw new PermanentError(
+      `This needs ${path === "" ? "the answer" : `“${path}”`} of the step “${stepId}”. A person said that it arrived, but what the app answered is not known`,
+    );
+  }
+  return fieldOf(found, path);
 }
 
 /**
