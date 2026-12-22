@@ -47,6 +47,34 @@ jobs:
         working-directory: packages/adapters
         run: npx prisma migrate diff --from-config-datasource --to-schema postgres/schema.prisma --exit-code
 
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: z8x
+          POSTGRES_PASSWORD: z8x
+          POSTGRES_DB: z8x
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U z8x"
+          --health-interval 2s
+          --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgresql://z8x:z8x@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: The screens work, and no page downloads too much JavaScript
+        run: npm run test:browser
+
   image:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -58,10 +86,17 @@ jobs:
       - run: docker build --platform linux/arm64 -f apps/${{ matrix.app }}/Dockerfile -t z8x-${{ matrix.app }} .
       - name: The image starts and stops cleanly
         run: |
-          docker run -d --name app -e DATABASE_URL=postgresql://unused -e WEBHOOK_SECRET_KEY="$(openssl rand -hex 32)" -p 3000:3000 z8x-${{ matrix.app }}
+          docker run -d --name app -p 3000:3000 \
+            -e DATABASE_URL=postgresql://unused \
+            -e WEBHOOK_SECRET_KEY="$(openssl rand -hex 32)" \
+            -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
+            -e BETTER_AUTH_URL=https://app.example.com \
+            -e SIGN_UP_EMAILS='*' \
+            z8x-${{ matrix.app }}
           trap 'docker logs app' EXIT
           if [ "${{ matrix.app }}" = web ]; then
-            curl --silent --show-error --fail --retry 10 --retry-all-errors --retry-delay 1 http://localhost:3000 > /dev/null
+            curl --silent --show-error --fail --retry 10 --retry-all-errors --retry-delay 1 http://localhost:3000/login > /dev/null
+            curl --silent --show-error --fail http://localhost:3000/logos/logo.svg > /dev/null
           else
             sleep 3
           fi

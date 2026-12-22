@@ -21,6 +21,7 @@
     "check:layers": "depcruise --config .dependency-cruiser.mjs apps packages",
     "typecheck": "npm run generate && tsc -p tsconfig.json && npm run typecheck -w @z8x/web",
     "test": "vitest run",
+    "test:browser": "npm run build -w @z8x/web && playwright test -c tests/browser",
     "db:migrate": "npm run migrate -w @z8x/adapters",
     "pretest": "npm run generate"
   },

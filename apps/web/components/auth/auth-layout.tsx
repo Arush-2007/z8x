@@ -1,7 +1,7 @@
-import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { brand } from "../../brand";
+import { Logo } from "../logo";
 
 export function AuthLayout({ children }: { children: ReactNode }) {
   return (
@@ -12,7 +12,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
           href="/login"
           className="relative flex items-center gap-2 self-center rounded-full border border-border/70 bg-card/75 px-4 py-2 text-base font-semibold tracking-tight shadow-sm backdrop-blur"
         >
-          <Image src={brand.logo} alt="" width={30} height={30} unoptimized />
+          <Logo src={brand.logo} size={30} />
           {brand.name}
         </Link>
         <div className="relative">{children}</div>

@@ -9,12 +9,12 @@ import {
   SettingsIcon,
   UserRoundIcon,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { authRequest } from "../auth/request";
 import { brand } from "../brand";
+import { Logo } from "./logo";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -75,14 +75,7 @@ export function AppSidebar({
               className="h-11 gap-x-3 rounded-2xl px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:!h-11 group-data-[collapsible=icon]:!w-8 group-data-[collapsible=icon]:!p-0.5"
             >
               <Link href="/workflows">
-                <Image
-                  src={brand.logo}
-                  alt=""
-                  width={28}
-                  height={28}
-                  unoptimized
-                  className="shrink-0"
-                />
+                <Logo src={brand.logo} size={28} />
                 <span className="text-sm font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
                   {brand.name}
                 </span>

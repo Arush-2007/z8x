@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import { toast } from "sonner";
 import type { Provider } from "../../auth/providers";
 import { authRequest } from "../../auth/request";
+import { Logo } from "../logo";
 import { Button } from "../ui/button";
 
 const labels: Record<Provider, string> = { github: "GitHub", google: "Google" };
@@ -38,13 +38,7 @@ export function SocialSignIn({
           type="button"
           disabled={disabled}
         >
-          <Image
-            alt=""
-            src={`/logos/${provider}.svg`}
-            width={20}
-            height={20}
-            unoptimized
-          />
+          <Logo src={`/logos/${provider}.svg`} size={20} />
           Continue with {labels[provider]}
         </Button>
       ))}

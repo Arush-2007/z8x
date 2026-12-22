@@ -244,7 +244,7 @@ async function signInWithGoogle(email: string) {
     provider: "google",
     callbackURL: "/workflows",
   });
-  const google = new URL((await start.json()).url);
+  const google = new URL(((await start.json()) as { url: string }).url);
   const token = (part: object) =>
     Buffer.from(JSON.stringify(part)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
