@@ -52,13 +52,20 @@ If something else already uses port 3000, Next.js picks another one and signing 
 
 ## Settings
 
-`.env.example` explains every setting. In production the web app does not start while a secret is missing or still the example. This makes a real one:
+`.env.example` explains every setting. In production the web app does not start while one of these is missing or, except for the last, still the example:
+
+- `WEBHOOK_SECRET_KEY` and `BETTER_AUTH_SECRET`, two different secrets.
+- `BETTER_AUTH_URL`, the address people open in their browser.
+- `WEBHOOK_DIRECT_URL` and `WEBHOOK_INBOX_URL`, the addresses that webhooks are sent to. Both lead to the web app, and may be the same.
+- `SIGN_UP_EMAILS`, who may sign up.
+
+This makes a real secret:
 
 ```
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-`SIGN_UP_EMAILS` lists who may sign up. "Continue with Google" and "Continue with GitHub" show once both keys of that app are set.
+"Continue with Google" and "Continue with GitHub" show once both keys of that app are set.
 
 ## Tests
 

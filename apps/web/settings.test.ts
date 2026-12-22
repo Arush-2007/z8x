@@ -7,6 +7,8 @@ const good = {
   WEBHOOK_SECRET_KEY: "a1".repeat(32),
   BETTER_AUTH_SECRET: "b2".repeat(32),
   BETTER_AUTH_URL: "https://app.example.com",
+  WEBHOOK_DIRECT_URL: "https://hooks.example.com",
+  WEBHOOK_INBOX_URL: "https://inbox.example.com",
   SIGN_UP_EMAILS: "*",
 };
 
@@ -26,12 +28,16 @@ test("the public values of .env.example may not start", () => {
     expect.stringContaining("WEBHOOK_SECRET_KEY"),
     expect.stringContaining("BETTER_AUTH_SECRET is still the example"),
     expect.stringContaining("BETTER_AUTH_URL is still the example"),
+    expect.stringContaining("WEBHOOK_DIRECT_URL is still the example"),
+    expect.stringContaining("WEBHOOK_INBOX_URL is still the example"),
   ]);
 });
 
 test.each([
   ["BETTER_AUTH_SECRET", "too short"],
   ["BETTER_AUTH_URL", "app.example.com"],
+  ["WEBHOOK_DIRECT_URL", "hooks.example.com"],
+  ["WEBHOOK_INBOX_URL", "ftp://inbox.example.com"],
   ["SIGN_UP_EMAILS", "  "],
 ])("%s=%s may not start", (name, value) => {
   expect(problemsWithSettings({ ...good, [name]: value })).toHaveLength(1);

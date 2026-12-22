@@ -321,11 +321,11 @@ test("the list follows a run, and the latest run of a workflow has a stream", as
   signedIn,
   database,
 }) => {
-  const page = await signedIn("leela");
+  const page = await signedIn("lata");
   mayAnswer = Promise.withResolvers();
   const workflow = await publishReal(
     database,
-    await workspaceOf(database, "leela"),
+    await workspaceOf(database, "lata"),
     [post("held")],
     ["order > held"],
   );
@@ -519,10 +519,10 @@ test("a step that was partly sent when its run was stopped no longer waits", asy
   signedIn,
   database,
 }) => {
-  const page = await signedIn("hana");
+  const page = await signedIn("hema");
   const workflow = await publishReal(
     database,
-    await workspaceOf(database, "hana"),
+    await workspaceOf(database, "hema"),
     [post("doubt"), post("after")],
     ["order > doubt", "doubt > after"],
   );

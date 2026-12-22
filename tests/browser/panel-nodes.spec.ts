@@ -1,0 +1,379 @@
+import type { Locator } from "@playwright/test";
+import type { JsonObject } from "@z8x/core/contracts";
+import {
+  defineNode,
+  describeNodes,
+  nodeList,
+  shown,
+  z,
+} from "@z8x/core/node-format";
+import { nodes } from "@z8x/nodes";
+import { problemsWith } from "../../apps/web/editor/panel/check";
+import {
+  aStep,
+  choose,
+  filledIn,
+  openPage,
+  openPanel,
+  save,
+  savedStep,
+} from "./panels";
+import { expect, test } from "./setup";
+
+/** How a person fills in each node, and what that must save. */
+const filled: Record<
+  string,
+  { fill: (panel: Locator) => Promise<void>; settings: JsonObject }
+> = {
+  calculator: {
+    async fill(panel) {
+      const formula = panel.getByRole("textbox", { name: "Expression" });
+      await formula.fill("2 * (3 + 4)");
+      await panel.getByRole("button", { name: "÷" }).click();
+      await panel.getByRole("button", { name: "7", exact: true }).click();
+      await expect(formula).toHaveValue("2 * (3 + 4) / 7");
+    },
+    settings: { formula: "2 * (3 + 4) / 7" },
+  },
+  code: {
+    fill: (panel) =>
+      panel.getByRole("textbox", { name: "Code" }).fill("return 1;"),
+    settings: { code: "return 1;" },
+  },
+  "combine-items": {
+    async fill(panel) {
+      await panel.getByLabel("Line", { exact: true }).fill("- one");
+      await panel.getByLabel("Before the lines").fill("Orders:");
+      await panel.getByLabel("After the lines").fill("Bye");
+      await panel.getByLabel("Between the lines").fill("");
+    },
+    settings: {
+      line: "- one",
+      separator: "",
+      before: "Orders:",
+      after: "Bye",
+    },
+  },
+  condition: {
+    async fill(panel) {
+      await panel
+        .getByLabel("Field", { exact: true })
+        .fill("@<WEBHOOK_TRIGGER_1.body.state>@");
+      await panel.getByLabel("Value", { exact: true }).fill("un-paid");
+      await panel.getByRole("button", { name: "Restraints" }).click();
+      await panel.getByRole("switch", { name: "Ignore case" }).click();
+      await panel.getByLabel("Neglect characters").fill("- ");
+      // It has no number to compare, so this setting goes, and is not saved.
+      await expect(panel.getByLabel("Compare as number")).toBeVisible();
+      await choose(panel, "Operator", "Contains");
+      await expect(panel.getByLabel("Compare as number")).toBeHidden();
+    },
+    settings: {
+      value: "@<hook.body.state>@",
+      operator: "contains",
+      compareTo: "un-paid",
+      ignoreCase: true,
+      ignoreCharacters: "- ",
+    },
+  },
+  "format-text": {
+    async fill(panel) {
+      await panel
+        .getByLabel("Text", { exact: true })
+        .fill("Hi @<WEBHOOK_TRIGGER_1.body.name>@,\nthank you");
+      await choose(panel, "Change", "UPPER CASE");
+    },
+    settings: {
+      text: "Hi @<hook.body.name>@,\nthank you",
+      change: "upper",
+    },
+  },
+  "google-form": { fill: async () => {}, settings: {} },
+  "http-request": {
+    async fill(panel) {
+      await choose(panel, "Method", "POST");
+      await panel.getByLabel("Endpoint URL").fill("https://example.com/bills");
+      await panel.getByRole("button", { name: "Request Body: add" }).click();
+      await panel.getByLabel("Request Body: name 1").fill("amount");
+      await panel
+        .getByLabel("Request Body: value 1")
+        .fill("@<WEBHOOK_TRIGGER_1.body.amount>@");
+      await panel.getByLabel("Timeout (seconds)").fill("60");
+      await panel.getByRole("button", { name: "More options" }).click();
+      await panel.getByRole("button", { name: "Headers: add" }).click();
+      await panel.getByLabel("Headers: name 1").fill("X-Shop");
+      await panel.getByLabel("Headers: value 1").fill("42");
+      await panel
+        .getByRole("button", { name: "Query parameters: add" })
+        .click();
+      await panel.getByLabel("Query parameters: name 1").fill("page");
+      await panel.getByLabel("Query parameters: value 1").fill("2");
+      await panel.getByRole("button", { name: "Add field" }).click();
+      await panel.getByLabel("Field 1", { exact: true }).fill("amount");
+    },
+    settings: {
+      method: "POST",
+      url: "https://example.com/bills",
+      body: { amount: "@<hook.body.amount>@" },
+      timeoutSeconds: 60,
+      query: { page: "2" },
+      headers: { "X-Shop": "42" },
+      numberFields: ["amount"],
+    },
+  },
+  "manual-trigger": { fill: async () => {}, settings: {} },
+  "schedule-trigger": {
+    async fill(panel) {
+      await panel.getByRole("radio", { name: "Every week" }).click();
+      await choose(panel, "Day", "Friday");
+      await panel.getByLabel("Hour", { exact: true }).fill("17");
+      await panel.getByLabel("Minute", { exact: true }).fill("30");
+      await choose(panel, "Timezone", "Asia/Dubai");
+      await expect(panel.getByText("Next runs (Asia/Dubai):")).toBeVisible();
+      await expect(panel.getByText(/^Fri, .*05:30 PM$/)).toHaveCount(3);
+    },
+    settings: { cron: "30 17 * * 5", timeZone: "Asia/Dubai" },
+  },
+  switch: {
+    async fill(panel) {
+      await panel.getByRole("button", { name: "Add case" }).click();
+      await panel.getByLabel("Name", { exact: true }).first().fill("Paid");
+      await panel.getByLabel("Name", { exact: true }).last().fill("Late");
+      for (const side of ["Field", "Value"]) {
+        const both = panel.getByLabel(side, { exact: true });
+        await both.first().fill("a");
+        await both.last().fill("b");
+      }
+    },
+    settings: {
+      cases: ["Paid", "Late"].map((name, index) => ({
+        id: expect.stringMatching(/\S/),
+        name,
+        value: "ab"[index],
+        operator: "equals",
+        compareTo: "ab"[index],
+      })),
+    } as unknown as JsonObject,
+  },
+  "webhook-trigger": {
+    fill: (panel) =>
+      panel.getByRole("switch", { name: "Require a signature" }).click(),
+    settings: { checkSignature: true },
+  },
+};
+
+test("every node can be filled in, saved and opened again", async ({
+  signedIn,
+}) => {
+  test.slow();
+  expect(Object.keys(filled).sort()).toEqual(
+    nodes.all.map(({ type }) => type).sort(),
+  );
+  const page = await signedIn("farah");
+  const steps = nodes.all
+    .map(({ type }) => aStep(`id-${type}`, type))
+    .filter(({ type }) => type !== "webhook-trigger");
+  await openPage(page, {
+    steps: [aStep("hook", "webhook-trigger"), ...steps],
+  });
+
+  for (const [type, { fill, settings }] of Object.entries(filled)) {
+    await test.step(type, async () => {
+      const { id, name } = aStep(
+        type === "webhook-trigger" ? "hook" : `id-${type}`,
+        type,
+      );
+      const panel = await openPanel(page, name);
+      await fill(panel);
+      const seen = await filledIn(panel);
+      await save(panel);
+      const saved = await savedStep(page, id);
+      expect(saved.settings).toMatchObject(settings);
+
+      await openPanel(page, name);
+      expect(await filledIn(panel)).toEqual(seen);
+      await save(panel);
+      expect(await savedStep(page, id)).toEqual(saved);
+    });
+  }
+});
+
+const text = (title: string) =>
+  z
+    .string(`Fill in ${title}`)
+    .min(1, `Fill in ${title}`)
+    .meta(shown({ title, field: { kind: "text" } }));
+
+/** Not in the app. It has every kind of setting there is. */
+const madeUp = defineNode({
+  type: "made-up",
+  version: 1,
+  name: "Made up",
+  description: "Only for tests",
+  icon: "circle",
+  input: z
+    .object({
+      short: text("Short text"),
+      long: z
+        .string()
+        .meta(shown({ title: "Long text", field: { kind: "long-text" } })),
+      count: z
+        .number("Give a number")
+        .meta(shown({ title: "Count", field: { kind: "number" } })),
+      sure: z
+        .boolean()
+        .default(false)
+        .meta(shown({ title: "Sure", field: { kind: "yes-no" } })),
+      why: z
+        .string()
+        .optional()
+        .meta(
+          shown({
+            title: "Why",
+            field: {
+              kind: "text",
+              showWhen: { setting: "sure", values: [true] },
+            },
+          }),
+        ),
+      pairs: z
+        .record(z.string(), z.string())
+        .optional()
+        .meta(shown({ title: "Pairs", field: { kind: "name-and-value" } })),
+      size: z.enum(["s", "l"]).meta(
+        shown({
+          title: "Size",
+          field: { kind: "choice", names: { s: "Small", l: "Large" } },
+        }),
+      ),
+      cron: z
+        .string()
+        .meta(shown({ title: "Cron", field: { kind: "schedule" } })),
+      zone: z
+        .string()
+        .optional()
+        .meta(shown({ title: "Zone", field: { kind: "time-zone" } })),
+      data: z.json().meta(shown({ title: "Data", field: { kind: "json" } })),
+      people: z
+        .array(z.object({ id: z.string(), called: text("Called") }))
+        .meta(
+          shown({
+            title: "People",
+            field: { kind: "list", itemName: "person", idSetting: "id" },
+          }),
+        ),
+      program: z
+        .string()
+        .meta(shown({ title: "Program", field: { kind: "code" } })),
+      sum: z
+        .string()
+        .optional()
+        .meta(
+          shown({ title: "Sum", field: { kind: "formula", group: "More" } }),
+        ),
+    })
+    .describe("Has everything."),
+  output: z.object({}),
+  neverFilled: ["program", "sum"],
+  sideEffect: "none",
+  run: ({ items }) => ({ items: items.map((item) => item.output({})) }),
+});
+
+/** Not in the app either. It needs an account. */
+const withAccount = defineNode({
+  type: "with-account",
+  version: 1,
+  name: "With account",
+  description: "Only for tests",
+  icon: "circle",
+  connection: { app: "google" },
+  input: z.object({ short: text("Short text") }).describe("Needs an account."),
+  output: z.object({}),
+  sideEffect: "none",
+  run: ({ items }) => ({ items: items.map((item) => item.output({})) }),
+});
+
+const madeUpNodes = describeNodes(
+  nodeList({ "made-up": madeUp, "with-account": withAccount }),
+);
+
+test("a node that nobody has seen before gets a panel that works", async ({
+  signedIn,
+}) => {
+  test.slow();
+  const page = await signedIn("hana");
+  // The web app has no such node, so its route is played with the same check.
+  await page.route("**/api/settings-check", async (route) => {
+    const { settings } = route.request().postDataJSON();
+    await route.fulfill({ json: { problems: problemsWith(madeUp, settings) } });
+  });
+  await openPage(page, {
+    steps: [aStep("made", "made-up")],
+    nodes: madeUpNodes,
+  });
+  const panel = await openPanel(page, "MADE_UP_1");
+  await panel.getByLabel("Short text").fill("a");
+  await panel.getByLabel("Long text").fill("b\nc");
+  await panel.getByLabel("Count").fill("2.5");
+  await expect(panel.getByLabel("Why")).toBeHidden();
+  await panel.getByRole("switch", { name: "Sure" }).click();
+  await panel.getByLabel("Why").fill("so");
+  await panel.getByRole("button", { name: "Pairs: add" }).click();
+  await panel.getByLabel("Pairs: name 1").fill("x");
+  await panel.getByLabel("Pairs: value 1").fill("y");
+  await choose(panel, "Size", "Large");
+  await panel.getByRole("radio", { name: "Advanced (cron)" }).click();
+  await panel.getByLabel("Cron", { exact: true }).fill("*/5 * * * *");
+  await choose(panel, "Zone", "Asia/Dubai");
+  await panel.getByRole("radio", { name: "Text", exact: true }).click();
+  await panel.getByRole("textbox", { name: "Data" }).fill('{"a": [1, true]}');
+  await panel.getByRole("button", { name: "Add person" }).click();
+  await panel.getByLabel("Called").fill("Asha");
+  await panel.getByRole("textbox", { name: "Program" }).fill("return 1;");
+  await panel.getByRole("button", { name: "More" }).click();
+  await panel.getByRole("textbox", { name: "Sum" }).fill("1 + 1");
+  const seen = await filledIn(panel);
+  await save(panel);
+  const { settings } = await savedStep(page, "made");
+  expect(settings).toEqual({
+    short: "a",
+    long: "b\nc",
+    count: 2.5,
+    sure: true,
+    why: "so",
+    pairs: { x: "y" },
+    size: "l",
+    cron: "*/5 * * * *",
+    zone: "Asia/Dubai",
+    // A text stays a text, as the body of a web request does.
+    data: '{"a": [1, true]}',
+    people: [{ id: expect.any(String), called: "Asha" }],
+    program: "return 1;",
+    sum: "1 + 1",
+  });
+
+  await openPanel(page, "MADE_UP_1");
+  expect(await filledIn(panel)).toEqual(seen);
+  // A hidden setting keeps nothing.
+  await panel.getByRole("switch", { name: "Sure" }).click();
+  await save(panel);
+  const { why: _, ...others } = settings;
+  expect((await savedStep(page, "made")).settings).toEqual({
+    ...others,
+    sure: false,
+  });
+});
+
+test("a step without its account shows only that it needs one", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("isha");
+  await openPage(page, {
+    steps: [aStep("lonely", "with-account")],
+    nodes: madeUpNodes,
+  });
+  const panel = await openPanel(page, "WITH_ACCOUNT_1");
+  await expect(panel.getByText("This step needs an account")).toBeVisible();
+  await expect(panel.getByLabel("Short text")).toBeHidden();
+  await expect(panel.getByRole("button", { name: "Save" })).toBeHidden();
+});

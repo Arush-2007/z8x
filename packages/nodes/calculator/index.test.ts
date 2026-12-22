@@ -1,6 +1,7 @@
 import { PermanentError } from "@z8x/core/node-format";
+import { checkSettings } from "@z8x/core/references";
 import { describe, expect, test } from "vitest";
-import { calculate } from "./formula";
+import { calculate, problemWithFormula } from "./formula";
 import calculator from "./index";
 
 const result = (formula: string, values = {}) =>
@@ -136,5 +137,43 @@ describe("values", () => {
     expect(["price", "price_2", "कीमत"].every(accepts)).toBe(true);
     expect(["2nd", "unit price", "a-b", "", "Round"].some(accepts)).toBe(false);
     expect(() => result("constructor")).toThrow("neither one of its values");
+  });
+});
+
+describe("before the values are known", () => {
+  test.for([
+    "price * 1.18",
+    // Only the real values can tell whether these divide by zero or round well.
+    "1 / (price - cost)",
+    "10 % price",
+    "round(price, cost)",
+    "round(price / cost, 2)",
+    `price * 1${"0".repeat(300)} * 1${"0".repeat(300)}`,
+  ])("%s may be published", (formula) => {
+    expect(problemWithFormula(formula, ["price", "cost"])).toBeNull();
+  });
+
+  test.for([
+    ["1 +* 2", "A number is missing before “*”"],
+    ["price * tax", "uses “tax”, which is neither one of its values"],
+    ["price price", "Something is missing before"],
+    ["(price", "never closed"],
+    ["1 / 0", "divides by zero"],
+    ["round(price, 2.5)", "from 0 to 100"],
+    [`1${"0".repeat(309)}`, "too large"],
+  ] as const)("%s is refused", ([formula, message]) => {
+    expect(problemWithFormula(formula, ["price"])).toContain(message);
+  });
+
+  test("publishing finds it, also when the values are references", () => {
+    const settings = { values: { price: "@<step-1.price>@" } };
+    expect(
+      checkSettings(calculator, { ...settings, formula: "price * tax" }),
+    ).toEqual([
+      { setting: "formula", message: expect.stringContaining("“tax”") },
+    ]);
+    expect(
+      checkSettings(calculator, { ...settings, formula: "1 / price" }),
+    ).toEqual([]);
   });
 });

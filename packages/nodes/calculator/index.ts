@@ -1,5 +1,5 @@
 import { defineNode, NodeError, shown, z } from "@z8x/core/node-format";
-import { calculate, isValueName } from "./formula";
+import { calculate, isValueName, problemWithFormula } from "./formula";
 
 /**
  * Works out a formula such as `price * 1.18`. The formula itself is never filled
@@ -43,6 +43,12 @@ export default defineNode({
             field: { kind: "name-and-value" },
           }),
         ),
+    })
+    .superRefine(({ formula, values }, context) => {
+      const message = problemWithFormula(formula, Object.keys(values));
+      if (message) {
+        context.addIssue({ code: "custom", path: ["formula"], message });
+      }
     })
     .describe(
       "Work out a number from earlier steps. The answer is available downstream as result.",
