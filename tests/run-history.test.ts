@@ -313,6 +313,12 @@ test("the page stays fast with 100,000 runs", async () => {
   const w = await setUp();
   const { workspaceId, workflowId } = w;
   const database = t.database();
+  // Most of the time would go into checking that the same three rows exist. This
+  // database is dropped after this test.
+  await database.$executeRaw`
+    ALTER TABLE runs DROP CONSTRAINT runs_workspace_id_fkey,
+      DROP CONSTRAINT runs_workflow_id_fkey,
+      DROP CONSTRAINT runs_workflow_version_id_fkey`;
   await database.$executeRaw`
     INSERT INTO runs (workspace_id, workflow_id, workflow_version_id, start_node,
       trigger_data, status, created_at, started_at, finished_at)
@@ -354,4 +360,4 @@ test("the page stays fast with 100,000 runs", async () => {
   for (const [name, ms] of Object.entries(took)) {
     expect(ms, name).toBeLessThan(1_000);
   }
-});
+}, 30_000);
