@@ -35,19 +35,18 @@ export function RunStatusIcon({ status }: { status: RunStatus }) {
 
 /** A step looks like a run that is in the same state. */
 export function StepStatusIcon({
-  step: { state, hasFailedItems },
-  isRunOver,
+  step: { state, hasFailedItems, wasCutOff },
 }: {
   step: StepLine;
-  isRunOver: boolean;
 }) {
   return <RunStatusIcon status={statusOf()} />;
 
   function statusOf(): RunStatus {
+    if (wasCutOff) return "stopped";
     if (state === "success") return "succeeded";
     if (state === "error")
       return hasFailedItems ? "done_with_errors" : "failed";
     if (state === "loading") return "running";
-    return isRunOver ? "stopped" : "waiting";
+    return "waiting";
   }
 }

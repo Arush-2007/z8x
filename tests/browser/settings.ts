@@ -25,6 +25,7 @@ export const people = [
   "farid",
   "fatima",
   "gita",
+  "hana",
   "hugo",
   "ines",
   "john",

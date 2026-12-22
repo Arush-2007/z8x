@@ -50,6 +50,8 @@ export interface StepLine {
   state: StepState;
   /** It went on, but some of its items failed. */
   hasFailedItems: boolean;
+  /** The run was stopped before this step was done. */
+  wasCutOff: boolean;
   error: string | null;
   duration: string | null;
   /** How many of its items a person has to say something about. */
@@ -159,6 +161,10 @@ function lineOf(
     name: step.name,
     nodeName: nodeName === step.name ? null : nodeName,
     state,
+    wasCutOff:
+      state === "error" &&
+      progress?.status !== "succeeded" &&
+      progress?.status !== "failed",
     hasFailedItems: progress?.status === "succeeded" && Boolean(error),
     error: error ? withNames(error.message, document) : null,
     duration:

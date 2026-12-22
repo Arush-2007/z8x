@@ -111,3 +111,18 @@ test("failed items show as an error, although the run goes on", () => {
     yes: "initial",
   });
 });
+
+test("nothing waits or runs once the run is over", () => {
+  const inFlight = { stepId: "yes", itemIndexes: [0] };
+  for (const error of [null, { ...failure, kind: "unknown" } as const]) {
+    const steps = [row("check", "succeeded"), row("yes", null, error)];
+    expect(states("paused", steps).yes).toBe("waiting");
+    expect(states("stopped", steps, inFlight)).toEqual({
+      begin: "success",
+      check: "success",
+      yes: "error",
+      no: "initial",
+      last: "initial",
+    });
+  }
+});

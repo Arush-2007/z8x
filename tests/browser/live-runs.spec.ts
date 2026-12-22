@@ -514,3 +514,33 @@ test("Execute workflow shows what was done, skipped and what waits", async ({
     BANK: "waiting",
   });
 });
+
+test("a step that was partly sent when its run was stopped no longer waits", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("hana");
+  const workflow = await publishReal(
+    database,
+    await workspaceOf(database, "hana"),
+    [post("doubt"), post("after")],
+    ["order > doubt", "doubt > after"],
+  );
+  sent.doubt = [];
+  await page.goto(`/workflows/${workflow.workflowId}`);
+  const id = await addRun(database, workflow, orders(3));
+  const states = expect.poll(drawn(page));
+  const rest = { Order: "success", Step_after: "initial" };
+  await states.toEqual({ ...rest, Step_doubt: "waiting" });
+
+  const run = await page.context().newPage();
+  await run.goto(`/executions/${id}`);
+  await run.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(status(run, "Stopped")).toBeVisible();
+  await states.toEqual({ ...rest, Step_doubt: "error" });
+
+  // The page of the run says what happened: it was stopped, and did not fail.
+  const row = step(run, "Step_doubt");
+  await expect(row.locator(".lucide-circle-stop")).toBeVisible();
+  await expect(row.getByText(/2 items may have/)).toBeVisible();
+});

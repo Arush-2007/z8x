@@ -2,6 +2,7 @@ import type { RunProgress, StepProgress } from "@z8x/adapters/postgres";
 import type { PublishedWorkflow } from "@z8x/core/contracts";
 import { planRun } from "@z8x/core/engine";
 import type { StepState } from "../editor/step-states";
+import { isOver } from "./words";
 
 /**
  * The state of each step that this run can reach, in the order they run. No row
@@ -13,12 +14,15 @@ export function stepStates(
   document: PublishedWorkflow,
   run: Pick<RunProgress, "status" | "startStepId" | "inFlight" | "steps">,
 ): Map<string, StepState> {
+  const isRunOver = isOver(run.status);
   const progress = new Map(run.steps.map((step) => [step.stepId, step]));
   const states = new Map(
     planRun(document, run.startStepId).map(({ step }): [string, StepState] => [
       step.id,
       // The trigger has no row. It is done as soon as there is a run.
-      step.id === run.startStepId ? "success" : stateOf(progress.get(step.id)),
+      step.id === run.startStepId
+        ? "success"
+        : stateOf(progress.get(step.id), isRunOver),
     ]),
   );
   if (run.status === "running") {
@@ -32,7 +36,10 @@ export function stepStates(
 
 const isOpen = (state: StepState) => state === "initial" || state === "waiting";
 
-function stateOf(step: StepProgress | undefined): StepState {
+function stateOf(
+  step: StepProgress | undefined,
+  isRunOver: boolean,
+): StepState {
   switch (step?.status) {
     case undefined:
       return "initial";
@@ -44,6 +51,7 @@ function stateOf(step: StepProgress | undefined): StepState {
       return "skipped";
     default:
       // It waits for a retry or a person, or only some of its items were sent.
-      return "waiting";
+      // Nothing waits any more once the run is over, and the rest is never sent.
+      return isRunOver ? "error" : "waiting";
   }
 }

@@ -245,7 +245,7 @@ test("after a stop, the item in doubt is still there to look at", async () => {
   );
   expect(await r.view()).toMatchObject({
     statusName: "Stopped",
-    steps: [{}, { id: "bank", state: "waiting", unsure: 1 }],
+    steps: [{}, { id: "bank", state: "error", wasCutOff: true, unsure: 1 }],
     skipped: [{ id: "later" }],
   });
   const { output, unsure } = await r.step("bank");
@@ -300,7 +300,7 @@ test("what a dead worker was sending is in doubt after a stop", async () => {
 
   expect((await readRunView(scope))?.view).toMatchObject({
     statusName: "Stopped",
-    steps: [{}, { id: "bank", state: "waiting", unsure: 3 }],
+    steps: [{}, { id: "bank", state: "error", wasCutOff: true, unsure: 3 }],
     skipped: [{ id: "later" }],
   });
   const data = await readStepData(scope, "bank");

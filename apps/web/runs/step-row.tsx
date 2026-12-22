@@ -35,7 +35,7 @@ export function StepRow({
   return (
     <li className="rounded-md border p-3" aria-label={step.name}>
       <div className="flex items-center gap-2">
-        <StepStatusIcon step={step} isRunOver={run.isOver} />
+        <StepStatusIcon step={step} />
         {icon}
         <span className="truncate text-sm font-medium">{step.name}</span>
         {step.nodeName && (
@@ -208,7 +208,7 @@ function Output({
     );
   }
   if (output) return <ItemsTable items={output} />;
-  if (step.state === "error") {
+  if (step.state === "error" && !step.wasCutOff) {
     return <Note isError>This node failed, so it produced no output.</Note>;
   }
   return (
