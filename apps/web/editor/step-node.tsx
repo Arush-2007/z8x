@@ -7,6 +7,7 @@ import {
   Position,
   useReactFlow,
   useStore,
+  useStoreApi,
   useUpdateNodeInternals,
 } from "@xyflow/react";
 import {
@@ -16,7 +17,13 @@ import {
   TrashIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { type ComponentProps, memo, useEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Button } from "../components/ui/button";
 import { useEditor } from "./editor-context";
 import { NODE_LABEL_MAX_WIDTH } from "./lib/canvas-metrics";
@@ -79,19 +86,42 @@ export const StepNodeView = memo(function StepNodeView({
   );
 });
 
-/** The name keeps its size at every zoom, as the toolbar does. */
-const StepName = ({ children }: { children: string }) => (
-  <p
-    className="pointer-events-none absolute top-full left-1/2 w-max origin-top text-center text-[0.6rem] leading-tight font-medium break-words"
-    style={{
-      maxWidth: NODE_LABEL_MAX_WIDTH,
-      marginTop: "calc(10px / var(--canvas-zoom, 1))",
-      transform: "translateX(-50%) scale(calc(1 / var(--canvas-zoom, 1)))",
-    }}
-  >
-    {children}
-  </p>
-);
+/**
+ * The name keeps its size at every zoom, as the toolbar does. It is changed
+ * without a redraw, and by itself: a variable on the canvas would make the
+ * browser style everything again.
+ */
+function StepName({ children }: { children: string }) {
+  const element = useRef<HTMLParagraphElement>(null);
+  const store = useStoreApi();
+  useLayoutEffect(() => {
+    let last = 0;
+    const resize = () => {
+      const zoom = store.getState().transform[2];
+      if (zoom === last) return;
+      last = zoom;
+      element.current?.style.setProperty("transform", nameAt(zoom));
+    };
+    resize();
+    return store.subscribe(resize);
+  }, [store]);
+  return (
+    <p
+      ref={element}
+      className="pointer-events-none absolute top-full left-1/2 w-max origin-top text-center text-[0.6rem] leading-tight font-medium break-words"
+      style={{
+        maxWidth: NODE_LABEL_MAX_WIDTH,
+        transform: nameAt(1),
+      }}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** 10 pixels below the step, on the screen. */
+const nameAt = (zoom: number) =>
+  `translate(-50%, ${10 / zoom}px) scale(${1 / zoom})`;
 
 function StepToolbar({
   id,

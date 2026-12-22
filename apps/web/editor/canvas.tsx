@@ -13,7 +13,7 @@ import {
 } from "@xyflow/react";
 import { nextStepName } from "@z8x/core/references";
 import { PlusIcon, Redo2Icon, Undo2Icon } from "lucide-react";
-import { type DragEvent, type RefObject, useEffect } from "react";
+import type { DragEvent, RefObject } from "react";
 import { toast } from "../components/toast";
 import { Button } from "../components/ui/button";
 import { STAGED_NODE } from "./bottom-bar";
@@ -68,7 +68,6 @@ export function Canvas({
 }) {
   useCanvasWatcher();
   useEditorShortcuts();
-  useZoomVariable(element);
   const drop = useDrop();
   const isValidConnection = useConnectionCheck();
   const isEmpty = useStore(({ nodes }) => nodes.length === 0);
@@ -270,20 +269,4 @@ function useDrop() {
     });
     session.staged.set(all.filter((staged) => staged.id !== id));
   };
-}
-
-/** Tells the style sheet the zoom, so that names keep their size without a redraw. */
-function useZoomVariable(element: RefObject<HTMLDivElement | null>) {
-  const store = useStoreApi();
-  useEffect(() => {
-    let last = 0;
-    const write = () => {
-      const [, , zoom] = store.getState().transform;
-      if (zoom === last) return;
-      last = zoom;
-      element.current?.style.setProperty("--canvas-zoom", String(zoom));
-    };
-    write();
-    return store.subscribe(write);
-  }, [store, element]);
 }
