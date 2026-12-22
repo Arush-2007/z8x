@@ -1,0 +1,219 @@
+"use client";
+
+import { type FormEvent, useMemo, useRef, useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../../components/ui/alert-dialog";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+} from "../../components/ui/dialog";
+import type { StepPanelProps } from "../step-panel-props";
+import { Account } from "./account";
+import {
+  type Form,
+  type FormProblem,
+  openForm,
+  placesOf,
+  problemsInForm,
+  saveForm,
+  sortProblems,
+} from "./form";
+import { Messages } from "./message";
+import { NextRuns } from "./next-times";
+import { PanelProvider } from "./panel-context";
+import { checkStep } from "./requests";
+import { SettingsForm } from "./settings-form";
+import { isTitleInput, StepTitle } from "./step-title";
+import { TriggerPart } from "./trigger";
+
+/**
+ * The settings of one step, for any node, built from the node's description.
+ * Give it a `key` of the step's id: it keeps what is typed until it closes.
+ */
+export function StepPanel({
+  step,
+  node,
+  earlierSteps,
+  usedNames,
+  problems: draftProblems,
+  workflowId,
+  onSave,
+  onClose,
+}: StepPanelProps) {
+  const [opened] = useState(() => ({
+    name: step.name,
+    connectionId: step.connectionId,
+    form: openForm(
+      node.input,
+      step.settings,
+      (id) => earlierSteps.find((earlier) => earlier.step.id === id)?.step.name,
+    ),
+  }));
+  const [name, setName] = useState(opened.name);
+  const [connectionId, setConnectionId] = useState(opened.connectionId);
+  const [form, setForm] = useState(opened.form);
+  // What is missing in a new step is said when it is saved, not at once.
+  const [problems, setProblems] = useState<FormProblem[]>(() =>
+    draftProblems.filter(
+      ({ stepId, kind }) => stepId === step.id && kind === "reference",
+    ),
+  );
+  const [failure, setFailure] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const contentRef = useRef<HTMLFormElement>(null);
+
+  const sorted = useMemo(
+    () => sortProblems(problems, placesOf(node.input, form)),
+    [problems, node.input, form],
+  );
+  const needsAccount = node.connection !== null && connectionId === null;
+  const hasChanges =
+    JSON.stringify([name, connectionId, form]) !==
+    JSON.stringify([opened.name, opened.connectionId, opened.form]);
+
+  const change = (next: Form, changed: string) => {
+    setForm(next);
+    setFailure(null);
+    // Said about what was there before.
+    setProblems((now) =>
+      now.filter(
+        ({ setting }) =>
+          setting !== null &&
+          setting !== changed &&
+          !setting.startsWith(`${changed}.`),
+      ),
+    );
+  };
+
+  const refuse = (found: FormProblem[]) => {
+    setProblems(found);
+    requestAnimationFrame(() =>
+      contentRef.current
+        ?.querySelector('[data-slot="form-message"]')
+        ?.scrollIntoView({ block: "center" }),
+    );
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    // The dialogs inside are not inside this form on the page, but React still
+    // tells it about them.
+    if (event.target !== event.currentTarget || isSaving) return;
+    const found = problemsInForm(node.input, form);
+    if (found.length > 0) return refuse(found);
+
+    const settings = saveForm(
+      node.input,
+      form,
+      (typed) =>
+        earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
+    );
+    setIsSaving(true);
+    setFailure(null);
+    const { type, version } = node;
+    const answer = await checkStep({ type, version, settings });
+    setIsSaving(false);
+    if ("problem" in answer) return setFailure(answer.problem);
+    if (answer.problems.length > 0) return refuse(answer.problems);
+    onSave({ name, settings, connectionId });
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={() => (hasChanges ? setIsLeaving(true) : onClose())}
+    >
+      <DialogContent
+        className="max-h-[85vh]"
+        onEscapeKeyDown={(event) => {
+          // There it ends only the renaming. The dialog hears the key first.
+          if (isTitleInput(event.target)) event.preventDefault();
+        }}
+      >
+        <DialogHeader>
+          <StepTitle name={name} usedNames={usedNames} onRename={setName} />
+          <DialogDescription>{node.input.description}</DialogDescription>
+        </DialogHeader>
+        <PanelProvider
+          workflowId={workflowId}
+          earlierSteps={earlierSteps}
+          problems={sorted}
+        >
+          <form
+            ref={contentRef}
+            onSubmit={save}
+            noValidate
+            // Nothing in it may make the whole panel scroll sideways.
+            className="mt-4 min-w-0 space-y-8"
+          >
+            {node.connection ? (
+              <Account
+                connection={node.connection}
+                connectionId={connectionId}
+                onChange={setConnectionId}
+              />
+            ) : null}
+            {needsAccount ? null : (
+              <>
+                <TriggerPart
+                  start={node.start}
+                  workflowId={workflowId}
+                  stepId={step.id}
+                />
+                <SettingsForm
+                  schema={node.input}
+                  form={form}
+                  onChange={change}
+                />
+                {node.start === "schedule" ? (
+                  <NextRuns schema={node.input} form={form} />
+                ) : null}
+                <Messages messages={sorted.get(null) ?? []} />
+                {failure ? (
+                  <p role="alert" className="text-destructive text-sm">
+                    {failure}
+                  </p>
+                ) : null}
+                <DialogFooter className="mt-4">
+                  <Button type="submit" disabled={isSaving}>
+                    Save
+                  </Button>
+                </DialogFooter>
+              </>
+            )}
+          </form>
+        </PanelProvider>
+        <AlertDialog open={isLeaving} onOpenChange={setIsLeaving}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Close without saving?</AlertDialogTitle>
+              <AlertDialogDescription>
+                What you changed in {name} will be lost.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction onClick={onClose}>
+                Close without saving
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </DialogContent>
+    </Dialog>
+  );
+}

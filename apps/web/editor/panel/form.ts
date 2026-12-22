@@ -1,0 +1,391 @@
+import type { Json, JsonObject } from "@z8x/core/contracts";
+import type { DescribedSchema, Field } from "@z8x/core/node-format";
+import { asText, withStepIds, withStepNames } from "@z8x/core/references";
+
+/** One line of a name-and-value field. */
+export interface Row {
+  key: string;
+  name: string;
+  value: string;
+  /** What was saved when it is not a text. Kept until the person changes it. */
+  saved?: Json;
+}
+
+export interface JsonValue {
+  mode: "fields" | "text";
+  rows: Row[];
+  text: string;
+  /** The text shows saved data, so it is saved as data again. */
+  isData: boolean;
+}
+
+export interface ListItem {
+  /** Tells the items apart on the screen. It is never saved. */
+  key: string;
+  form: Form;
+}
+
+export type FormValue = string | boolean | Row[] | JsonValue | ListItem[];
+
+/** The settings as the panel edits them, with step names in the references. */
+export interface Form {
+  values: Record<string, FormValue>;
+  /** Saved settings without a field, such as the id of a case. */
+  hidden: JsonObject;
+}
+
+export interface Setting {
+  name: string;
+  schema: DescribedSchema;
+  field: Field;
+}
+
+/** A problem as the check gives it: `setting` is a place such as `cases.0.value`. */
+export interface FormProblem {
+  setting: string | null;
+  message: string;
+}
+
+type Translate = (text: string) => string;
+
+/** The setting of a list whose items are single fields. */
+export const ITSELF = "";
+
+/** The settings of a schema that a person fills in, in order. */
+export function settingsOf(schema: DescribedSchema): Setting[] {
+  if (!schema.properties) {
+    return schema.field ? [{ name: ITSELF, schema, field: schema.field }] : [];
+  }
+  return Object.entries(schema.properties).flatMap(([name, inner]) =>
+    inner.field ? [{ name, schema: inner, field: inner.field }] : [],
+  );
+}
+
+export const placeIn = (place: string, name: string | number): string =>
+  [place, name].filter((part) => part !== "").join(".");
+
+// ---------------------------------------------------------------- Opening
+
+/** Makes the form out of saved settings. New settings get what they start with. */
+export function openForm(
+  schema: DescribedSchema,
+  settings: JsonObject,
+  nameOf: (stepId: string) => string | undefined,
+): Form {
+  return formOf(schema, settings, (text) => withStepNames(text, nameOf));
+}
+
+function formOf(
+  schema: DescribedSchema,
+  saved: JsonObject,
+  toNames: Translate,
+): Form {
+  const shown = settingsOf(schema);
+  const names = new Set(shown.map(({ name }) => name));
+  return {
+    values: Object.fromEntries(
+      shown.map((setting) => [
+        setting.name,
+        startValue(
+          setting,
+          saved[setting.name] ?? setting.schema.default,
+          toNames,
+        ),
+      ]),
+    ),
+    hidden: Object.fromEntries(
+      Object.entries(saved).filter(([name]) => !names.has(name)),
+    ),
+  };
+}
+
+function startValue(
+  { schema, field }: Setting,
+  saved: Json | undefined,
+  toNames: Translate,
+): FormValue {
+  switch (field.kind) {
+    case "yes-no":
+      return saved === true;
+    case "choice":
+      return asText(saved ?? (schema.enum as Json[] | undefined)?.[0]);
+    case "name-and-value":
+      return rowsOf(saved, toNames);
+    case "json":
+      return jsonValueOf(saved, toNames);
+    case "list": {
+      const items = Array.isArray(saved) ? saved : [];
+      const least = Number(schema.minItems ?? 0);
+      return items.length === 0 && least > 0
+        ? Array.from({ length: least }, () => newItem(schema, field))
+        : items.map((item) => ({
+            key: crypto.randomUUID(),
+            form: formOf(
+              schema.items ?? {},
+              isRecord(item) ? item : { [ITSELF]: item },
+              toNames,
+            ),
+          }));
+    }
+    case "schedule":
+      return asText(saved ?? FIRST_SCHEDULE);
+    default:
+      return toNames(asText(saved));
+  }
+}
+
+/** Every day at 9. What a new schedule starts with, as in its field. */
+const FIRST_SCHEDULE = "0 9 * * *";
+
+/** An item that a person adds to a list. It gets its permanent id here. */
+export function newItem(schema: DescribedSchema, field: Field): ListItem {
+  const id = field.kind === "list" ? field.idSetting : undefined;
+  return {
+    key: crypto.randomUUID(),
+    form: formOf(
+      schema.items ?? {},
+      id ? { [id]: crypto.randomUUID() } : {},
+      (text) => text,
+    ),
+  };
+}
+
+export const newRow = (name = "", value = ""): Row => ({
+  key: crypto.randomUUID(),
+  name,
+  value,
+});
+
+function rowsOf(saved: Json | undefined, toNames: Translate): Row[] {
+  if (!isRecord(saved)) return [];
+  return Object.entries(saved).map(([name, value]) => ({
+    ...newRow(name, toNames(asText(value))),
+    ...(typeof value === "string" ? {} : { saved: value }),
+  }));
+}
+
+function jsonValueOf(saved: Json | undefined, toNames: Translate): JsonValue {
+  const empty: JsonValue = {
+    mode: "fields",
+    rows: [],
+    text: "",
+    isData: false,
+  };
+  if (saved === undefined) return empty;
+  if (typeof saved === "string") {
+    return { ...empty, mode: "text", text: toNames(saved) };
+  }
+  if (isRecord(saved) && !Object.values(saved).some(isNested)) {
+    return { ...empty, rows: rowsOf(saved, toNames) };
+  }
+  // Rows cannot show lists and objects inside each other.
+  const text = toNames(JSON.stringify(saved, null, 2));
+  return { ...empty, mode: "text", text, isData: true };
+}
+
+const isNested = (value: Json) => value !== null && typeof value === "object";
+
+function isRecord(value: unknown): value is JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// ----------------------------------------------------------------- Showing
+
+/** The settings that the others allow to be seen right now. */
+export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
+  const settings = settingsOf(schema);
+  const isShown = ({ field }: Setting, asking: string[] = []): boolean => {
+    const { showWhen } = field;
+    if (!showWhen) return true;
+    const other = settings.find(({ name }) => name === showWhen.setting);
+    if (!other || asking.includes(other.name)) return true;
+    const value = form.values[other.name];
+    return (
+      isShown(other, [...asking, other.name]) &&
+      showWhen.values.some((wanted) => String(wanted) === String(value))
+    );
+  };
+  return settings.filter((setting) => isShown(setting));
+}
+
+/** Where a message can be shown: the place of every field on the screen. */
+export function placesOf(
+  schema: DescribedSchema,
+  form: Form,
+  place = "",
+): string[] {
+  return shownSettings(schema, form).flatMap((setting) => {
+    const own = placeIn(place, setting.name);
+    const value = form.values[setting.name];
+    if (setting.field.kind !== "list") return [own];
+    return [
+      own,
+      ...(value as ListItem[]).flatMap((item, index) =>
+        placesOf(setting.schema.items ?? {}, item.form, placeIn(own, index)),
+      ),
+    ];
+  });
+}
+
+/**
+ * Sorts messages by the field they are shown under. One that belongs to no field
+ * on the screen comes under `null`, so that it is never lost.
+ */
+export function sortProblems(
+  problems: FormProblem[],
+  places: string[],
+): Map<string | null, string[]> {
+  const sorted = new Map<string | null, string[]>();
+  for (const { setting, message } of problems) {
+    const place =
+      places
+        .filter((at) => setting === at || setting?.startsWith(`${at}.`))
+        .sort((a, b) => b.length - a.length)[0] ?? null;
+    const others = sorted.get(place) ?? [];
+    if (!others.includes(message)) sorted.set(place, [...others, message]);
+  }
+  return sorted;
+}
+
+// ------------------------------------------------------------------ Saving
+
+/**
+ * Makes settings out of the form. The values of settings that are not shown are
+ * left out, because nobody could see or mend them.
+ */
+export function saveForm(
+  schema: DescribedSchema,
+  form: Form,
+  idOf: (stepName: string) => string | undefined,
+): JsonObject {
+  return settingsFrom(schema, form, (text) => withStepIds(text, idOf));
+}
+
+function settingsFrom(
+  schema: DescribedSchema,
+  form: Form,
+  toIds: Translate,
+): JsonObject {
+  const required = (schema.required ?? []) as Json[];
+  const settings = shownSettings(schema, form).flatMap((setting) => {
+    const value = form.values[setting.name] ?? "";
+    const saved = savedValue(setting, value, toIds);
+    // An empty text only counts for a setting that expects one.
+    const isMissing =
+      saved === undefined ||
+      (saved === "" &&
+        schema.properties !== undefined &&
+        setting.schema.default === undefined &&
+        !required.includes(setting.name));
+    return isMissing ? [] : [[setting.name, saved] as const];
+  });
+  return { ...form.hidden, ...Object.fromEntries(settings) };
+}
+
+function savedValue(
+  { schema, field }: Setting,
+  value: FormValue,
+  toIds: Translate,
+): Json | undefined {
+  switch (field.kind) {
+    case "yes-no":
+      return value === true;
+    case "number": {
+      const text = toIds(String(value).trim());
+      return /^-?(\d+\.?\d*|\.\d+)$/.test(text)
+        ? Number(text)
+        : text || undefined;
+    }
+    case "name-and-value":
+      return recordOf(value as Row[], toIds);
+    case "json":
+      return jsonFrom(value as JsonValue, toIds);
+    case "list":
+      return (value as ListItem[]).map(({ form }) => {
+        const saved = settingsFrom(schema.items ?? {}, form, toIds);
+        return schema.items?.properties ? saved : (saved[ITSELF] ?? "");
+      });
+    default:
+      return toIds(value as string);
+  }
+}
+
+const isBlank = ({ name, value }: Row) =>
+  name.trim() === "" && value.trim() === "";
+
+const recordOf = (rows: Row[], toIds: Translate): JsonObject =>
+  Object.fromEntries(
+    rows
+      .filter((row) => !isBlank(row))
+      .map(({ name, value, saved }) => [name.trim(), saved ?? toIds(value)]),
+  );
+
+function jsonFrom(
+  { mode, rows, text, isData }: JsonValue,
+  toIds: Translate,
+): Json | undefined {
+  if (mode === "fields") {
+    const record = recordOf(rows, toIds);
+    return Object.keys(record).length > 0 ? record : undefined;
+  }
+  if (text.trim() === "") return undefined;
+  // `problemsInForm` has refused a text that cannot be read.
+  return isData ? JSON.parse(toIds(text)) : toIds(text);
+}
+
+/** What would be lost by saving, so the person must mend it first. */
+export function problemsInForm(
+  schema: DescribedSchema,
+  form: Form,
+  place = "",
+): FormProblem[] {
+  return shownSettings(schema, form).flatMap(
+    ({ name, schema: inner, field }): FormProblem[] => {
+      const setting = placeIn(place, name);
+      const value = form.values[name];
+      if (field.kind === "name-and-value") {
+        return problemsInRows(setting, value as Row[]);
+      }
+      if (field.kind === "json") {
+        const { mode, rows, text, isData } = value as JsonValue;
+        if (mode === "fields") return problemsInRows(setting, rows);
+        return isData && text.trim() !== "" && !isJson(text)
+          ? [{ setting, message: "This is not correct JSON." }]
+          : [];
+      }
+      if (field.kind === "list") {
+        return (value as ListItem[]).flatMap((item, index) =>
+          problemsInForm(inner.items ?? {}, item.form, placeIn(setting, index)),
+        );
+      }
+      return [];
+    },
+  );
+}
+
+function problemsInRows(setting: string, rows: Row[]): FormProblem[] {
+  const names = rows
+    .filter((row) => !isBlank(row))
+    .map(({ name }) => name.trim());
+  const repeated = names.filter(
+    (name, index) => name !== "" && names.indexOf(name) < index,
+  );
+  return [
+    ...(names.includes("")
+      ? [{ setting, message: "Give each value a name." }]
+      : []),
+    ...[...new Set(repeated)].map((name) => ({
+      setting,
+      message: `Two of them have the name “${name}”.`,
+    })),
+  ];
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

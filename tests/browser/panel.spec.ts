@@ -1,0 +1,420 @@
+import type { Page } from "@playwright/test";
+import {
+  addRun,
+  addWorkflow,
+  aStep,
+  openPage,
+  openPanel,
+  pickerOf,
+  save,
+  savedStep,
+} from "./panels";
+import { address } from "./settings";
+import { expect, test, workspaceOf } from "./setup";
+
+test("the picker shows what the latest runs gave, and writes it", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("kiran");
+  const steps = [
+    aStep("form", "google-form"),
+    aStep("ask", "http-request", { method: "GET", url: "https://a.example" }),
+    aStep("large", "code", { code: "return 1;" }),
+    aStep("if", "condition"),
+  ];
+  const workflow = await addWorkflow(
+    database,
+    await workspaceOf(database, "kiran"),
+    steps.slice(0, 3),
+  );
+  await addRun(
+    database,
+    workflow,
+    "form",
+    [{ responses: { Name: "Asha", "Phone no.": "98200", "A < B": "yes" } }],
+    { large: { kind: "file", key: "runs/1/large.json", count: 1 } },
+  );
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/samples?")) reads.push(request.url());
+  });
+  await openPage(page, { ...workflow, steps });
+  expect(reads).toEqual([]);
+
+  const panel = await openPanel(page, "CONDITION_1");
+  const picker = pickerOf(page);
+  const field = panel.getByLabel("Field", { exact: true });
+  await field.click();
+  await expect(
+    picker.getByRole("button", { name: /GOOGLE_FORM_1/ }),
+  ).toBeVisible();
+  // All steps are asked for together.
+  expect(new URL(reads[0] ?? "").searchParams.getAll("step")).toEqual([
+    "form",
+    "ask",
+    "large",
+  ]);
+
+  // It stands beside the panel, and does not cover it.
+  const [side, dialog] = [
+    await picker.boundingBox(),
+    await panel.boundingBox(),
+  ];
+  expect(side?.x).toBeGreaterThan((dialog?.x ?? 0) + (dialog?.width ?? 0));
+
+  // The keys belong to the picker after `@<`. The person never leaves the field.
+  await field.pressSequentially("Call @<");
+  await field.press("ArrowDown");
+  await field.press("Enter");
+  await expect(
+    picker.getByText("Run the workflow once to see all fields."),
+  ).toBeVisible();
+  await field.press("Escape");
+  await expect(
+    picker.getByRole("button", { name: /GOOGLE_FORM_1/ }),
+  ).toBeVisible();
+
+  await field.pressSequentially("google_form_1.resp");
+  await expect(picker.getByText("Asha", { exact: true })).toBeVisible();
+  const blocked = picker.getByRole("button", { name: /^A < B/ });
+  await expect(blocked).toBeDisabled();
+  await expect(blocked).toContainText("A name with < or > cannot be used.");
+  await field.pressSequentially("onses.ph");
+  await expect(picker.getByText("98200", { exact: true })).toBeVisible();
+  await field.press("Enter");
+  await expect(field).toHaveValue("Call @<GOOGLE_FORM_1.responses.Phone no.>@");
+  await expect(field).toBeFocused();
+
+  // With the mouse, into another field.
+  const value = panel.getByLabel("Value", { exact: true });
+  await value.click();
+  await expect(picker).toHaveCount(1);
+  await picker.getByRole("button", { name: /CODE_1/ }).click();
+  await expect(
+    picker.getByText("The last output is too large to show here."),
+  ).toBeVisible();
+  await picker.getByRole("button", { name: /^Result/ }).click();
+  await expect(value).toHaveValue("@<CODE_1.result>@");
+
+  await save(panel);
+  // The ids are saved, so a new name of a step changes nothing.
+  expect((await savedStep(page, "if")).settings).toMatchObject({
+    value: "Call @<form.responses.Phone no.>@",
+    compareTo: "@<large.result>@",
+  });
+});
+
+test("a formula and code get the values they use by a short name", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("nila");
+  await openPage(page, {
+    steps: [
+      aStep("hook", "webhook-trigger"),
+      aStep("sum", "calculator"),
+      aStep("code", "code"),
+    ],
+  });
+  let panel = await openPanel(page, "CALCULATOR_1");
+  const picker = pickerOf(page);
+  const pickBody = async () => {
+    await picker.getByRole("button", { name: /WEBHOOK_TRIGGER_1/ }).click();
+    await picker.getByRole("button", { name: /^Request body/ }).click();
+  };
+  const formula = panel.getByRole("textbox", { name: "Expression" });
+  const insert = panel.getByRole("button", { name: /^Insert a field/ });
+  await insert.click();
+  await pickBody();
+  await panel.getByRole("button", { name: "×" }).click();
+  await panel.getByRole("button", { name: "2", exact: true }).click();
+  await panel.getByRole("button", { name: "+", exact: true }).click();
+  await insert.click();
+  await pickBody();
+  // The person goes on typing where the name was written.
+  await expect(picker).toHaveCount(0);
+  await expect(formula).toBeFocused();
+  // The same field twice is one value.
+  await expect(formula).toHaveValue("body * 2 + body");
+  const values = panel.getByRole("group", { name: "Values" });
+  await expect(values.getByLabel("Value of body")).toHaveValue(
+    "@<WEBHOOK_TRIGGER_1.body>@",
+  );
+
+  const name = values.getByLabel("Name of body");
+  await name.fill("2nd");
+  await expect(values.getByText(/^Use letters/)).toBeVisible();
+  await name.fill("price");
+  await name.press("Enter");
+  await expect(formula).toHaveValue("price * 2 + price");
+  await save(panel);
+  expect((await savedStep(page, "sum")).settings).toEqual({
+    formula: "price * 2 + price",
+    values: { price: "@<hook.body>@" },
+  });
+
+  // Without its value the formula cannot be calculated, and the panel says so.
+  await openPanel(page, "CALCULATOR_1");
+  await values.getByRole("button", { name: "Remove price" }).click();
+  await expect(values).toBeHidden();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByText(/price/).last()).toBeVisible();
+  await expect(panel).toBeVisible();
+  await formula.fill("1 + 1");
+  await save(panel);
+
+  panel = await openPanel(page, "CODE_1");
+  const code = panel.getByRole("textbox", { name: "Code" });
+  await code.fill("return ");
+  await pickBody();
+  await expect(code).toHaveValue("return input.body");
+  await save(panel);
+  expect((await savedStep(page, "code")).settings).toEqual({
+    code: "return input.body",
+    values: { body: "@<hook.body>@" },
+  });
+});
+
+test("the title renames the step", async ({ signedIn }) => {
+  const page = await signedIn("priya");
+  const steps = [
+    aStep("one", "format-text", { text: "a", change: "none" }),
+    { ...aStep("two", "manual-trigger"), name: "START" },
+  ];
+  await openPage(page, { steps });
+  const panel = await openPanel(page, "FORMAT_TEXT_1");
+  const rename = async (name: string) => {
+    if (await panel.getByTitle("Click to rename").isVisible()) {
+      await panel.getByTitle("Click to rename").click();
+    }
+    await panel.getByLabel("Node name").fill(name);
+    await panel.getByLabel("Node name").press("Enter");
+  };
+  await rename("नाम");
+  await expect(
+    panel.getByText(
+      "A name can have the letters A to Z, digits and _. Other letters cannot be used.",
+    ),
+  ).toBeVisible();
+  await rename("START");
+  await expect(
+    panel.getByText("You can't name two nodes the same"),
+  ).toBeVisible();
+  // Escape ends only the renaming.
+  await panel.getByLabel("Node name").press("Escape");
+  await expect(panel.getByTitle("Click to rename")).toHaveText("FORMAT_TEXT_1");
+
+  await rename("Welcome text");
+  const renamed = page.getByRole("dialog", { name: "Welcome_text" });
+  await save(renamed);
+  expect((await savedStep(page, "one")).name).toBe("Welcome_text");
+});
+
+test("closing asks before it throws changes away", async ({ signedIn }) => {
+  const page = await signedIn("tara");
+  await openPage(page, {
+    steps: [aStep("one", "format-text", { text: "a", change: "upper" })],
+  });
+  const panel = await openPanel(page, "FORMAT_TEXT_1");
+  const close = panel.getByRole("button", { name: "Close", exact: true });
+  await close.click();
+  await expect(panel).toBeHidden();
+
+  await openPanel(page, "FORMAT_TEXT_1");
+  await panel.getByLabel("Text", { exact: true }).fill("b");
+  await close.click();
+  const question = page.getByRole("alertdialog");
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(panel.getByLabel("Text", { exact: true })).toHaveValue("b");
+  await close.click();
+  await question.getByRole("button", { name: "Close without saving" }).click();
+  await expect(panel).toBeHidden();
+  expect((await savedStep(page, "one")).settings).toMatchObject({ text: "a" });
+});
+
+test("what is wrong is said under its field, and the panel stays open", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("uma");
+  await openPage(page, {
+    steps: [
+      aStep("ask", "http-request"),
+      aStep("if", "condition", {
+        value: "@<gone.body>@",
+        operator: "equals",
+        compareTo: "1",
+      }),
+    ],
+    problems: [
+      {
+        stepId: "if",
+        setting: "value",
+        kind: "reference",
+        message: "The step it reads from is gone",
+      },
+    ],
+  });
+  // Found by the editor, so it is there from the beginning.
+  let panel = await openPanel(page, "CONDITION_1");
+  const field = panel.getByLabel("Field", { exact: true });
+  await expect(field).toHaveAccessibleDescription(/reads from is gone/);
+  await field.fill("1");
+  await expect(panel.getByText("reads from is gone")).toBeHidden();
+  await save(panel);
+
+  panel = await openPanel(page, "HTTP_REQUEST_1");
+  const url = panel.getByLabel("Endpoint URL");
+  await url.fill("example.com");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(url).toHaveAccessibleDescription(/must start with https:/);
+  await expect(url).toHaveAttribute("aria-invalid", "true");
+  await url.fill("https://example.com");
+
+  // Nothing that was typed is lost when the session has ended.
+  await page.context().clearCookies();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByRole("alert")).toContainText("You are signed out.");
+  await expect(url).toHaveValue("https://example.com");
+});
+
+const clipboard = (page: Page) =>
+  page.evaluate<string>("navigator.clipboard.readText()");
+
+test("a webhook shows its address, and can get a new one", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("vikram");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const form = aStep("form", "google-form");
+  const later = { ...aStep("later", "webhook-trigger") };
+  const workflow = await addWorkflow(
+    database,
+    await workspaceOf(database, "vikram"),
+    [form],
+  );
+  const tokenNow = async () => {
+    const where = { workflowId: workflow.workflowId };
+    return (await database.trigger.findFirstOrThrow({ where })).webhookToken;
+  };
+  await openPage(page, { ...workflow, steps: [form, later] });
+
+  let panel = await openPanel(page, "WEBHOOK_TRIGGER_1");
+  await expect(
+    panel.getByText("Publish the workflow once to get its address."),
+  ).toBeVisible();
+  await save(panel);
+
+  panel = await openPanel(page, "GOOGLE_FORM_1");
+  const url = panel.getByLabel("Webhook URL", { exact: true });
+  const old = await tokenNow();
+  await expect(url).toHaveValue(new RegExp(`^https://[a-z.]+/.*${old}`));
+  const steps = panel.getByRole("listitem");
+  await expect(steps).toHaveCount(3);
+  await panel.getByRole("button", { name: "Copy script" }).click();
+  await expect.poll(() => clipboard(page)).toContain(await url.inputValue());
+
+  await panel.getByRole("button", { name: "Make a new address" }).click();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText("stops working at once");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  expect(await tokenNow()).toBe(old);
+  await panel.getByRole("button", { name: "Make a new address" }).click();
+  await question.getByRole("button", { name: "Make a new address" }).click();
+  await expect(url).not.toHaveValue(new RegExp(old));
+  const fresh = await tokenNow();
+  await expect(url).toHaveValue(new RegExp(fresh));
+  await expect(panel.locator("pre")).toContainText(fresh);
+});
+
+test("a trigger that watches something says why it is silent", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("dev");
+  // No node of the app watches anything yet.
+  await page.route("**/triggers/watch", (route) =>
+    route.fulfill({
+      json: {
+        trigger: { webhook: null, failures: 3, error: "Sign in again" },
+      },
+    }),
+  );
+  await openPage(page, {
+    steps: [aStep("watch", "watcher")],
+    nodes: [
+      {
+        type: "watcher",
+        version: 1,
+        name: "Watcher",
+        description: "",
+        icon: "circle",
+        isLatest: true,
+        connection: null,
+        start: "check",
+        input: { type: "object", properties: {} },
+        output: { type: "object", properties: {} },
+      } as never,
+    ],
+  });
+  const panel = await openPanel(page, "WATCHER_1");
+  await expect(panel.getByRole("alert")).toContainText(
+    "Sign in again It has failed 3 times in a row.",
+  );
+});
+
+test("the routes of the panel keep to the person's own workspace", async ({
+  signedIn,
+  database,
+  request,
+}) => {
+  const owner = await signedIn("leela");
+  const stranger = await signedIn("zara");
+  const form = aStep("form", "google-form");
+  const workspaceId = await workspaceOf(database, "leela");
+  const workflow = await addWorkflow(database, workspaceId, [form]);
+  await addRun(database, workflow, "form", [{ secret: "owner only" }]);
+  const base = `${address}/api/workflows/${workflow.workflowId}`;
+  const samples = `${base}/samples?step=form`;
+  const trigger = `${base}/triggers/form`;
+
+  const mine = await owner.request.get(samples);
+  expect(await mine.json()).toEqual({
+    given: {
+      form: {
+        fields: [{ path: "secret", name: "secret", example: "owner only" }],
+        isTooLarge: false,
+      },
+    },
+  });
+  const before = await (await owner.request.get(trigger)).json();
+  expect(before.trigger.webhook.address).toContain("https://");
+
+  for (const answer of [
+    await stranger.request.get(samples),
+    await stranger.request.get(trigger),
+    await stranger.request.post(trigger),
+  ]) {
+    expect(answer.status()).toBe(404);
+    expect(await answer.text()).not.toContain("owner only");
+  }
+  expect(await (await owner.request.get(trigger)).json()).toEqual(before);
+
+  // Signed out, every one of them sends the person to the login page.
+  const times = `${address}/api/next-times?cron=0+9+*+*+*`;
+  const check = `${address}/api/settings-check`;
+  for (const path of [samples, trigger, times]) {
+    const answer = await request.get(path, { maxRedirects: 0 });
+    expect(answer.status(), path).toBe(307);
+  }
+  for (const path of [trigger, check]) {
+    const answer = await request.post(path, { maxRedirects: 0 });
+    expect(answer.status(), path).toBe(307);
+  }
+
+  const wrong = await owner.request.post(check, { data: "nonsense" });
+  expect(wrong.status()).toBe(400);
+  const never = await owner.request.get(
+    `${address}/api/next-times?cron=0+0+31+2+*`,
+  );
+  expect(never.status()).toBe(400);
+});
