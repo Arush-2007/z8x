@@ -219,7 +219,7 @@ export function Note({
       className={cn(
         "rounded p-2 text-xs",
         isError
-          ? "bg-red-50 text-red-800"
+          ? "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300"
           : "bg-muted italic text-muted-foreground",
       )}
     >

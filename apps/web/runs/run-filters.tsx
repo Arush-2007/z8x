@@ -25,7 +25,7 @@ export function RunFilters({
               size="sm"
               variant={isActive ? "default" : "ghost"}
               className={cn(
-                "h-9 rounded-full px-4",
+                "h-9 rounded-full px-3",
                 !isActive && "text-muted-foreground",
               )}
             >

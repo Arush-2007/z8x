@@ -9,14 +9,25 @@ export const webhookKey = "a1".repeat(32);
 export const people = [
   "anna",
   "asha",
+  "bell",
+  "cut",
   "dark",
+  "doubt",
+  "ended",
+  "expired",
   "john",
+  "leela",
   "light",
+  "live",
   "maya",
+  "nina",
+  "numbers",
   "omar",
   "pages",
   "ravi",
   "size",
+  "sizes",
+  "stop",
 ] as const;
 export type Person = (typeof people)[number];
 export const emailOf = (person: Person) => `${person}@example.com`;

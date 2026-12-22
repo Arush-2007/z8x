@@ -1,0 +1,92 @@
+import { randomUUID } from "node:crypto";
+import { type Database, WORK_CHANNEL } from "@z8x/adapters/postgres";
+import { postgresRunStore } from "@z8x/adapters/postgres/runs";
+import type {
+  Adapters,
+  HttpRequest,
+  HttpResponse,
+  JsonObject,
+} from "@z8x/core/contracts";
+import { startRunLoop } from "@z8x/core/engine";
+import { nodes } from "@z8x/nodes";
+import type { publishReal } from "../real-workflow";
+import { databaseUrl } from "./settings";
+
+type Workflow = Awaited<ReturnType<typeof publishReal>>;
+
+/**
+ * Adds a run and wakes the workers. The tests share a database, so a run that no
+ * worker may take has another status than `queued`.
+ */
+export async function addRun(
+  database: Database,
+  { workspaceId, workflowId, workflowVersionId, startNode }: Workflow,
+  triggerData: JsonObject[],
+  more: Partial<Parameters<typeof changeRun>[2]> = {},
+): Promise<string> {
+  const { id } = await database.run.create({
+    data: {
+      workspaceId,
+      workflowId,
+      workflowVersionId,
+      startNode,
+      triggerData,
+      ...more,
+    },
+  });
+  await wake(database);
+  return id;
+}
+
+export const changeRun = (
+  database: Database,
+  id: string,
+  data: {
+    status?: "queued" | "succeeded" | "failed" | "paused" | "running";
+    createdAt?: Date;
+    startedAt?: Date;
+    finishedAt?: Date;
+    wakeAt?: Date;
+  },
+) => database.run.update({ where: { id }, data });
+
+const wake = (database: Database) =>
+  database.$queryRaw`SELECT pg_notify(${WORK_CHANNEL}, '')::text`;
+
+/**
+ * A real worker for the runs of all tests. What is sent to `https://<name>.test`
+ * goes to the function with that name.
+ */
+export function startWorker(
+  database: Database,
+  outside: Record<
+    string,
+    (request: HttpRequest) => Promise<Partial<HttpResponse>>
+  >,
+) {
+  const missing = {} as never;
+  const adapters: Adapters = {
+    runs: postgresRunStore(database, databaseUrl()),
+    http: {
+      async send(request) {
+        const name = new URL(request.url).hostname.split(".")[0] ?? "";
+        const answer = await outside[name]?.(request);
+        return { status: 200, headers: {}, body: null, ...answer };
+      },
+    },
+    connections: missing,
+    files: missing,
+    keys: missing,
+    triggers: missing,
+    code: missing,
+    memory: missing,
+  };
+  const loop = startRunLoop(
+    { adapters, nodes, workerId: randomUUID() },
+    { lookEveryMs: 500 },
+  );
+  return async () => {
+    loop.stop();
+    await loop.finished;
+  };
+}

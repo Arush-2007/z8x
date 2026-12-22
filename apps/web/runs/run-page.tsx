@@ -7,6 +7,7 @@ import {
   RotateCwIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
@@ -111,9 +112,11 @@ export function RunPage({
             </div>
 
             {run.status === "failed" && failed?.error && (
-              <div className="mt-6 rounded-md bg-red-50 p-4">
-                <p className="mb-2 text-sm font-medium text-red-900">Error</p>
-                <p className="break-words font-mono text-sm text-red-800">
+              <div className="mt-6 rounded-md bg-red-50 p-4 dark:bg-red-950/40">
+                <p className="mb-2 text-sm font-medium text-red-900 dark:text-red-200">
+                  Error
+                </p>
+                <p className="break-words font-mono text-sm text-red-800 dark:text-red-300">
                   {failed.error}
                 </p>
               </div>
@@ -149,6 +152,7 @@ const Notice = ({ children }: { children: ReactNode }) => (
 
 function RunAgainButton({ runId }: { runId: string }) {
   const { isPending, run } = useChange();
+  const router = useRouter();
   return (
     <Button
       variant="outline"
@@ -157,7 +161,13 @@ function RunAgainButton({ runId }: { runId: string }) {
       onClick={() =>
         run(
           () => runAgainAction(runId),
-          () => toast.success("Re-run started"),
+          (made) =>
+            toast.success("Re-run started", {
+              action: {
+                label: "Open",
+                onClick: () => router.push(`/executions/${made.runId}`),
+              },
+            }),
         )
       }
     >

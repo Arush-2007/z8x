@@ -51,7 +51,7 @@ export function StepRow({
       </div>
 
       {step.error && !isAsking && (
-        <p className="mt-2 break-words font-mono text-sm text-red-700">
+        <p className="mt-2 break-words font-mono text-sm text-red-700 dark:text-red-400">
           {step.error}
         </p>
       )}
@@ -145,7 +145,9 @@ function StepDataView({ step, data }: { step: StepLine; data: StepData }) {
               <div key={item.itemIndex} className="rounded-md border p-2">
                 <p className="mb-2 break-words text-sm">
                   <span className="font-medium">Item {item.itemIndex + 1}</span>{" "}
-                  <span className="font-mono text-red-700">{item.error}</span>
+                  <span className="font-mono text-red-700 dark:text-red-400">
+                    {item.error}
+                  </span>
                 </p>
                 <SentItemData item={item} />
               </div>
