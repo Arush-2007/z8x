@@ -17,7 +17,7 @@ import type { Database } from "./client";
 import { Prisma } from "./generated/client";
 import { addRunByHand, idOf, type StartAnswer } from "./runs-by-hand";
 import { jsonFor } from "./triggers/json";
-import { saveWorkflowVersion } from "./workflow-versions";
+import { OutdatedError, saveWorkflowVersion } from "./workflow-versions";
 
 const { sql } = Prisma;
 
@@ -121,16 +121,21 @@ export async function publishDraft(
   const ready = await prepareDraft(database, scope, options);
   if (!ready || "result" in ready) return ready;
   const { document } = ready;
-  const { nodes } = options;
+  const { nodes, revision } = options;
   try {
     const saved = await saveWorkflowVersion(database, {
       ...scope,
       document,
       isPrivate: false,
       nodes,
+      revision,
     });
     return saved && { result: "published", number: saved.number };
   } catch (error) {
+    // Another tab saved while this one was being checked.
+    if (error instanceof OutdatedError) {
+      return { result: "outdated", revision: error.newestRevision };
+    }
     if (!(error instanceof PublishError)) throw error;
     return {
       result: "refused",

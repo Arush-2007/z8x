@@ -128,6 +128,31 @@ test("a draft of 200 steps is checked fast enough for every save", () => {
   expect(performance.now() - start).toBeLessThan(1_000);
 });
 
+test("400 steps in one loop do not hold up the web app", () => {
+  const steps = Array.from({ length: 400 }, (_, n) =>
+    step(`s${n}`, "format-text", `FORMAT_TEXT_${n}`, { text: "Hello" }),
+  );
+  const lines = steps.map(({ id }, n) => ({
+    from: id,
+    to: `s${(n + 1) % steps.length}`,
+  }));
+  const draft = workflowDraft.parse({ inputs: [], steps, lines });
+  const start = performance.now();
+  const { problems } = checkDraft(draft, nodes);
+  // It took 4 seconds when every step looked for the whole loop.
+  expect(performance.now() - start).toBeLessThan(1_000);
+  expect(problems.filter(({ kind }) => kind === "line")).toEqual([
+    {
+      stepId: "s0",
+      setting: null,
+      kind: "line",
+      message: expect.stringMatching(
+        /^“FORMAT_TEXT_0”, .*“FORMAT_TEXT_399” make a loop, so they would never end\.$/,
+      ),
+    },
+  ]);
+});
+
 test("the browser can use the names and references without loading zod", async () => {
   const { metafile } = await build({
     stdin: {

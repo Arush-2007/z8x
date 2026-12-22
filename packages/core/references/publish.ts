@@ -228,15 +228,19 @@ class Graph {
         );
       }
     }
+    const inLoop = new Set<string>();
     for (const { id, name } of this.draft.steps) {
+      if (inLoop.has(id)) continue;
       const after = reach(id, this.after);
       if (!after.has(id)) continue;
-      // Steps in one loop all give the same text, so it is reported once.
+      // The loop is everything that comes both after this step and before it.
+      const before = reach(id, this.before);
       const loop = this.draft.steps.filter(
-        (step) => after.has(step.id) && reach(step.id, this.after).has(id),
+        (step) => after.has(step.id) && before.has(step.id),
       );
+      for (const step of loop) inLoop.add(step.id);
       add(
-        loop[0]?.id ?? id,
+        id,
         loop.length === 1
           ? `“${name}” is joined to itself, so it would never end.`
           : `${loop.map((step) => `“${step.name}”`).join(", ")} make a loop, so they would never end.`,

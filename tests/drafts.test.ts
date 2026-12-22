@@ -207,6 +207,40 @@ test("does not publish a revision that the editor no longer shows", async () => 
   expect(version?.document).toMatchObject(greeting("Bye"));
 });
 
+test("an older revision never goes live over a newer one", async () => {
+  const scope = await makeWorkflow();
+  // Holds the first tab after it has read and checked the draft, and before it
+  // saves the version.
+  let goOn = () => {};
+  const held = new Promise<void>((resolve) => {
+    goOn = resolve;
+  });
+  let isHeld = false;
+  const slow = new Proxy(db(), {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      if (key !== "$transaction") return value.bind(target);
+      return async (...args: unknown[]) => {
+        isHeld = true;
+        await held;
+        return Reflect.apply(value, target, args);
+      };
+    },
+  });
+  const first = publishDraft(slow, scope, { revision: 0, nodes });
+  await until(() => isHeld);
+
+  await save(scope, 0, greeting("Newer"));
+  expect(await publish(scope, 1)).toEqual({ result: "published", number: 1 });
+  goOn();
+  expect(await first).toEqual({ result: "outdated", revision: 1 });
+  expect((await versions(scope)).map(({ document }) => document)).toEqual([
+    expect.objectContaining({ steps: greeting("Newer").steps }),
+  ]);
+  expect(await readDraft(db(), scope)).toMatchObject({ hasChanges: false });
+});
+
 test("gives the problems of a draft instead of publishing it", async () => {
   const draft = greeting("@<gone.text>@");
   draft.steps.push({
