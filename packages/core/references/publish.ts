@@ -5,7 +5,9 @@ import type {
 } from "../contracts/workflow";
 import type { AnyNode } from "../node-format/define-node";
 import type { NodeList } from "../node-format/node-list";
-import { INPUTS, referencesIn } from "./reference";
+import { checkSettings } from "./check-settings";
+import { INPUTS, type Reference, referencesIn, textsIn } from "./reference";
+import { isStepName } from "./step-names";
 
 /** Why a workflow cannot be published, in words for the person who built it. */
 export class PublishError extends Error {
@@ -13,6 +15,37 @@ export class PublishError extends Error {
   constructor(readonly problems: string[]) {
     super(problems.join("\n"));
   }
+}
+
+/** Something wrong with a draft, in words for the person who builds it. */
+export interface DraftProblem {
+  /** Null when it is about the workflow as a whole. */
+  stepId: string | null;
+  /** Where in the step's settings, such as `cases.0.value`, or null. */
+  setting: string | null;
+  /** `never-runs` is only a warning. Every other kind stops the publishing. */
+  kind: "setting" | "reference" | "line" | "never-runs";
+  message: string;
+}
+
+export const stopsPublishing = ({ kind }: DraftProblem): boolean =>
+  kind !== "never-runs";
+
+export interface DraftCheck {
+  problems: DraftProblem[];
+  /** The ways out of each step, by step id. Empty for a step with one way out. */
+  branches: Record<string, { id: string; name: string }[]>;
+}
+
+/** Finds everything wrong with a draft, also while it is far from ready. */
+export function checkDraft(draft: WorkflowDraft, nodes: NodeList): DraftCheck {
+  const graph = new Graph(draft, nodes);
+  return {
+    problems: problemsIn(draft, graph),
+    branches: Object.fromEntries(
+      draft.steps.map(({ id }) => [id, graph.namedBranchesOf(id)]),
+    ),
+  };
 }
 
 /**
@@ -24,51 +57,130 @@ export function prepareVersion(
   draft: WorkflowDraft,
   nodes: NodeList,
 ): PublishedWorkflow {
-  const graph = new Graph(draft, nodes);
-  const problems = new Set<string>();
+  const problems = problemsIn(draft, new Graph(draft, nodes)).filter(
+    stopsPublishing,
+  );
+  if (problems.length > 0) {
+    throw new PublishError([
+      ...new Set(problems.map(({ message }) => message)),
+    ]);
+  }
+
   const usedBy = new Map<string, Set<string>>();
-
-  for (const problem of graph.brokenLines()) problems.add(problem);
-
   for (const step of draft.steps) {
-    const node = nodes.find(step.type, step.version);
-    if (!node) {
-      problems.add(
-        `“${step.name}” uses the node “${step.type}” version ${step.version}, which does not exist.`,
-      );
-    }
-    for (const name of node?.neverFilled ?? []) {
-      if (referencesIn(step.settings[name]).length > 0) {
-        problems.add(
-          `“${step.name}” has a reference inside its setting “${name}”, which is never filled in. Put the reference in a setting of its own, and use that one there.`,
-        );
-      }
-    }
-    for (const { stepId, path } of referencesIn(step.settings)) {
-      if (stepId === INPUTS) {
-        const known = draft.inputs.some(
-          ({ name }) => path === name || path.startsWith(`${name}.`),
-        );
-        if (!known) {
-          problems.add(
-            `“${step.name}” uses the workflow input “${path}”, which does not exist.`,
-          );
-        }
-        continue;
-      }
-      const problem = graph.problemWith(stepId, step);
-      if (problem) problems.add(problem);
+    for (const { stepId } of referencesIn(step.settings)) {
+      if (stepId === INPUTS) continue;
       usedBy.set(stepId, (usedBy.get(stepId) ?? new Set()).add(step.id));
     }
   }
-
-  if (problems.size > 0) throw new PublishError([...problems]);
   return {
     ...draft,
     usedBy: Object.fromEntries(
       [...usedBy].map(([stepId, users]) => [stepId, [...users]]),
     ),
   };
+}
+
+function problemsIn(draft: WorkflowDraft, graph: Graph): DraftProblem[] {
+  const problems = [
+    ...graph.brokenLines(),
+    ...wrongNames(draft),
+    ...draft.steps.flatMap((step) => problemsOf(step, draft, graph)),
+    ...graph.neverReached().map(
+      ({ id, name }): DraftProblem => ({
+        stepId: id,
+        setting: null,
+        kind: "never-runs",
+        message: `“${name}” never runs, because no trigger leads to it.`,
+      }),
+    ),
+  ];
+  // The same line drawn twice, or a reference repeated in one text, is one problem.
+  return [
+    ...new Map(
+      problems.map((problem) => [JSON.stringify(problem), problem]),
+    ).values(),
+  ];
+}
+
+/** References are shown with names, so two equal names could not be told apart. */
+function wrongNames({ steps }: WorkflowDraft): DraftProblem[] {
+  const seen = new Set<string>();
+  return steps.flatMap(({ id, name }): DraftProblem[] => {
+    const isRepeated = seen.has(name);
+    seen.add(name);
+    if (!isRepeated && isStepName(name)) return [];
+    const message = isRepeated
+      ? `Two steps have the name “${name}”. Give each its own name.`
+      : `“${name}” cannot be the name of a step. Use only letters, digits and _.`;
+    return [{ stepId: id, setting: null, kind: "setting", message }];
+  });
+}
+
+function problemsOf(
+  step: WorkflowStep,
+  draft: WorkflowDraft,
+  graph: Graph,
+): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  const add = (
+    kind: DraftProblem["kind"],
+    setting: string | null,
+    message: string,
+  ) => problems.push({ stepId: step.id, setting, kind, message });
+
+  const node = graph.nodeOf(step.id);
+  if (!node) {
+    add(
+      "setting",
+      null,
+      `“${step.name}” uses the node “${step.type}” version ${step.version}, which does not exist.`,
+    );
+  }
+  for (const name of node?.neverFilled ?? []) {
+    if (referencesIn(step.settings[name]).length > 0) {
+      add(
+        "reference",
+        name,
+        `“${step.name}” has a reference inside its setting “${name}”, which is never filled in. Put the reference in a setting of its own, and use that one there.`,
+      );
+    }
+  }
+  for (const { place, text } of textsIn(step.settings)) {
+    for (const reference of referencesIn(text)) {
+      const problem = problemWith(reference, step, draft, graph);
+      if (problem) add("reference", place, problem);
+    }
+  }
+  for (const { setting, message } of node
+    ? checkSettings(node, step.settings)
+    : []) {
+    // The same words as for a trigger, whose settings are checked once more
+    // with the workflow's own inputs filled in.
+    add(
+      "setting",
+      setting,
+      setting === null
+        ? `“${step.name}” has wrong settings: ${message}`
+        : `“${step.name}” has a wrong setting “${setting}”: ${message}`,
+    );
+  }
+  return problems;
+}
+
+function problemWith(
+  { stepId, path }: Reference,
+  user: WorkflowStep,
+  { inputs }: WorkflowDraft,
+  graph: Graph,
+): string | null {
+  if (stepId !== INPUTS) return graph.problemWith(stepId, user);
+  const known = inputs.some(
+    ({ name }) => path === name || path.startsWith(`${name}.`),
+  );
+  return known
+    ? null
+    : `“${user.name}” uses the workflow input “${path}”, which does not exist.`;
 }
 
 class Graph {
@@ -93,11 +205,14 @@ class Graph {
   }
 
   /** Lines that could never be followed, or never stop being followed. */
-  brokenLines(): string[] {
-    const problems: string[] = [];
+  brokenLines(): DraftProblem[] {
+    const problems: DraftProblem[] = [];
+    const add = (stepId: string, message: string) =>
+      problems.push({ stepId, setting: null, kind: "line", message });
     for (const { from, to, branch } of this.draft.lines) {
       if (this.nodeOf(to)?.start) {
-        problems.push(
+        add(
+          to,
           `“${this.nameOf(to)}” starts the workflow, so no line can lead into it.`,
         );
       }
@@ -105,7 +220,8 @@ class Graph {
       if (!node) continue;
       const branches = this.branchesOf(from);
       if (branch === null ? branches.length > 0 : !branches.includes(branch)) {
-        problems.push(
+        add(
+          from,
           branch === null
             ? `The line from “${this.nameOf(from)}” to “${this.nameOf(to)}” must say which branch it leaves by.`
             : `The line from “${this.nameOf(from)}” to “${this.nameOf(to)}” leaves by the branch “${branch}”, which does not exist.`,
@@ -119,13 +235,32 @@ class Graph {
       const loop = this.draft.steps.filter(
         (step) => after.has(step.id) && reach(step.id, this.after).has(id),
       );
-      problems.push(
+      add(
+        loop[0]?.id ?? id,
         loop.length === 1
           ? `“${name}” is joined to itself, so it would never end.`
           : `${loop.map((step) => `“${step.name}”`).join(", ")} make a loop, so they would never end.`,
       );
     }
     return problems;
+  }
+
+  /** The steps that no trigger leads to. */
+  neverReached(): WorkflowStep[] {
+    const reached = new Set<string>();
+    for (const { id } of this.draft.steps) {
+      if (!this.nodeOf(id)?.start || reached.has(id)) continue;
+      reached.add(id);
+      for (const after of reach(id, this.after)) reached.add(after);
+    }
+    return this.draft.steps.filter(({ id }) => !reached.has(id));
+  }
+
+  /** The ways out of a step, with what people call them. */
+  namedBranchesOf(stepId: string): { id: string; name: string }[] {
+    const settings = this.steps.get(stepId)?.settings ?? {};
+    const names = this.nodeOf(stepId)?.branchNames?.(settings) ?? {};
+    return this.branchesOf(stepId).map((id) => ({ id, name: names[id] ?? id }));
   }
 
   /** Why `user` cannot refer to the step `sourceId`, or null if it can. */
@@ -168,7 +303,7 @@ class Graph {
     return this.steps.get(stepId)?.name ?? stepId;
   }
 
-  private nodeOf(stepId: string): AnyNode | undefined {
+  nodeOf(stepId: string): AnyNode | undefined {
     const step = this.steps.get(stepId);
     return step && this.nodes.find(step.type, step.version);
   }

@@ -67,7 +67,7 @@ test("many schedules that are due together all start", async () => {
     database(),
     { workspaceId },
     Object.fromEntries(
-      Array.from({ length: 250 }, (_, n) => [`daily-${n}`, daily]),
+      Array.from({ length: 250 }, (_, n) => [`daily_${n}`, daily]),
     ),
   );
   await makeDue(scope, 1000);

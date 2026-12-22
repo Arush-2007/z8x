@@ -36,12 +36,17 @@ const workflowInput = z.object({
   value: z.json(),
 });
 
+/** Where each step is on the canvas, by step id. The engine never reads it. */
+const layout = z.record(stepId, z.object({ x: z.number(), y: z.number() }));
+
 /** What the editor saves as a draft. */
 export const workflowDraft = z
   .object({
     inputs: z.array(workflowInput),
     steps: z.array(workflowStep),
     lines: z.array(workflowLine),
+    /** Missing in older drafts, and for steps that nobody has placed yet. */
+    layout: layout.optional(),
   })
   .superRefine(({ steps, lines }, context) => {
     const ids = new Set<string>();

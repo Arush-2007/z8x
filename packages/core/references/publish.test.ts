@@ -5,7 +5,7 @@ import {
   workflowDraft,
 } from "../contracts";
 import { type AnyNode, defineNode, nodeList, z } from "../node-format";
-import { PublishError, prepareVersion } from "./publish";
+import { checkDraft, PublishError, prepareVersion } from "./publish";
 
 /** What only a screen needs. */
 const picture = { description: "Only for tests", icon: "circle" };
@@ -17,6 +17,7 @@ function action(
   items: AnyNode["items"],
   more: Pick<AnyNode, "neverFilled"> & {
     branches?: string[] | ((settings: JsonObject) => string[]);
+    branchNames?: (settings: JsonObject) => Record<string, string>;
   } = {},
 ) {
   return defineNode({
@@ -50,6 +51,7 @@ const nodes = nodeList({
   condition: action("condition", "one", { branches: ["true", "false"] }),
   switch: action("switch", "one", {
     branches: (settings) => Object.keys(settings.cases ?? {}),
+    branchNames: () => ({ paid: "Paid in full" }),
   }),
   calculate: action("calculate", "one", { neverFilled: ["formula"] }),
 });
@@ -263,4 +265,95 @@ test("refuses a line that leaves by a branch the node does not have", () => {
   expect(withCases("form:true > send")).toEqual([
     "The line from “form” to “send” leaves by the branch “true”, which does not exist.",
   ]);
+});
+
+test("a draft without a layout is still a draft, and one with it can be published", () => {
+  const workflow = draft({ form: ["form"] });
+  expect(workflow).not.toHaveProperty("layout");
+  const placed = workflowDraft.parse({
+    ...workflow,
+    layout: { form: { x: -12.5, y: 40 }, gone: { x: 0, y: 0 } },
+  });
+  expect(prepareVersion(placed, nodes).layout).toEqual(placed.layout);
+  expect(
+    workflowDraft.safeParse({ ...workflow, layout: { form: { x: "1" } } })
+      .success,
+  ).toBe(false);
+});
+
+test("each problem says where it is, and what kind it is", () => {
+  const workflow = draft(
+    {
+      form: ["form"],
+      a: ["send", "@<gone.x>@ and @<gone.x>@"],
+      b: ["send"],
+      form2: ["form"],
+      alone: ["send"],
+      after: ["send"],
+    },
+    "form > a > form2",
+    "form:maybe > b",
+    "alone > after",
+  );
+  const at = (stepId: string, setting: string | null, kind: string) =>
+    expect.objectContaining({ stepId, setting, kind });
+  expect(checkDraft(workflow, nodes).problems).toEqual([
+    at("form2", null, "line"),
+    at("form", null, "line"),
+    at("a", "nested.0.text", "reference"),
+    {
+      stepId: "alone",
+      setting: null,
+      kind: "never-runs",
+      message: "“alone” never runs, because no trigger leads to it.",
+    },
+    at("after", null, "never-runs"),
+  ]);
+});
+
+test("a step that never runs is only a warning", () => {
+  const workflow = draft({ form: ["form"], alone: ["send"] });
+  expect(checkDraft(workflow, nodes).problems).toHaveLength(1);
+  expect(problems(workflow)).toEqual([]);
+});
+
+test("refuses two steps with one name, and a name that references cannot hold", () => {
+  const workflow = draft(
+    { form: ["form"], a: ["send"], b: ["send"] },
+    "form > a > b",
+  );
+  const [, a, b] = workflow.steps;
+  if (!a || !b) throw new Error("There are three steps");
+  b.name = "a";
+  expect(problems(workflow)).toEqual([
+    "Two steps have the name “a”. Give each its own name.",
+  ]);
+  b.name = "Unpaid bills";
+  expect(problems(workflow)).toEqual([
+    "“Unpaid bills” cannot be the name of a step. Use only letters, digits and _.",
+  ]);
+});
+
+test("gives the branches of each step with their names", () => {
+  const workflow = draft({
+    form: ["form"],
+    check: ["condition"],
+    sort: ["switch"],
+    odd: ["missing"],
+  });
+  for (const step of workflow.steps) {
+    if (step.id === "sort") step.settings = { cases: { paid: 1, due: 2 } };
+  }
+  expect(checkDraft(workflow, nodes).branches).toEqual({
+    form: [],
+    check: [
+      { id: "true", name: "true" },
+      { id: "false", name: "false" },
+    ],
+    sort: [
+      { id: "paid", name: "Paid in full" },
+      { id: "due", name: "due" },
+    ],
+    odd: [],
+  });
 });
