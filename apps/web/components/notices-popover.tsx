@@ -2,6 +2,7 @@
 
 import type { Notice } from "@z8x/adapters/postgres";
 import Link from "next/link";
+import { events } from "../runs/events/texts";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import type { MenuProps } from "./use-menu";
 
@@ -103,7 +104,7 @@ function wordsOf(notice: Notice): {
       return {
         href: `/workflows/${notice.workflowId}`,
         title: `${notice.workflowName} is paused`,
-        text: "It paused itself after ten failures in a row. Its new runs wait until someone resumes it.",
+        text: "It paused itself after ten failures in a row. Its runs wait until someone resumes it, and events that arrive are kept.",
       };
     case "check-failed":
       return {
@@ -112,11 +113,21 @@ function wordsOf(notice: Notice): {
         text: notice.error ?? "What it watches cannot be read.",
         isError: true,
       };
+    case "events-kept": {
+      const { count, isFull, workflowId } = notice;
+      return {
+        href: `/executions?status=kept&workflow=${workflowId}`,
+        title: `${notice.workflowName}: ${events(count)} kept`,
+        text: isFull
+          ? "No more can be kept, so later ones are lost. Run or discard some."
+          : "They arrived while the workflow was stopped. Look at them, and run or discard them.",
+      };
+    }
     case "limit-reached":
       return {
         href: "/executions",
         title: "This month's runs are used up",
-        text: `All ${notice.runsPerMonth.toLocaleString("en")} runs of this month are used. No new run starts before next month.`,
+        text: `All ${notice.runsPerMonth.toLocaleString("en")} runs of this month are used. No new run starts before next month. Events that arrive are kept until then.`,
       };
   }
 }

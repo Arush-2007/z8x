@@ -8,7 +8,7 @@ import { formatDuration } from "./format-duration";
 import { addressOf, type RunFilter } from "./run-address";
 import { RunStatusIcon } from "./status-icon";
 import { TestBadge } from "./test-badge";
-import { HELD_BECAUSE, STATUS_NAMES } from "./words";
+import { STATUS_NAMES, whyHeld } from "./words";
 
 export function RunList({
   runs,
@@ -40,15 +40,16 @@ export function RunList({
 }
 
 function RunItem({ run }: { run: RunSummary }) {
-  const { status, held, startedAt, finishedAt, createdAt } = run;
+  const { status, startedAt, finishedAt, createdAt } = run;
   const when = formatDistanceToNow(startedAt ?? createdAt, { addSuffix: true });
+  const why = whyHeld(run);
   const details = [
     run.workflowName,
     startedAt ? `Started ${when}` : `Added ${when}`,
     ...(startedAt && finishedAt
       ? [`Took ${formatDuration(finishedAt.getTime() - startedAt.getTime())}`]
       : []),
-    ...(held ? [HELD_BECAUSE[held]] : []),
+    ...(why ? [why] : []),
   ];
   return (
     <Link href={`/executions/${run.id}`} prefetch={false}>

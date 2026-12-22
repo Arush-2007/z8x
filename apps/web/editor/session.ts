@@ -1,3 +1,4 @@
+import type { KeptEvents, PauseState } from "@z8x/adapters/postgres";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import type { DraftProblem } from "@z8x/core/references";
 import type { Outcome } from "../workflows/actions";
@@ -20,14 +21,14 @@ export interface EditorPage {
   isPublished: boolean;
   hasChanges: boolean;
   pause: Pause;
+  /** Events that arrived while it was stopped, and that wait for a person. */
+  events: KeptEvents | null;
   check: EditorCheck;
   /** The server's clock when it read this. */
   readAt: number;
 }
 
-export interface Pause {
-  pausedAt: Date | null;
-  pauseReason: string | null;
+export interface Pause extends PauseState {
   /** The last paid day, if it is over. Nothing runs then either. */
   planEnd: Date | null;
 }
@@ -50,6 +51,7 @@ export class EditorSession {
   readonly check: Value<ShownCheck>;
   readonly publication: Value<{ isPublished: boolean; hasChanges: boolean }>;
   readonly pause: Value<Pause>;
+  readonly events: Value<KeptEvents | null>;
   readonly staged = new Value<StagedNode[]>([]);
   readonly stepStates = new Value<StepStates>({});
   /** Why publishing or starting was refused, until the person closes it. */
@@ -83,6 +85,7 @@ export class EditorSession {
       hasChanges: page.hasChanges,
     });
     this.pause = new Value(page.pause);
+    this.events = new Value(page.events);
     this.saver = new Saver({
       revision: page.revision,
       draft: () => this.draft,
@@ -110,11 +113,23 @@ export class EditorSession {
     this.readAt = page.readAt;
     this.name.set(page.name);
     this.pause.set(page.pause);
+    this.events.set(page.events);
     if (this.saver.hasUnsaved || page.revision !== this.saver.revision) return;
     this.publication.set({
       isPublished: page.isPublished,
       hasChanges: page.hasChanges,
     });
+  }
+
+  /** What the server says after somebody paused or resumed the workflow. */
+  showPause({
+    pause,
+    events,
+  }: Pick<EditorPage, "events"> & {
+    pause: PauseState;
+  }): void {
+    this.pause.set({ ...this.pause.get(), ...pause });
+    this.events.set(events);
   }
 
   /** Records what the canvas shows now, and saves it a moment later. */

@@ -24,7 +24,8 @@ export function StepRow({
   step: StepLine;
   icon: ReactNode;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  // There is nothing else to see about an event.
+  const [isOpen, setIsOpen] = useState(run.event !== null);
   // Nobody should have to look for a question that holds up the run.
   const isAsking = run.status === "paused" && step.unsure > 0;
   const data = useStepData(

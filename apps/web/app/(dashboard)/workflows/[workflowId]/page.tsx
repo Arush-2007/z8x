@@ -1,4 +1,4 @@
-import { readDraft, readPlanEnd } from "@z8x/adapters/postgres";
+import { listKeptEvents, readDraft, readPlanEnd } from "@z8x/adapters/postgres";
 import { notFound } from "next/navigation";
 import { requireWorkspace } from "../../../../auth/workspace";
 import { database } from "../../../../database";
@@ -13,9 +13,10 @@ export default async function WorkflowPage({
   const { workspace } = await requireWorkspace();
   const { workflowId } = await params;
   const workspaceId = workspace.id;
-  const [saved, planEnd] = await Promise.all([
+  const [saved, planEnd, [events = null]] = await Promise.all([
     readDraft(database(), { workspaceId, workflowId }),
     readPlanEnd(database(), { workspaceId }),
+    listKeptEvents(database(), { workspaceId, workflowId }),
   ]);
   if (!saved) notFound();
 
@@ -29,6 +30,7 @@ export default async function WorkflowPage({
         ...workflow,
         workflowId,
         pause: { pausedAt, pauseReason, planEnd },
+        events,
         check: checkForEditor(saved.draft),
         readAt: Date.now(),
       }}
