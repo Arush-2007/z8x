@@ -117,7 +117,7 @@ export function matchingItem(
  * Reads a field by its path. Names may contain dots, such as a sheet's column
  * “S. No.”, so the longest name that exists is used at each level.
  */
-function fieldOf(value: unknown, path: string): unknown {
+export function fieldOf(value: unknown, path: string): unknown {
   if (path === "") return value;
   if (value === null || typeof value !== "object") return undefined;
   for (let end = path.length; end > 0; end = path.lastIndexOf(".", end - 1)) {
@@ -132,7 +132,8 @@ function fieldOf(value: unknown, path: string): unknown {
   return undefined;
 }
 
-function asText(value: unknown): string {
+/** The text that stands for a value inside a longer text. */
+export function asText(value: unknown): string {
   if (value === undefined || value === null) return "";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
