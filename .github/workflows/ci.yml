@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: z8x
+          POSTGRES_PASSWORD: z8x
+          POSTGRES_DB: z8x
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U z8x"
+          --health-interval 2s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgresql://z8x:z8x@localhost:5432/z8x
+      TEST_DATABASE_URL: postgresql://z8x:z8x@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check:layers
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run db:migrate
+      - name: The migrations match the schema
+        working-directory: packages/adapters
+        run: npx prisma migrate diff --from-config-datasource --to-schema postgres/schema.prisma --exit-code
+
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        app: [web, worker]
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --platform linux/arm64 -f apps/${{ matrix.app }}/Dockerfile -t z8x-${{ matrix.app }} .
+      - name: The image starts and stops cleanly
+        run: |
+          docker run -d --name app -e DATABASE_URL=postgresql://unused -p 3000:3000 z8x-${{ matrix.app }}
+          if [ "${{ matrix.app }}" = web ]; then
+            curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:3000 > /dev/null
+          else
+            sleep 3
+          fi
+          docker stop app
+          docker logs app
+          test "$(docker inspect -f '{{.State.ExitCode}}' app)" = 0
