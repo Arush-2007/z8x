@@ -4,6 +4,7 @@ import type { Database } from "./client";
 import type { WorkflowScope } from "./drafts";
 import { Prisma } from "./generated/client";
 import { runsPerMonth, thisMonth } from "./month";
+import { RUN_CHANNEL } from "./runs/channel";
 import { idOf } from "./runs-by-hand";
 import { type StoppedBecause, stoppedBecause } from "./stopped";
 
@@ -131,17 +132,19 @@ export async function startKeptEvents(
         FROM workflows w
         WHERE w.id = r.workflow_id AND r.id IN (
           SELECT id FROM able ORDER BY created_at, id LIMIT ${room})
-        RETURNING r.workspace_id
+        RETURNING r.id
       ),
       counted AS (
         UPDATE usage SET runs = runs + (SELECT count(*) FROM started)
         WHERE workspace_id = ${chosen.workspaceId}::uuid
           AND month = ${thisMonth}
       ),
-      woken AS (SELECT pg_notify(${WORK_CHANNEL}, '') FROM started LIMIT 1)
+      woken AS (SELECT pg_notify(${WORK_CHANNEL}, '') FROM started LIMIT 1),
+      told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text) FROM started)
       SELECT (SELECT count(*)::int FROM started) AS started,
         (SELECT count(*)::int FROM able) AS able,
-        (SELECT count(*)::int FROM woken) AS woken`;
+        (SELECT count(*)::int FROM woken) AS woken,
+        (SELECT count(*)::int FROM told) AS told`;
     const { started = 0, able = 0 } = counted ?? {};
     return {
       result: "started",
@@ -160,13 +163,19 @@ export async function discardKeptEvents(
   database: Database,
   chosen: Chosen,
 ): Promise<number> {
-  return database.$executeRaw`
-    UPDATE runs r SET status = 'stopped', finished_at = now()
-    FROM (
+  const [answer] = await database.$queryRaw<{ discarded: number }[]>`
+    WITH chosen AS (
       SELECT r.id FROM runs r WHERE ${isChosen(chosen)}
       ORDER BY r.id FOR UPDATE
-    ) chosen
-    WHERE r.id = chosen.id AND r.status = 'kept'`;
+    ),
+    discarded AS (
+      UPDATE runs r SET status = 'stopped', finished_at = now() FROM chosen
+      WHERE r.id = chosen.id AND r.status = 'kept'
+      RETURNING r.id
+    ),
+    told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text) FROM discarded)
+    SELECT count(*)::int AS discarded FROM told`;
+  return answer?.discarded ?? 0;
 }
 
 const isChosen = ({ workspaceId, workflowId, runId }: Chosen) => sql`(

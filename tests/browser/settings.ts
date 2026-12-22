@@ -42,6 +42,7 @@ export const people = [
   "kofi",
   "large",
   "lata",
+  "late",
   "leela",
   "light",
   "lina",
