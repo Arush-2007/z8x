@@ -15,5 +15,5 @@ export function keyVaultFor(env: Env): KeyVault {
   const refuse = async () => {
     throw new TemporaryError(NO_KEY);
   };
-  return { seal: refuse, open: refuse };
+  return { seal: refuse, newSeal: refuse, open: refuse };
 }

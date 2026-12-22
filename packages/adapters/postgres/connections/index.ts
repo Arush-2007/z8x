@@ -12,6 +12,7 @@ import type {
   HttpClient,
   KeyVault,
   SealedConnection,
+  SealedSecret,
 } from "@z8x/core/contracts";
 import { SignInExpiredError } from "@z8x/core/node-format";
 import type { Database } from "../client";
@@ -28,8 +29,8 @@ export interface Renewal {
 }
 
 /**
- * A renewal waits for KMS twice and for the app once. Others that wait for the
- * same row give up earlier by themselves, and try again.
+ * Enough to wait for the row and then for the app. Others that wait for the same
+ * row give up earlier by themselves, and try again.
  */
 const LONGEST_RENEWAL_MS = 25_000;
 
@@ -44,15 +45,16 @@ export function postgresConnectionStore(
   async function renew(workspaceId: string, refused: SealedConnection) {
     const { id, app } = refused;
     const login = findLogin(app, logins);
+    const ask =
+      login?.kind === "app"
+        ? await prepareRenewal(workspaceId, refused, login)
+        : null;
     const renewed = await database.$transaction(
       async (tx) => {
         const saved = await lockConnection(tx, workspaceId, id);
         if (!saved) return null;
         if (!isSame(saved, refused)) return saved;
-        const sealed =
-          login?.kind === "app"
-            ? await newSecret(workspaceId, saved, login)
-            : null;
+        const sealed = ask && (await ask());
         // Saved here and not thrown: an error would undo it.
         await tx.connection.update({
           where: { id, workspaceId },
@@ -70,30 +72,34 @@ export function postgresConnectionStore(
     );
   }
 
-  /** Null when only the person can log in again. */
-  async function newSecret(
+  /**
+   * Does all that needs KMS, and returns what asks the app. Many apps end the old
+   * refresh token when they give a new one, so once the app has answered, only
+   * saving may still fail. Null when only the person can log in again.
+   */
+  async function prepareRenewal(
     workspaceId: string,
-    saved: SealedConnection,
+    refused: SealedConnection,
     login: AppLogin,
-  ) {
+  ): Promise<(() => Promise<SealedSecret | null>) | null> {
     const client = clientOf(login, env);
-    const { secrets } = await openConnection(keys, workspaceId, saved);
+    const { secrets } = await openConnection(keys, workspaceId, refused);
     const { refresh_token } = secrets;
     if (!client || !refresh_token) return null;
-    try {
-      const tokens = await askForTokens(http, login, client, {
-        grant_type: "refresh_token",
-        refresh_token,
-      });
-      // Many apps give a new refresh token only sometimes.
-      return await keys.seal(
-        workspaceId,
-        JSON.stringify({ ...secrets, ...tokens.secrets }),
-      );
-    } catch (error) {
-      if (error instanceof SignInExpiredError) return null;
-      throw error;
-    }
+    const seal = await keys.newSeal(workspaceId);
+    return async () => {
+      try {
+        const tokens = await askForTokens(http, login, client, {
+          grant_type: "refresh_token",
+          refresh_token,
+        });
+        // Many apps give a new refresh token only sometimes.
+        return seal(JSON.stringify({ ...secrets, ...tokens.secrets }));
+      } catch (error) {
+        if (error instanceof SignInExpiredError) return null;
+        throw error;
+      }
+    };
   }
 
   return {

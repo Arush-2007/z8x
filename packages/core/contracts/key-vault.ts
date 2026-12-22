@@ -17,4 +17,9 @@ export interface Sealer {
  */
 export interface KeyVault extends Sealer {
   open(workspaceId: string, sealed: SealedSecret): Promise<string>;
+  /**
+   * Gets the key for one new secret, before that secret exists. Sealing with it
+   * cannot fail, which matters for a secret that is given only once.
+   */
+  newSeal(workspaceId: string): Promise<(secret: string) => SealedSecret>;
 }

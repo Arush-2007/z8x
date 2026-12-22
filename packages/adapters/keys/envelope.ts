@@ -31,11 +31,12 @@ const TAG_BYTES = 16;
  *
  * The saved bytes are the IV, the tag and the encrypted text.
  */
-export function sealerWith(master: KeyMaker): Sealer {
-  return {
-    async seal(workspaceId, secret) {
-      const { key, lockedKey, masterKeyVersion } =
-        await master.newKey(workspaceId);
+const newSealWith =
+  (master: KeyMaker): KeyVault["newSeal"] =>
+  async (workspaceId) => {
+    const { key, lockedKey, masterKeyVersion } =
+      await master.newKey(workspaceId);
+    return (secret) => {
       const iv = randomBytes(IV_BYTES);
       const cipher = createCipheriv(CIPHER, key, iv);
       cipher.setAAD(Buffer.from(workspaceId));
@@ -50,7 +51,13 @@ export function sealerWith(master: KeyMaker): Sealer {
         lockedKey,
         masterKeyVersion,
       };
-    },
+    };
+  };
+
+export function sealerWith(master: KeyMaker): Sealer {
+  const newSeal = newSealWith(master);
+  return {
+    seal: async (workspaceId, secret) => (await newSeal(workspaceId))(secret),
   };
 }
 
@@ -58,6 +65,7 @@ export function sealerWith(master: KeyMaker): Sealer {
 export function keyVaultWith(master: MasterKey): KeyVault {
   return {
     ...sealerWith(master),
+    newSeal: newSealWith(master),
     async open(workspaceId, { encryptedData, ...locked }) {
       const key = await master.unlock(workspaceId, locked);
       const bytes = Buffer.from(encryptedData);

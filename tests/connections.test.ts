@@ -12,11 +12,17 @@ import {
   startTestRun,
 } from "@z8x/adapters/postgres";
 import type { AppLogin, Login } from "@z8x/core/connections";
-import type { HttpRequest, WorkflowDraft } from "@z8x/core/contracts";
+import type {
+  HttpRequest,
+  HttpResponse,
+  WorkflowDraft,
+} from "@z8x/core/contracts";
 import { SignInExpiredError, TemporaryError } from "@z8x/core/node-format";
 import { nodes as realNodes } from "@z8x/nodes";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
+import { keyVaultFor } from "../packages/adapters/keys/vault";
 import { type Answer, engineTest, pause } from "./engine/setup";
+import { fakeKms } from "./fake-kms";
 import { makeConnection, publish } from "./trigger-setup";
 
 const t = engineTest();
@@ -235,6 +241,76 @@ describe("renewing", () => {
       TemporaryError,
     );
     expect((await row()).refusedAt).toBeNull();
+  });
+
+  test("a KMS that fails never costs a refresh token that counts only once", async () => {
+    const kms = await fakeKms();
+    for (const [name, value] of Object.entries(kms.env)) {
+      vi.stubEnv(name, value);
+    }
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => {
+      kms.close();
+      vi.unstubAllEnvs();
+      log.mockRestore();
+    });
+    const keys = keyVaultFor(kms.env);
+    const workspaceId = await t.workspace();
+    const { id } = await saveLogin(db(), {
+      workspaceId,
+      app: "example",
+      name: "Asha",
+      account: asha,
+      scopes: [],
+      sealed: await keys.seal(
+        workspaceId,
+        JSON.stringify({ access_token: "a0", refresh_token: "r0" }),
+      ),
+    });
+
+    // Each refresh token counts once, and KMS stops while the app answers.
+    let given = 0;
+    let isKmsLost = true;
+    const { connections } = t.adapters(
+      ({ body }): Partial<HttpResponse> => {
+        const token = new URLSearchParams(String(body)).get("refresh_token");
+        if (token !== `r${given}`) {
+          return { status: 400, body: { error: "invalid_grant" } };
+        }
+        given++;
+        if (isKmsLost) kms.failWith("KMSInternalException");
+        return {
+          body: { access_token: `a${given}`, refresh_token: `r${given}` },
+        };
+      },
+      { env, logins: [madeUp], keys },
+    );
+    const renew = async () => {
+      const saved = (await connections.read(workspaceId, [id])).get(id);
+      if (!saved) throw new Error("It was not saved");
+      return connections.refresh(workspaceId, saved);
+    };
+
+    const renewed = await renew();
+    // Now KMS is gone before the app is asked, so the app is not asked.
+    await expect(renew()).rejects.toThrow(TemporaryError);
+    expect(given).toBe(1);
+    kms.failWith(null);
+    expect(JSON.parse(await keys.open(workspaceId, renewed.sealed))).toEqual({
+      access_token: "a1",
+      refresh_token: "r1",
+    });
+
+    // It fails only for the new key, after the old one was opened.
+    isKmsLost = false;
+    kms.failWith("KMSInternalException", "GenerateDataKey");
+    await expect(renew()).rejects.toThrow(TemporaryError);
+    expect(given).toBe(1);
+    kms.failWith(null);
+    await renew();
+    expect(given).toBe(2);
+    const row = await db().connection.findUniqueOrThrow({ where: { id } });
+    expect(row.refusedAt).toBeNull();
   });
 
   test("a key can only be replaced by the person", async () => {

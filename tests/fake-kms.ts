@@ -13,7 +13,7 @@ export const KEY_ARN =
 export async function fakeKms(port = 0) {
   const locked = new Map<string, { key: string; context: string }>();
   const calls: string[] = [];
-  let failure: string | null = null;
+  let failure: { name: string; only?: string } | null = null;
 
   const server = createServer(async (request, response) => {
     const target = String(request.headers["x-amz-target"]).split(".")[1] ?? "";
@@ -28,7 +28,9 @@ export async function fakeKms(port = 0) {
       });
       response.end(JSON.stringify(body));
     };
-    if (failure) return answer(400, { __type: failure });
+    if (failure && (failure.only ?? target) === target) {
+      return answer(400, { __type: failure.name });
+    }
     if (target === "GenerateDataKey") {
       const key = randomBytes(32).toString("base64");
       const blob = randomBytes(48).toString("base64");
@@ -53,9 +55,9 @@ export async function fakeKms(port = 0) {
       AWS_SECRET_ACCESS_KEY: "not-a-real-key",
     },
     calls,
-    /** From now on every call gets this error, until it is null. */
-    failWith(name: string | null) {
-      failure = name;
+    /** From now on every call, or only this one, gets this error, until it is null. */
+    failWith(name: string | null, only?: "GenerateDataKey" | "Decrypt") {
+      failure = name === null ? null : { name, only };
     },
     close() {
       server.closeAllConnections();

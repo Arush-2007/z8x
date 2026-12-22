@@ -64,14 +64,16 @@ export function engineTest() {
       }),
     };
     // Only turns the bytes into text. `packages/adapters/keys` has the real one.
+    const seal = (secret: string) => ({
+      encryptedData: Uint8Array.from(Buffer.from(secret)),
+      lockedKey: new Uint8Array(),
+      masterKeyVersion: "test",
+    });
     const keys: Adapters["keys"] = {
       open: async (_workspaceId, { encryptedData }) =>
         Buffer.from(encryptedData).toString(),
-      seal: async (_workspaceId, secret) => ({
-        encryptedData: Uint8Array.from(Buffer.from(secret)),
-        lockedKey: new Uint8Array(),
-        masterKeyVersion: "test",
-      }),
+      seal: async (_workspaceId, secret) => seal(secret),
+      newSeal: async () => seal,
     };
     return {
       runs: postgresRunStore(database(), databaseUrl()),
