@@ -124,7 +124,7 @@ test("a draft of 200 steps is checked fast enough for every save", () => {
   const draft = workflowDraft.parse({ inputs: [], steps, lines });
   const start = performance.now();
   expect(checkDraft(draft, nodes).problems).toEqual([]);
-  // It takes about 60 ms. The rest is room for a busy computer.
+  // It takes about 30 ms. The rest is room for a busy computer.
   expect(performance.now() - start).toBeLessThan(1_000);
 });
 

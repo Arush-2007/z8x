@@ -1,0 +1,552 @@
+import { randomUUID } from "node:crypto";
+import {
+  publishDraft,
+  readDraft,
+  runAgain,
+  saveDraft,
+  setPaused,
+  startTestRun,
+  stopRun,
+  type WorkflowScope,
+} from "@z8x/adapters/postgres";
+import {
+  type JsonObject,
+  type WorkflowDraft,
+  workflowDraft,
+} from "@z8x/core/contracts";
+import { limits } from "@z8x/core/limits";
+import { nodes } from "@z8x/nodes";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { type Answer, engineTest, pause, until } from "./engine/setup";
+
+const t = engineTest();
+beforeAll(t.findUrl);
+
+const workers: ReturnType<typeof t.worker>[] = [];
+const work = (answer?: Answer) => {
+  // Looks so rarely that a run starts in time only if something wakes it.
+  const settings = { lookEveryMs: 60_000 };
+  workers.push(t.worker({ answer, nodes, settings }));
+};
+afterEach(async () => {
+  for (const worker of workers) worker.stop();
+  await Promise.all(workers.splice(0).map(({ finished }) => finished));
+});
+
+// Otherwise a worker also starts what an earlier test left in the queue.
+beforeEach(async () => {
+  await db().run.deleteMany();
+});
+
+const step = (id: string, type: string, name: string, settings = {}) => ({
+  id,
+  type,
+  name,
+  settings,
+  version: 1,
+});
+
+/** Says something, and sends it to a web address. */
+const greeting = (text = "Hello"): WorkflowDraft =>
+  workflowDraft.parse({
+    inputs: [],
+    steps: [
+      step("begin", "manual-trigger", "MANUAL_TRIGGER_1"),
+      step("text", "format-text", "FORMAT_TEXT_1", { text }),
+      step("send", "http-request", "HTTP_REQUEST_1", {
+        method: "POST",
+        url: "https://outside.test",
+        body: { text: "@<text.text>@" },
+      }),
+    ],
+    lines: [
+      { from: "begin", to: "text" },
+      { from: "text", to: "send" },
+    ],
+  });
+
+const scheduled = (...crons: string[]): WorkflowDraft =>
+  workflowDraft.parse({
+    inputs: [],
+    steps: crons.map((cron, n) =>
+      step(`s${n}`, "schedule-trigger", `SCHEDULE_TRIGGER_${n + 1}`, { cron }),
+    ),
+    lines: [],
+  });
+
+const db = () => t.database();
+
+async function makeWorkflow(
+  draft: WorkflowDraft = greeting(),
+  workspace: { plan?: string; paidUntil?: Date } = {},
+): Promise<WorkflowScope> {
+  const { id: workspaceId } = await db().workspace.create({
+    data: { name: "Test", ...workspace },
+  });
+  const { id: workflowId } = await db().workflow.create({
+    data: { workspaceId, name: "Greeting", draft },
+  });
+  return { workspaceId, workflowId };
+}
+
+const publish = (scope: WorkflowScope, revision = 0) =>
+  publishDraft(db(), scope, { revision, nodes });
+const testRun = (scope: WorkflowScope, revision = 0, stepId?: string) =>
+  startTestRun(db(), scope, { revision, nodes, stepId });
+const save = (scope: WorkflowScope, revision: number, draft: WorkflowDraft) =>
+  saveDraft(db(), scope, { draft, revision });
+const versions = ({ workflowId }: WorkflowScope) =>
+  db().workflowVersion.findMany({
+    where: { workflowId },
+    orderBy: { number: "asc" },
+  });
+const runsUsed = async ({ workspaceId }: WorkflowScope) =>
+  (await db().usage.findFirst({ where: { workspaceId } }))?.runs ?? 0;
+
+async function started(
+  answer: Promise<{ result: string; runId?: string } | null>,
+): Promise<string> {
+  const { runId } = (await answer) ?? {};
+  if (!runId) throw new Error("The run did not start");
+  return runId;
+}
+
+// ----------------------------------------------------------------- Drafts
+
+test("saves a draft, and says whether it differs from what is published", async () => {
+  const scope = await makeWorkflow();
+  expect(await readDraft(db(), scope)).toEqual({
+    name: "Greeting",
+    draft: greeting(),
+    revision: 0,
+    isPublished: false,
+    hasChanges: true,
+    pausedAt: null,
+    pauseReason: null,
+  });
+
+  expect(await publish(scope)).toEqual({ result: "published", number: 1 });
+  expect(await readDraft(db(), scope)).toMatchObject({
+    isPublished: true,
+    hasChanges: false,
+  });
+
+  // Moving a step is saved, but there is nothing new to publish.
+  const moved = { ...greeting(), layout: { text: { x: 10, y: -2.5 } } };
+  expect(await save(scope, 0, moved)).toEqual({
+    result: "saved",
+    revision: 1,
+    hasChanges: false,
+  });
+  expect(await save(scope, 1, greeting("Bye"))).toEqual({
+    result: "saved",
+    revision: 2,
+    hasChanges: true,
+  });
+  expect(await readDraft(db(), scope)).toMatchObject({
+    draft: greeting("Bye"),
+    revision: 2,
+    hasChanges: true,
+  });
+  // Changing it back leaves nothing to publish either.
+  expect(await save(scope, 2, greeting())).toMatchObject({ hasChanges: false });
+});
+
+test("of two tabs that save at once, one is told that it is outdated", async () => {
+  const scope = await makeWorkflow();
+  const tabs = ["one", "two", "three", "four"].map((text) => greeting(text));
+  const answers = await Promise.all(tabs.map((tab) => save(scope, 0, tab)));
+
+  const winner = answers.findIndex((answer) => answer?.result === "saved");
+  expect(answers.filter((answer) => answer?.result === "saved")).toHaveLength(
+    1,
+  );
+  expect(answers.filter((answer) => answer?.result === "outdated")).toEqual(
+    Array(3).fill({ result: "outdated", revision: 1 }),
+  );
+  expect(await readDraft(db(), scope)).toMatchObject({
+    revision: 1,
+    draft: tabs[winner],
+  });
+});
+
+test("saving again after a lost answer is not a conflict", async () => {
+  const scope = await makeWorkflow();
+  await save(scope, 0, greeting("Bye"));
+  expect(await save(scope, 0, greeting("Bye"))).toEqual({
+    result: "saved",
+    revision: 1,
+    hasChanges: true,
+  });
+  expect(await save(scope, 0, greeting("Other"))).toEqual({
+    result: "outdated",
+    revision: 1,
+  });
+});
+
+test("a draft may hold characters that Postgres refuses", async () => {
+  const scope = await makeWorkflow();
+  await save(scope, 0, greeting("a\0b \ud83d"));
+  const saved = await readDraft(db(), scope);
+  expect(saved?.draft.steps[1]?.settings.text).toBe("ab \ufffd");
+  expect(await publish(scope, 1)).toMatchObject({ result: "published" });
+});
+
+// ------------------------------------------------------------- Publishing
+
+test("does not publish a revision that the editor no longer shows", async () => {
+  const scope = await makeWorkflow();
+  await save(scope, 0, greeting("Bye"));
+  const outdated = { result: "outdated", revision: 1 };
+  expect(await publish(scope, 0)).toEqual(outdated);
+  expect(await testRun(scope, 0)).toEqual(outdated);
+  expect(await versions(scope)).toEqual([]);
+
+  expect(await publish(scope, 1)).toEqual({ result: "published", number: 1 });
+  const [version] = await versions(scope);
+  expect(version?.document).toMatchObject(greeting("Bye"));
+});
+
+test("gives the problems of a draft instead of publishing it", async () => {
+  const draft = greeting("@<gone.text>@");
+  draft.steps.push({
+    ...step("alone", "code", "CODE_1", { code: "return 1" }),
+    connectionId: null,
+  });
+  const scope = await makeWorkflow(draft);
+  const refused = {
+    result: "refused",
+    problems: [
+      {
+        stepId: "text",
+        setting: "text",
+        kind: "reference",
+        message: "“FORMAT_TEXT_1” uses a step that no longer exists (gone).",
+      },
+    ],
+  };
+  expect(await publish(scope)).toEqual(refused);
+  expect(await testRun(scope)).toEqual(refused);
+  expect(await versions(scope)).toEqual([]);
+
+  // What is left is only a warning, about the step that never runs.
+  for (const { id, settings } of draft.steps) {
+    if (id === "text") settings.text = "Hello";
+  }
+  await save(scope, 0, draft);
+  expect(await publish(scope, 1)).toMatchObject({ result: "published" });
+});
+
+test("says which trigger has a schedule that nobody can read", async () => {
+  const scope = await makeWorkflow(scheduled("0 9 * * 1", "99 9 * * 1"));
+  expect(await publish(scope)).toEqual({
+    result: "refused",
+    problems: [
+      {
+        stepId: "s1",
+        setting: null,
+        kind: "setting",
+        message: expect.stringContaining("“SCHEDULE_TRIGGER_2” cannot start"),
+      },
+    ],
+  });
+  expect(await versions(scope)).toEqual([]);
+  expect(await readDraft(db(), scope)).toMatchObject({ isPublished: false });
+});
+
+// -------------------------------------------------------------- Test runs
+
+test("a test run goes through the real engine without publishing", async () => {
+  const sent: unknown[] = [];
+  work(({ body }) => {
+    sent.push(body);
+    return { body: { ok: true } };
+  });
+  const scope = await makeWorkflow(greeting("Good morning"));
+  const runId = await started(testRun(scope));
+  await t.settled([runId]);
+
+  expect((await t.run(runId)).status).toBe("succeeded");
+  expect(sent).toEqual([{ text: "Good morning" }]);
+  expect((await t.steps(runId)).map(({ nodeId }) => nodeId)).toEqual(
+    expect.arrayContaining(["text", "send"]),
+  );
+  expect(await versions(scope)).toMatchObject([{ isPrivate: true }]);
+  expect(await readDraft(db(), scope)).toMatchObject({ isPublished: false });
+  expect(await runsUsed(scope)).toBe(1);
+});
+
+test("testing the same draft again uses the same version", async () => {
+  const scope = await makeWorkflow();
+  await started(testRun(scope));
+  await started(testRun(scope));
+  await save(scope, 0, { ...greeting(), layout: { text: { x: 1, y: 1 } } });
+  await started(testRun(scope, 1));
+  expect(await versions(scope)).toHaveLength(1);
+
+  await save(scope, 1, greeting("Bye"));
+  await started(testRun(scope, 2));
+  // A published version is never used for a test, because it could be held.
+  await publish(scope, 2);
+  await started(testRun(scope, 2));
+  expect((await versions(scope)).map(({ isPrivate }) => isPrivate)).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  expect(await runsUsed(scope)).toBe(5);
+});
+
+test("a test run also goes while the workflow is paused and unpaid", async () => {
+  work();
+  const paidUntil = new Date(Date.now() - 1000);
+  const scope = await makeWorkflow(greeting(), { paidUntil });
+  await setPaused(db(), scope, true);
+  const runId = await started(testRun(scope));
+  await t.settled([runId]);
+  expect((await t.run(runId)).status).toBe("succeeded");
+});
+
+test("starts at the manual trigger that was chosen", async () => {
+  const draft = greeting();
+  draft.steps.push({
+    ...step("begin2", "manual-trigger", "MANUAL_TRIGGER_2"),
+    connectionId: null,
+  });
+  const scope = await makeWorkflow(draft);
+  const startNode = async (stepId?: string) =>
+    (await t.run(await started(testRun(scope, 0, stepId)))).startNode;
+  expect(await startNode()).toBe("begin");
+  expect(await startNode("begin2")).toBe("begin2");
+  const none = { result: "no-manual-trigger" };
+  expect(await testRun(scope, 0, "text")).toEqual(none);
+  expect(await testRun(await makeWorkflow(scheduled("0 9 * * 1")))).toEqual(
+    none,
+  );
+});
+
+test("runs started by hand stop at the limit of the month, also at once", async () => {
+  const scope = await makeWorkflow();
+  const runId = await started(testRun(scope));
+  await db().usage.updateMany({
+    where: { workspaceId: scope.workspaceId },
+    data: { runs: limits.runsPerMonth.basic - 2 },
+  });
+  const answers = await Promise.all(
+    Array.from({ length: 6 }, (_, n) =>
+      n % 2 ? testRun(scope) : runAgain(db(), { ...scope, runId }),
+    ),
+  );
+  const results = answers.map((answer) => answer?.result);
+  expect(results.filter((result) => result === "started")).toHaveLength(2);
+  expect(results.filter((result) => result === "limit-reached")).toHaveLength(
+    4,
+  );
+  expect(await runsUsed(scope)).toBe(limits.runsPerMonth.basic);
+  const where = { workflowId: scope.workflowId };
+  expect(await db().run.count({ where })).toBe(3);
+
+  await db().workspace.update({
+    where: { id: scope.workspaceId },
+    data: { plan: "paid" },
+  });
+  expect(await testRun(scope)).toMatchObject({ result: "started" });
+});
+
+// ------------------------------------------------------------------- Runs
+
+const makeRun = async (
+  scope: WorkflowScope,
+  data: { status?: "waiting" | "paused" | "running" | "succeeded" } & Record<
+    string,
+    unknown
+  > = {},
+  triggerData: JsonObject[] = [{}],
+) => {
+  const [version] = await versions(scope);
+  if (!version) throw new Error("Publish it first");
+  const { id } = await db().run.create({
+    data: {
+      ...scope,
+      workflowVersionId: version.id,
+      startNode: "begin",
+      triggerData,
+      ...data,
+    },
+  });
+  return id;
+};
+
+test("runs an old run again with its own version and data", async () => {
+  const sent: unknown[] = [];
+  work(({ body }) => {
+    sent.push(body);
+    return {};
+  });
+  const scope = await makeWorkflow(greeting("Hello @<begin.name>@"));
+  await publish(scope);
+  const old = await makeRun(scope, { status: "succeeded", depth: 2 }, [
+    { name: "Asha" },
+  ]);
+  await save(scope, 0, greeting("Something else"));
+  await publish(scope, 1);
+
+  const runId = await started(runAgain(db(), { ...scope, runId: old }));
+  await t.settled([runId]);
+  expect(sent).toEqual([{ text: "Hello Asha" }]);
+  const [before, again] = [await t.run(old), await t.run(runId)];
+  expect(again).toMatchObject({
+    status: "succeeded",
+    workflowVersionId: before.workflowVersionId,
+    triggerData: [{ name: "Asha" }],
+    depth: 0,
+    duplicateKey: null,
+  });
+  expect(await runsUsed(scope)).toBe(1);
+
+  const part = await makeRun(scope, { parentRunId: old, splitItem: 0 });
+  expect(await runAgain(db(), { ...scope, runId: part })).toEqual({
+    result: "part-of-a-split",
+  });
+});
+
+test("stops a run that a worker is busy with after its step", async () => {
+  let isSending = false;
+  let answer = () => {};
+  work(async () => {
+    isSending = true;
+    await new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    return {};
+  });
+  const draft = greeting();
+  draft.steps.push({
+    ...step("after", "format-text", "FORMAT_TEXT_2", { text: "Sent" }),
+    connectionId: null,
+  });
+  draft.lines.push({ from: "send", to: "after", branch: null });
+  const scope = await makeWorkflow(draft);
+  const runId = await started(testRun(scope));
+  await until(() => isSending);
+
+  expect(await stopRun(db(), { ...scope, runId })).toBe("stopping");
+  expect((await t.run(runId)).status).toBe("running");
+  answer();
+  await t.settled([runId]);
+  expect(await t.run(runId)).toMatchObject({
+    status: "stopped",
+    finishedAt: expect.any(Date),
+  });
+  const done = (await t.steps(runId)).map(({ nodeId }) => nodeId);
+  expect(done).toContain("send");
+  expect(done).not.toContain("after");
+  expect(await stopRun(db(), { ...scope, runId })).toBe("over");
+});
+
+test("stops a run at once when no worker has it", async () => {
+  const scope = await makeWorkflow();
+  await publish(scope);
+  const later = new Date(Date.now() + 86_400_000);
+  const past = new Date(Date.now() - 1000);
+  const ids = [
+    await makeRun(scope, { wakeAt: later }),
+    await makeRun(scope, { status: "waiting", wakeAt: later }),
+    await makeRun(scope, { status: "paused" }),
+    // Its worker has died.
+    await makeRun(scope, {
+      status: "running",
+      claimedBy: "gone",
+      claimExpiresAt: past,
+    }),
+  ];
+  for (const runId of ids) {
+    expect(await stopRun(db(), { ...scope, runId })).toBe("stopped");
+    expect(await t.run(runId)).toMatchObject({
+      status: "stopped",
+      stopRequested: true,
+      finishedAt: expect.any(Date),
+      claimedBy: null,
+    });
+  }
+
+  const over = await makeRun(scope, { status: "succeeded" });
+  expect(await stopRun(db(), { ...scope, runId: over })).toBe("over");
+  expect(await t.run(over)).toMatchObject({
+    status: "succeeded",
+    stopRequested: false,
+  });
+});
+
+test("pausing holds new runs, and resuming starts them at once", async () => {
+  work();
+  const scope = await makeWorkflow();
+  await publish(scope);
+  expect(await setPaused(db(), scope, true)).toEqual({
+    pausedAt: expect.any(Date),
+    pauseReason: "person",
+  });
+  expect(await readDraft(db(), scope)).toMatchObject({ pauseReason: "person" });
+
+  const old = await makeRun(scope, { status: "succeeded" });
+  const runId = await started(runAgain(db(), { ...scope, runId: old }));
+  await pause(300);
+  expect((await t.run(runId)).status).toBe("queued");
+
+  expect(await setPaused(db(), scope, false)).toEqual({
+    pausedAt: null,
+    pauseReason: null,
+  });
+  await t.settled([runId]);
+  expect((await t.run(runId)).status).toBe("succeeded");
+});
+
+test("pausing keeps the reason of an earlier pause", async () => {
+  const scope = await makeWorkflow();
+  const pausedAt = new Date("2027-01-01T00:00:00Z");
+  await db().workflow.update({
+    where: { id: scope.workflowId },
+    data: { pausedAt, pauseReason: "failures" },
+  });
+  expect(await setPaused(db(), scope, true)).toEqual({
+    pausedAt,
+    pauseReason: "failures",
+  });
+});
+
+// ------------------------------------------------------------- Workspaces
+
+test("nothing works on a workflow or run of another workspace", async () => {
+  const theirs = await makeWorkflow();
+  await publish(theirs);
+  const runId = await makeRun(theirs);
+  const { workspaceId } = await makeWorkflow();
+  const everything = () =>
+    Promise.all([
+      db().workflow.findUnique({ where: { id: theirs.workflowId } }),
+      versions(theirs),
+      db().run.findMany({ where: { workflowId: theirs.workflowId } }),
+      db().usage.findMany({ where: { workspaceId: theirs.workspaceId } }),
+    ]);
+  const before = await everything();
+
+  for (const [workflowId, run] of [
+    [theirs.workflowId, runId],
+    [randomUUID(), randomUUID()],
+    // What a person may type in the address of a page.
+    ["new", "'; DROP TABLE runs; --"],
+  ] as const) {
+    const scope = { workspaceId, workflowId };
+    expect(await readDraft(db(), scope)).toBeNull();
+    expect(await save(scope, 0, greeting("Mine now"))).toBeNull();
+    // The same draft must not be told apart from a missing one either.
+    expect(await save(scope, 5, greeting())).toBeNull();
+    expect(await publish(scope)).toBeNull();
+    expect(await testRun(scope)).toBeNull();
+    expect(await setPaused(db(), scope, true)).toBeNull();
+    expect(await runAgain(db(), { workspaceId, runId: run })).toBeNull();
+    expect(await stopRun(db(), { workspaceId, runId: run })).toBeNull();
+  }
+  expect(await everything()).toEqual(before);
+  expect(await runsUsed({ workspaceId, workflowId: "" })).toBe(0);
+});
