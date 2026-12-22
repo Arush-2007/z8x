@@ -4,6 +4,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { database, setting } from "../database";
 import { providers } from "./providers";
+import { SHORTEST_PASSWORD } from "./shortest-password";
 import { maySignUp } from "./sign-up-list";
 
 const DAY_SECONDS = 24 * 60 * 60;
@@ -28,7 +29,10 @@ const create = () =>
     baseURL: setting("BETTER_AUTH_URL"),
     secret: setting("BETTER_AUTH_SECRET"),
     database: prismaAdapter(database(), { provider: "postgresql" }),
-    emailAndPassword: { enabled: true },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: SHORTEST_PASSWORD,
+    },
     // Asks for the name and email only. Connecting Google Sheets is separate.
     socialProviders: providers(process.env),
     account: { encryptOAuthTokens: true },

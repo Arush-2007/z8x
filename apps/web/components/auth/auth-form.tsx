@@ -5,6 +5,7 @@ import { type FormEvent, useId, useState } from "react";
 import { toast } from "sonner";
 import type { Provider } from "../../auth/providers";
 import { authRequest } from "../../auth/request";
+import { SHORTEST_PASSWORD } from "../../auth/shortest-password";
 import { Button } from "../ui/button";
 import {
   Card,
@@ -58,7 +59,11 @@ export function AuthForm({
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       found.email = "Please enter a valid email address";
     }
-    if (!password) found.password = "Password is required";
+    if (!password) {
+      found.password = "Password is required";
+    } else if (isSignUp && password.length < SHORTEST_PASSWORD) {
+      found.password = `Use at least ${SHORTEST_PASSWORD} characters`;
+    }
     if (isSignUp && password !== form.get("confirm")) {
       found.confirm = "Passwords don't match";
     }

@@ -8,7 +8,11 @@ Built by Arav Jain, with help from Claude.
 
 ## Start it on a new computer
 
-Install [Node 24](https://nodejs.org), [Git](https://git-scm.com) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), and open Docker Desktop once so that it is running. Then type these in a terminal. They work in Command Prompt on Windows, and on a Mac or Linux.
+**On Windows, first:** Docker needs WSL 2. Right-click Command Prompt, choose "Run as administrator", type `wsl --install`, and restart the computer.
+
+Install [Node 24](https://nodejs.org), [Git](https://git-scm.com) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), and open Docker Desktop so that it is running.
+
+Then type these in a terminal. On Windows, use Command Prompt and not PowerShell, which normally refuses to run `npm`. VS Code opens PowerShell unless you choose Command Prompt from the arrow beside the `+` of its terminal.
 
 ```
 git clone https://github.com/Arush-2007/z8x.git
@@ -36,7 +40,9 @@ npm run db:migrate
 npm run dev
 ```
 
-Open http://localhost:3000 and sign up with any email address and a password of 8 characters or more. No email is sent. `Ctrl+C` stops both programs, and `docker compose down` stops Postgres and keeps its data.
+Open exactly http://localhost:3000 and sign up with any email address and a password of 8 characters or more. No email is sent. At `127.0.0.1`, or at the "Network" address that `npm run dev` also prints, signing in only says "Invalid origin".
+
+`Ctrl+C` stops both programs. If Command Prompt asks "Terminate batch job (Y/N)?", answer `Y`. `docker compose down` stops Postgres and keeps its data.
 
 The next time, only `docker compose up -d --wait` and `npm run dev` are needed. After pulling changes, run `npm install` and `npm run db:migrate` first.
 

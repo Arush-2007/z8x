@@ -15,8 +15,11 @@ test("a person signs up, signs out and signs in again", async ({
   await page.getByRole("link", { name: "Sign up" }).click();
   await expect(page).toHaveURL("/signup");
   await page.getByLabel("Email").fill(emailOf("asha"));
-  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Password", { exact: true }).fill("7 signs");
   await page.getByLabel("Confirm Password").fill("something else");
+  await page.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText("Use at least 8 characters")).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText("Passwords don't match")).toBeVisible();
   await page.getByLabel("Confirm Password").fill(password);

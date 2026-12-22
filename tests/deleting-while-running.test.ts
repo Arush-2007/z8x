@@ -1,4 +1,5 @@
 import { deleteWorkflow, triggerStore } from "@z8x/adapters/postgres";
+import pg from "pg";
 import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { engineTest, sentNumber, until } from "./engine/setup";
 import {
@@ -129,4 +130,40 @@ test("deleting a workflow that a schedule starts leaves the trigger loop going",
     expect(await runsOf(database, other)).toHaveLength(1),
   );
   expect(errors).not.toHaveBeenCalled();
+});
+
+test("deleting a workflow while it is being published tries again", async () => {
+  const database = t.database();
+  const workspaceId = await t.workspace();
+  const { workflowId } = await publish(
+    database,
+    { workspaceId },
+    { every: { type: "test-schedule", settings: { cron: "0 9 * * *" } } },
+  );
+  // Publishing locks the workflow first and then its triggers.
+  const publisher = new pg.Client({ connectionString: t.databaseUrl() });
+  await publisher.connect();
+  onTestFinished(() => publisher.end());
+  await publisher.query("BEGIN");
+  await publisher.query("SELECT 1 FROM workflows WHERE id = $1 FOR UPDATE", [
+    workflowId,
+  ]);
+  const deleting = deleteWorkflow(database, { workspaceId, workflowId });
+  const failure = deleting.then(
+    () => null,
+    (error) => error,
+  );
+  await until(async () => {
+    const [row] = await database.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    return row?.waiting === 1;
+  });
+  // Now each waits for the other. Postgres stops the one that waited longest.
+  await publisher.query("UPDATE triggers SET updated_at = now()");
+  await publisher.query("COMMIT");
+
+  expect(await failure).toBeNull();
+  expect(await deleting).toBe(true);
+  expect(await database.workflow.count({ where: { id: workflowId } })).toBe(0);
 });

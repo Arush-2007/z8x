@@ -1,5 +1,6 @@
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import type { Database } from "./client";
+import { Prisma } from "./generated/client";
 
 export interface WorkflowSummary {
   id: string;
@@ -130,11 +131,18 @@ export async function deleteWorkflow(
   if (!isUuid(workflowId)) return false;
   // Triggers and workers lock their own row before the workflow's. Deleting in
   // the same order means that neither ever waits for the other.
-  const [, , { count }] = await database.$transaction([
-    database.trigger.deleteMany({ where: { workflowId, workspaceId } }),
-    database.run.deleteMany({ where: { workflowId, workspaceId } }),
-    database.workflow.deleteMany({ where: { id: workflowId, workspaceId } }),
-  ]);
+  const deleteAll = () =>
+    database.$transaction([
+      database.trigger.deleteMany({ where: { workflowId, workspaceId } }),
+      database.run.deleteMany({ where: { workflowId, workspaceId } }),
+      database.workflow.deleteMany({ where: { id: workflowId, workspaceId } }),
+    ]);
+  const [, , { count }] = await deleteAll().catch((error) => {
+    // Publishing locks them the other way round. Postgres then stops one of the
+    // two, and the other is done by now.
+    if (isDeadlock(error)) return deleteAll();
+    throw error;
+  });
   return count > 0;
 }
 
@@ -181,3 +189,7 @@ const asTyped = (search: string) =>
 /** Ids come from addresses, and Postgres refuses to compare any other text. */
 const isUuid = (id: string) =>
   /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+
+const isDeadlock = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError &&
+  error.code === "P2034";
