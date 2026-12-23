@@ -30,11 +30,13 @@ A workflow automation platform. Read the rules before changing anything.
 
 ```
 apps/web                      Next.js: the website, the editor and incoming webhooks
-apps/worker                   Starts startRunLoop and startTriggerLoop. Needs no change to fill them in
+apps/worker                   Starts startRunLoop, startTriggerLoop and startEmailLoop. Needs no change to fill them in
+apps/web/account              The Settings and Profile pages
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
+packages/core/emails          The email loop: what the owner is told, and sending every email that waits
 packages/core/limits          Every limit, one entry each
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
 packages/core/references      @<step.field>@: filling them in, and checking them and the lines at publish time
@@ -45,6 +47,7 @@ packages/adapters/postgres/connections  Reads saved sign-ins, still sealed
 packages/adapters/local       Files on disk
 packages/adapters/http        The web client that every node uses
 packages/adapters/sandbox     Runs customer code on threads of its own
+packages/adapters/resend      Sends the emails
 packages/adapters/aws, google   Empty until their adapters are built
 packages/nodes/<type>         One node. The folder's name is the node's type
 scripts/list-nodes.mjs        Builds the list of nodes from the folders

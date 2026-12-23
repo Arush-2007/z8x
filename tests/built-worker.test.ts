@@ -18,7 +18,7 @@ test("customer code runs in the built worker, and the program can end", async ()
   await writeFile(
     program,
     `import { connectAdapters } from ${JSON.stringify(resolve("packages/adapters/index.ts"))};
-     const { adapters, close } = connectAdapters({ DATABASE_URL: "postgresql://unused" });
+     const { adapters, close } = connectAdapters({ DATABASE_URL: "postgresql://unused", BETTER_AUTH_URL: "http://localhost:3000" });
      const run = (code: string) => adapters.code.run({
        code, input: { n: 21 }, timeoutMs: 5000, memoryMb: 64,
      });

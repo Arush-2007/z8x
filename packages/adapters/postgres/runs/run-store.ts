@@ -178,7 +178,8 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
       claimed_by = ${request.workerId},
       claim_expires_at = now() + ${request.claimForMs} * interval '1 millisecond',
       attempts = attempts + 1,
-      started_at = coalesce(started_at, now())
+      started_at = coalesce(started_at, now()),
+      told_at = NULL
     FROM picked WHERE runs.id = picked.id
     RETURNING runs.id AS "runId", runs.workspace_id AS "workspaceId",
       runs.workflow_id AS "workflowId",

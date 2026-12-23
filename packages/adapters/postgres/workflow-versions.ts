@@ -47,7 +47,8 @@ export async function saveWorkflowVersion(
   return database.$transaction(async (tx) => {
     // The lock makes two people who publish together take different numbers. It
     // still lets a webhook add its run, which would otherwise wait for this
-    // while this waits for the webhook's trigger.
+    // while this waits for the webhook's trigger. The one on the workspace keeps
+    // its time zone from changing before the schedules are saved.
     const [found] = await tx.$queryRaw<
       { timeZone: string; now: Date; revision: number }[]
     >`
@@ -55,7 +56,7 @@ export async function saveWorkflowVersion(
         w.draft_revision AS revision
       FROM workflows w JOIN workspaces s ON s.id = w.workspace_id
       WHERE w.id = ${workflowId}::uuid AND w.workspace_id = ${workspaceId}::uuid
-      FOR NO KEY UPDATE OF w`;
+      FOR NO KEY UPDATE OF w FOR SHARE OF s`;
     if (!found) return null;
     // Nobody can save the draft while the lock is held, so an older revision
     // never goes live over a newer one.

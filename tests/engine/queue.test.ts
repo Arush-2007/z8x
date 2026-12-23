@@ -603,6 +603,7 @@ test("starts and stops cleanly without a database", async () => {
   const { connectAdapters } = await import("@z8x/adapters");
   const { adapters, close } = connectAdapters({
     DATABASE_URL: "postgresql://nobody@127.0.0.1:1/nothing",
+    BETTER_AUTH_URL: "http://localhost:3000",
   });
   const worker = work({ adapters, settings: { lookEveryMs: 20 } });
   await pause(200);

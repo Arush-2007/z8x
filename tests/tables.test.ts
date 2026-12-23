@@ -71,6 +71,8 @@ test("every customer table has a workspace_id", async () => {
     ORDER BY 1`;
   expect(tables.map(({ name }) => name)).toEqual([
     "accounts",
+    // Empty for the ones about signing in, which belong to a person.
+    "emails",
     "sessions",
     "users",
     "verifications",

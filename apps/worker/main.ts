@@ -1,13 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { connectAdapters } from "@z8x/adapters";
 import type { LoopContext } from "@z8x/core/contracts";
+import { startEmailLoop } from "@z8x/core/emails";
 import { startRunLoop } from "@z8x/core/engine";
 import { startTriggerLoop } from "@z8x/core/triggers";
 import { nodes } from "@z8x/nodes";
 
+const appUrl = process.env.BETTER_AUTH_URL;
+// The links in the emails lead there.
+if (!appUrl) throw new Error("BETTER_AUTH_URL is not set");
+
 const { adapters, close } = connectAdapters(process.env);
 const context: LoopContext = { adapters, nodes, workerId: randomUUID() };
-const loops = [startRunLoop(context), startTriggerLoop(context)];
+const loops = [
+  startRunLoop(context),
+  startTriggerLoop(context),
+  startEmailLoop({ ...adapters, appUrl }),
+];
 
 // Keeps the program running even while neither loop has anything to wait for.
 const keepAlive = setInterval(() => {}, 60_000);

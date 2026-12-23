@@ -1,0 +1,62 @@
+import type { Email, EmailContent } from "./email-sender";
+
+/** Something the owner should know and was not told yet. */
+export type News =
+  /** Everything about one workflow since its last email. */
+  | {
+      kind: "workflow";
+      workflowId: string;
+      workflowName: string;
+      /** It was paused, because too many runs in a row had failed. */
+      isPaused: boolean;
+      /** It did not start, because workflows kept starting each other. */
+      hasStoppedLoop: boolean;
+      failed: number;
+      doneWithErrors: number;
+      /** Runs that wait for a person. */
+      waiting: number;
+      /** The newest of those runs. Null when there is none. */
+      latest: {
+        runId: string;
+        /** The step that went wrong. Null if none was saved. */
+        step: { id: string; name: string } | null;
+        error: string | null;
+      } | null;
+    }
+  /** A watched resource cannot be read, so these workflows do not start. */
+  | {
+      kind: "check";
+      workflows: { id: string; name: string }[];
+      error: string;
+    }
+  /** The runs of this month passed this share of the plan's limit. */
+  | { kind: "usage"; percent: number; runs: number; runsPerMonth: number }
+  | { kind: "plan-ends" | "plan-ended"; at: Date; timeZone: string };
+
+/** The table of emails. The email loop reaches it only through this. */
+export interface EmailStore {
+  /**
+   * Finds what nobody was told yet, and saves the emails that `write` makes of
+   * it. Both happen in one transaction, so a crash neither loses nor repeats
+   * any. There is at most one email an hour about the same workflow.
+   */
+  saveNews(write: (news: News) => EmailContent): Promise<void>;
+
+  /** Takes emails that are due. Another worker may take them after `claimForMs`. */
+  claimEmails(options: {
+    atMost: number;
+    claimForMs: number;
+  }): Promise<(Email & { tries: number })[]>;
+
+  /** Also forgets the text, because its links may open an account. */
+  emailSent(id: string): Promise<void>;
+
+  /** Tries again after `retryInMs`, or never if that is null. */
+  emailFailed(
+    id: string,
+    failure: { error: string; retryInMs: number | null },
+  ): Promise<void>;
+
+  /** Gives up emails that are too late, and deletes the ones from long ago. */
+  removeOld(): Promise<void>;
+}

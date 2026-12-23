@@ -40,7 +40,7 @@ npm run db:migrate
 npm run dev
 ```
 
-Open exactly http://localhost:3000 and sign up with any email address and a password of 8 characters or more. No email is sent. At `127.0.0.1`, or at the "Network" address that `npm run dev` also prints, signing in only says "Invalid origin".
+Open exactly http://localhost:3000 and sign up with any email address and a password of 8 characters or more. No email is sent on your own computer. Instead, the terminal of `npm run dev` shows each one, so open the link there that confirms your address, and then log in. At `127.0.0.1`, or at the "Network" address that `npm run dev` also prints, signing in only says "Invalid origin".
 
 `Ctrl+C` stops both programs. If Windows asks "Terminate batch job (Y/N)?", answer `Y`. `docker compose down` stops Postgres and keeps its data.
 
@@ -59,6 +59,8 @@ If something else already uses port 3000, Next.js picks another one and signing 
 - `WEBHOOK_DIRECT_URL` and `WEBHOOK_INBOX_URL`, the addresses that webhooks are sent to. Both lead to the web app, and may be the same.
 - `SIGN_UP_EMAILS`, who may sign up.
 
+The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either.
+
 This makes a real secret:
 
 ```
@@ -67,10 +69,21 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 "Continue with Google" and "Continue with GitHub" show once both keys of that app are set.
 
+## Emails
+
+The worker sends every email through [Resend](https://resend.com). The free plan sends 100 a day and 3,000 a month. To set it up, once, before going live:
+
+1. Make an account at https://resend.com.
+2. Under Domains, add a domain that you own. Resend shows a few DNS records. Add them where you bought the domain, and wait until Resend says "Verified".
+3. Under API Keys, make a key with "Sending access" for that domain. This is `RESEND_API_KEY`.
+4. Set `EMAIL_FROM` to a name and an address on that domain, such as `Guideboard <hello@example.com>`.
+
+Every email is first a row in the table `emails`, so none is lost when Resend or the worker is down. If one does not arrive, its row says why in `error`.
+
 ## Tests
 
 `npm test` runs the tests of the logic. They need Postgres, and make and drop databases of their own.
 
 `npm run test:browser` builds the web app and clicks through it in a real browser, on a database of its own. It also fails when a page downloads more JavaScript than the limit in `tests/browser/page-size.spec.ts`. Install the browser once with `npx playwright install chromium`.
 
-The pages for connections and settings are not built yet.
+The page for connections is not built yet.
