@@ -293,8 +293,10 @@ says "It holds 1 people" "$(cat log)"
 ok "A backup is made and tried"
 says "The last backup is .*, 0 hours old" "$(./manage.sh status)"
 ok "The status tells how old it is"
-same "The other company cannot read it" \
-  "$(docker exec z8x-test-s3 sh -c 'cat /s3/backups/database/*' | head -c 6)" RCLONE
+# It takes that host some seconds to write a file to its disk.
+same "The other company cannot read it" "$(docker exec z8x-test-s3 sh -c '
+  for _ in $(seq 30); do ls /s3/backups/database/*.dump* >/dev/null 2>&1 && break; sleep 1; done
+  head -c 6 /s3/backups/database/*.dump*')" RCLONE
 name=$(./manage.sh backup list 2>/dev/null | grep -o '[^ ]*\.dump')
 [ -n "$name" ] || wrong "No backup is listed"
 ./manage.sh backup restore "$name" >log 2>&1 && wrong "It wrote over a database"
