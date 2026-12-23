@@ -14,6 +14,9 @@ async function guessOften(times: number, email = asha) {
     expect((await guess(email)).status).toBe(401);
   }
 }
+/** As after so many tries. Each real one takes a while, as a password is meant to. */
+const setTries = (tries: number) =>
+  database().signInTries.updateMany({ data: { tries } });
 const makeOlder = (byMinutes: number) =>
   database().signInTries.updateMany({
     data: { since: new Date(Date.now() - byMinutes * 60_000) },
@@ -30,7 +33,7 @@ test("after too many tries, even the right password waits", async () => {
   });
   // Whoever is signed in stays so, and nobody else is affected.
   expect(await person.visitor()).not.toBeNull();
-  await join("ravi@example.com");
+  await guessOften(1, "ravi@example.com");
 
   await makeOlder(minutes - 1);
   expect((await signIn(asha)).status).toBe(429);
@@ -40,15 +43,20 @@ test("after too many tries, even the right password waits", async () => {
 
 test("the tries of another round count again from the start", async () => {
   await join(asha);
-  await guessOften(atMost);
+  await guessOften(1);
+  await setTries(atMost);
+  expect((await guess()).status).toBe(429);
   await makeOlder(minutes + 1);
-  await guessOften(atMost);
+  await guessOften(1);
+  expect(await database().signInTries.findFirst()).toMatchObject({ tries: 1 });
+  await setTries(atMost);
   expect((await guess()).status).toBe(429);
 });
 
 test("other letters of the same address do not give more tries", async () => {
   await join(asha);
-  await guessOften(atMost - 1);
+  await guessOften(1);
+  await setTries(atMost - 1);
   await guessOften(1, "ASHA@Example.com");
   expect((await guess("Asha@example.com")).status).toBe(429);
 });
@@ -66,7 +74,8 @@ test("an address without an account gives the same answers", async () => {
   await join(asha);
   const answersFor = async (email: string) => {
     const answers: unknown[] = [];
-    for (let at = 0; at <= atMost; at += 1) {
+    for (const tries of [1, atMost - 1, atMost]) {
+      await setTries(tries);
       const answer = await guess(email);
       answers.push([answer.status, await answer.json()]);
     }
@@ -79,15 +88,17 @@ test("an address without an account gives the same answers", async () => {
 
 test("a sign-in that works starts the count again", async () => {
   await join(asha);
-  for (let round = 0; round < 3; round += 1) {
-    await guessOften(atMost - 1);
-    expect((await signIn(asha)).status).toBe(200);
-  }
+  await guessOften(1);
+  await setTries(atMost - 1);
+  expect((await signIn(asha)).status).toBe(200);
+  expect(await database().signInTries.count()).toBe(0);
 });
 
 test("a new password lets the person in at once", async () => {
   await join(asha);
-  await guessOften(atMost);
+  await guessOften(1);
+  await setTries(atMost);
+  expect((await signIn(asha)).status).toBe(429);
   const person = browser();
   await person.post("/request-password-reset", {
     email: asha,
@@ -105,9 +116,9 @@ test("a new password lets the person in at once", async () => {
 
 test("the right password of an address that is not confirmed still counts", async () => {
   await signUp(asha);
-  for (let at = 0; at < atMost; at += 1) {
-    expect((await signIn(asha)).status).toBe(403);
-  }
+  expect((await signIn(asha)).status).toBe(403);
+  await setTries(atMost - 1);
+  expect((await signIn(asha)).status).toBe(403);
   expect((await signIn(asha)).status).toBe(429);
 });
 
