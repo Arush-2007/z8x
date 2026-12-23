@@ -18,9 +18,12 @@ import { cellChange } from "../shared/google-sheets/places";
 import { rowsThatFit } from "../shared/google-sheets/rows";
 import {
   conditions,
+  inConditions,
+  inValues,
   maybeRowFields,
   newValues,
   noRow,
+  reportMissing,
   tabSettings,
 } from "../shared/google-sheets/settings";
 import {
@@ -54,10 +57,10 @@ const input = z
       ),
     conditions: conditions.min(1, "Add a condition that says which row").meta(
       shown({
-        title: "Conditions",
+        title: "Match the row where…",
         description:
           "The row must fit all of them, such as “Phone equals” the number from an earlier step. A row number needs one too: rows move when somebody adds or sorts some, and the number then belongs to another row.",
-        field: { kind: "list", itemName: "condition" },
+        field: { kind: "row-match" },
       }),
     ),
     ifSeveral: z
@@ -72,9 +75,18 @@ const input = z
           },
         }),
       ),
-    values: newValues,
+    values: newValues.meta(
+      shown({
+        title: "Columns to write",
+        description:
+          "A column without a value keeps what it holds. Google reads a value as if somebody typed it, so 500 is a number. A formula is written as plain text.",
+        field: { kind: "sheet-columns" },
+      }),
+    ),
   })
-  .superRefine(({ conditions, values }, problems) => {
+  .superRefine(({ seen, conditions, values }, problems) => {
+    const named = [...inConditions(conditions), ...inValues(values)];
+    reportMissing(seen, named, problems);
     // This step may be sent twice. The second time, such a row would no longer
     // fit, and the step would find none or take another one.
     const written = new Set(Object.keys(values).map(plain));

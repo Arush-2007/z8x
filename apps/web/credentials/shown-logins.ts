@@ -1,4 +1,10 @@
-import { clientOf, type KeyField, type Login } from "@z8x/core/connections";
+import {
+  type BrowserClient,
+  browserClientOf,
+  clientOf,
+  type KeyField,
+  type Login,
+} from "@z8x/core/connections";
 import type { LoginTools } from "./tools";
 
 /** A way to log in, as a screen shows it. It holds nothing but texts. */
@@ -11,6 +17,8 @@ export interface ShownLogin {
   kind: "app" | "key";
   /** False while the platform is not set up for this app. */
   isAvailable: boolean;
+  /** For choosing a file in the app's own window. None of it is a secret. */
+  browser: BrowserClient | null;
   /** Where a key is made, and how. */
   page: { url: string; how: string } | null;
   /** The kinds of keys. Empty for an app. */
@@ -67,6 +75,7 @@ function describe(login: Login, env: Listed["env"]): ShownLogin {
     description,
     kind,
     isAvailable: isKey || clientOf(login, env) !== null,
+    browser: isKey ? null : browserClientOf(login, env),
     page: (isKey && login.page) || null,
     ways: isKey
       ? login.ways.map((way) => ({

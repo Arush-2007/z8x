@@ -23,14 +23,7 @@ export const cellChange = (
   value,
 });
 
-/** `A` for 0, and `AA` for 26. */
-export function letterOf(column: number): string {
-  const rest = Math.floor(column / 26);
-  const last = String.fromCharCode(65 + (column % 26));
-  return rest === 0 ? last : letterOf(rest - 1) + last;
-}
-
-/** The opposite: 26 for `AA`. */
+/** 0 for `A`, and 26 for `AA`. */
 const columnOf = (letters: string) =>
   [...letters].reduce(
     (sum, letter) => sum * 26 + letter.charCodeAt(0) - 64,

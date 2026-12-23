@@ -29,7 +29,18 @@ type FieldKind =
         | "formula"
         | "schedule"
         | "time-zone"
-        | "json";
+        | "json"
+        /** One tab of the chosen spreadsheet. */
+        | "sheet-tab"
+        /** One column of the chosen tab, by name. */
+        | "sheet-column"
+        /** A record: what goes into each column of the chosen tab. */
+        | "sheet-columns"
+        /**
+         * A list of conditions, which say what must hold for a row. Each has a
+         * column, and a question about it as in Condition.
+         */
+        | "row-match";
     }
   | {
       /**
@@ -53,7 +64,40 @@ type FieldKind =
        * id when it adds an item, and never shows it.
        */
       idSetting?: string;
+    }
+  | {
+      /**
+       * A spreadsheet that the person picks at Google. The kinds that begin with
+       * `sheet-`, and `row-match`, belong to the one that is chosen here. A file
+       * of another app can get a kind like this one, and use those as they are.
+       */
+      kind: "google-sheet";
+      /** The setting beside it that holds the tab. */
+      tabSetting: string;
+      /**
+       * The setting beside it that holds a `SeenTab`. The panel fills it in, and
+       * never shows it.
+       */
+      seenSetting: string;
     };
+
+/**
+ * What the panel saw when the person chose a tab. It is saved with the settings,
+ * so that the panel and the variable picker know the columns without asking the
+ * app each time.
+ */
+export interface SeenTab {
+  /** The names, for people. The ids are in settings of their own. */
+  spreadsheet: string;
+  tab: string;
+  /**
+   * In the order they stand there. Empty if the tab names none, and null if they
+   * were not read, such as before a tab is chosen.
+   */
+  columns: string[] | null;
+  /** The connection of the account that chose it. */
+  connectionId: string;
+}
 
 /**
  * Shows a setting only while another one has one of these values. The other one
@@ -71,6 +115,11 @@ export type Shown = {
   description?: string;
   /** Every setting has one. A field of the output has none. */
   field?: Field;
+  /**
+   * For a record in the output: where the node's settings list the names in it,
+   * such as `seen.columns`. The variable picker then offers them before any run.
+   */
+  namesFrom?: string;
 };
 
 /**
@@ -84,6 +133,7 @@ export type DescribedSchema = JsonObject & {
   title?: string;
   description?: string;
   field?: Field;
+  namesFrom?: string;
   properties?: Record<string, DescribedSchema>;
   items?: DescribedSchema;
 };

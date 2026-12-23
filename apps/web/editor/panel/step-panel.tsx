@@ -37,6 +37,7 @@ import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
+import { SheetProvider } from "./sheet/sheet-context";
 import { isTitleInput, StepTitle } from "./step-title";
 import { TriggerPart } from "./trigger";
 import { useAccount } from "./use-account";
@@ -106,7 +107,7 @@ export function StepPanel({
     JSON.stringify([name, connectionId, form]) !==
       JSON.stringify([opened.name, opened.connectionId, opened.form]);
 
-  const change = (next: Form, changed: string) => {
+  const change = (next: Form, ...changed: string[]) => {
     // The picker is beside the form, so it can still be clicked.
     if (isSaving) return;
     setForm(next);
@@ -116,8 +117,9 @@ export function StepPanel({
       now.filter(
         ({ setting }) =>
           setting !== null &&
-          setting !== changed &&
-          !setting.startsWith(`${changed}.`),
+          !changed.some(
+            (place) => setting === place || setting.startsWith(`${place}.`),
+          ),
       ),
     );
   };
@@ -238,6 +240,7 @@ export function StepPanel({
           workflowId={workflowId}
           earlierSteps={earlierSteps}
           problems={sorted}
+          account={account}
         >
           <form
             ref={contentRef}
@@ -255,11 +258,17 @@ export function StepPanel({
                   workflowId={workflowId}
                   stepId={step.id}
                 />
-                <SettingsForm
+                <SheetProvider
                   schema={node.input}
                   form={form}
                   onChange={change}
-                />
+                >
+                  <SettingsForm
+                    schema={node.input}
+                    form={form}
+                    onChange={change}
+                  />
+                </SheetProvider>
                 {node.start === "schedule" ? (
                   <NextRuns schema={node.input} form={form} />
                 ) : null}

@@ -1,5 +1,6 @@
-import type { WorkflowStep } from "@z8x/core/contracts";
+import type { JsonObject, WorkflowStep } from "@z8x/core/contracts";
 import type { DescribedSchema, NodeDescription } from "@z8x/core/node-format";
+import { fieldOf } from "@z8x/core/references";
 import { type GivenByStep, whyNotReferable } from "./given-fields";
 
 /** A field that can be picked. */
@@ -39,7 +40,8 @@ export function pickerSources(
   given: Record<string, GivenByStep> | undefined,
 ): PickerSource[] {
   return earlierSteps.flatMap(({ step, node }) => {
-    const fields = fieldsOf(node.output, given?.[step.id]).map((field) => ({
+    const promised = promisedIn(node.output, step.settings);
+    const fields = fieldsOf(promised, given?.[step.id]).map((field) => ({
       ...field,
       path: `${step.name}.${field.path}`,
       blocked: whyNotReferable(field.path),
@@ -69,13 +71,17 @@ function noteFor(
 
 type Offered = Omit<PickerField, "blocked">;
 
+interface Promised {
+  path: string;
+  label: string;
+}
+
 /** Each promised field, followed by what was really found inside it. */
 function fieldsOf(
-  output: DescribedSchema,
+  promised: Promised[],
   given: GivenByStep | undefined,
 ): Offered[] {
   const fields = new Map<string, Offered>();
-  const promised = promisedIn(output);
   const titles = new Map(promised.map(({ path, label }) => [path, label]));
   const add = (path: string, label: string, example = "") => {
     if (fields.has(path)) return;
@@ -96,15 +102,22 @@ function fieldsOf(
   return [...fields.values()];
 }
 
+/** What the node says that it gives. Some names stand in the step's settings. */
 function promisedIn(
   { properties = {} }: DescribedSchema,
+  settings: JsonObject,
   before = "",
-): { path: string; label: string }[] {
+): Promised[] {
   return Object.entries(properties).flatMap(([name, inner]) => {
     const path = `${before}${name}`;
+    const names = inner.namesFrom ? fieldOf(settings, inner.namesFrom) : null;
     return [
       { path, label: inner.title ?? name },
-      ...promisedIn(inner, `${path}.`),
+      ...(Array.isArray(names) ? names : []).map((name) => ({
+        path: `${path}.${name}`,
+        label: String(name),
+      })),
+      ...promisedIn(inner, settings, `${path}.`),
     ];
   });
 }
@@ -130,4 +143,28 @@ export function filterSources(
     );
     return fields.length > 0 ? [{ ...source, fields }] : [];
   });
+}
+
+/**
+ * The field that fits a name best, for filling in columns by their names. The
+ * same name comes first, wherever it is. A name inside another one counts only
+ * after that, or “Name” would get “Sender first name” from the trigger.
+ */
+export function fieldNamed(
+  sources: PickerSource[],
+  name: string,
+): PickerField | undefined {
+  const wanted = normalized(name);
+  if (wanted === "") return undefined;
+  const fields = sources
+    .flatMap(({ fields }) => fields)
+    .filter(({ blocked }) => blocked === null)
+    .map((field) => ({ field, label: normalized(field.label) }))
+    .filter(({ label }) => label !== "");
+  const found =
+    fields.find(({ label }) => label === wanted) ??
+    fields.find(
+      ({ label }) => label.includes(wanted) || wanted.includes(label),
+    );
+  return found?.field;
 }

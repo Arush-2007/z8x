@@ -1,6 +1,6 @@
+import { columnsOf, findColumn } from "@z8x/core/columns";
 import type { Json } from "@z8x/core/contracts";
 import { PermanentError } from "@z8x/core/node-format";
-import { letterOf } from "./places";
 
 /** A tab whose first row names the columns. */
 export interface Table {
@@ -26,36 +26,7 @@ export function tableOf(values: readonly Json[][]): Table {
 export const lacksNames = (values: readonly Json[][], { columns }: Table) =>
   columns.length === 0 && values.some((row) => row.length > 0);
 
-/**
- * The names of the columns. One without a name gets its letter, and a name that
- * stands there twice gets a number, so that every column can be reached. What is
- * to the right of the last name does not belong to the table.
- */
-export function columnsOf(firstRow: readonly Json[]): string[] {
-  const names = firstRow.map((name) => textOf(name).trim());
-  const width = names.findLastIndex((name) => name !== "") + 1;
-  const used = new Set<string>();
-  return names.slice(0, width).map((written, index) => {
-    const name = written || `Column ${letterOf(index)}`;
-    let unique = name;
-    for (let n = 2; used.has(unique); n++) unique = `${name} (${n})`;
-    used.add(unique);
-    return unique;
-  });
-}
-
-/**
- * Finds a column by its name, or gives -1. Spaces around it and capitals do not
- * matter.
- */
-export function findColumn(columns: readonly string[], name: string): number {
-  const exact = columns.indexOf(name);
-  if (exact !== -1) return exact;
-  const plain = (text: string) => text.trim().toLowerCase();
-  return columns.findIndex((column) => plain(column) === plain(name));
-}
-
-/** The same, for a step that cannot go on without the column. */
+/** Finds a column for a step that cannot go on without it. */
 export function columnAt(columns: readonly string[], name: string): number {
   const found = findColumn(columns, name);
   if (found !== -1) return found;

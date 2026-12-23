@@ -1,3 +1,4 @@
+import { columnsOf, letterOf } from "@z8x/core/columns";
 import {
   defineNode,
   type FailedItem,
@@ -14,9 +15,11 @@ import {
   noSuchTab,
   type Written,
 } from "../shared/google-sheets/items";
-import { cellChange, letterOf, startOf } from "../shared/google-sheets/places";
+import { cellChange, startOf } from "../shared/google-sheets/places";
 import {
+  inValues,
   newValues,
+  reportMissing,
   rowFields,
   tabSettings,
 } from "../shared/google-sheets/settings";
@@ -27,7 +30,6 @@ import {
 import {
   asRecord,
   columnAt,
-  columnsOf,
   isBlank,
   textOf,
 } from "../shared/google-sheets/table";
@@ -35,6 +37,9 @@ import { asTyped } from "../shared/google-sheets/typed";
 
 const input = z
   .object({ ...tabSettings, values: newValues })
+  .superRefine(({ seen, values }, problems) =>
+    reportMissing(seen, inValues(values), problems),
+  )
   .describe(
     "Adds a row below the last one. The first row of the tab must name the columns, beginning in column A. A column that you leave out stays empty.",
   );
