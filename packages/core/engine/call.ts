@@ -3,11 +3,12 @@ import type { Connection } from "../contracts/connection-store";
 import type { HttpRequest, HttpResponse } from "../contracts/http-client";
 import type { ItemOrigin, SavedError } from "../contracts/items";
 import type { JsonObject } from "../contracts/json";
-import type { ClaimedRun } from "../contracts/run-store";
+import type { ClaimedRun, RunPause } from "../contracts/run-store";
 import type {
   AnyNode,
   NodeResult,
   NodeTools,
+  Resumed,
   RunArgs,
 } from "../node-format/define-node";
 import {
@@ -24,6 +25,7 @@ import { resolveSettings } from "../references/resolve";
 import type { RunConnections } from "./connections";
 import { type Extras, type Journal, noExtras } from "./journal";
 import type { PlannedStep } from "./plan";
+import { question } from "./question";
 import { isRefusal, sendRequests } from "./request";
 import { orAborted } from "./time";
 
@@ -52,7 +54,10 @@ export interface CallResult {
   given: GivenItem[];
   failed: FailedCall[];
   extras: Extras;
-  outcome: "stop" | "wait" | "ask" | "split" | null;
+  /** The run ends here, because there is nothing to do. */
+  isStop: boolean;
+  /** The step goes on later, and is then called again with everything. */
+  pause: RunPause | null;
 }
 
 /** What a call needs from the run it belongs to. */
@@ -62,6 +67,8 @@ export interface CallContext {
   journal: Journal;
   connections: RunConnections;
   references: ReferenceSource;
+  /** The workspace's own. */
+  timeZone: string;
   /** Aborted when the run must let go of a node that is still busy. */
   cut: AbortSignal;
 }
@@ -75,8 +82,9 @@ export async function callNode(
   step: ReadyStep,
   indexes: number[],
   context: CallContext,
+  resumed: Resumed | null = null,
 ): Promise<CallResult> {
-  const result = await callOnce(step, indexes, context);
+  const result = await callOnce(step, indexes, context, resumed);
   const refused = result.failed.filter(
     ({ failure }) => failure.kind === "sign-in-expired",
   );
@@ -107,12 +115,14 @@ export async function callNode(
     step,
     refused.map(({ index }) => index),
     context,
+    resumed,
   );
   return {
     given: [...result.given, ...again.given],
     failed: [...failed, ...again.failed],
     extras: addExtras(result.extras, again.extras),
-    outcome: again.outcome ?? result.outcome,
+    isStop: again.isStop || result.isStop,
+    pause: again.pause ?? result.pause,
   };
 }
 
@@ -128,6 +138,7 @@ async function callOnce(
   { step, node, arriving }: ReadyStep,
   indexes: number[],
   context: CallContext,
+  resumed: Resumed | null,
 ): Promise<CallResult> {
   const { claim, connections, cut } = context;
   const failed: FailedCall[] = [];
@@ -158,12 +169,14 @@ async function callOnce(
     given: [],
     failed,
     extras: noExtras(),
-    outcome: null,
+    isStop: false,
+    pause: null,
   };
   if (ready.length === 0) return nothing;
 
   const requests = new CallRequests();
   let result: NodeResult<JsonObject> & Partial<GivenExtras>;
+  let pause: RunPause | null;
   try {
     const connection = await beforeSending(() =>
       connections.open(node, step.connectionId),
@@ -179,10 +192,11 @@ async function callOnce(
       ),
       connection,
       tools: toolsFor(step.id, connection, requests, context),
-      resumed: null,
+      resumed,
     };
     // An async function, so that a node that throws at once is caught here too.
     result = await orAborted((async () => run(args))(), cut);
+    pause = pauseFor(result, step.id, node);
   } catch (error) {
     if (cut.aborted) throw error;
     if (!(error instanceof NodeError)) {
@@ -229,7 +243,40 @@ async function callOnce(
       changes: result.changed ?? [],
       costUsd: result.costUsd ?? 0,
     },
-    outcome: result.outcome ?? null,
+    isStop: result.outcome === "stop",
+    pause,
+  };
+}
+
+/**
+ * How the run waits for what the node asked for. Throws if a node asks for
+ * something that it may not, or that could never end.
+ */
+function pauseFor(
+  result: NodeResult<JsonObject>,
+  stepId: string,
+  node: AnyNode,
+): RunPause | null {
+  const { outcome } = result;
+  if (outcome === undefined || outcome === "stop") return null;
+  const refuse = (why: string) =>
+    new PermanentError(`“${node.name}” ${why}, which is a mistake in the node`);
+  if (outcome === "split") {
+    if (node.splits) return null;
+    throw refuse("splits the run without saying that it `splits`");
+  }
+  // Part of a list may have been sent already, and the rest would never be.
+  if (node.sideEffect === "write") throw refuse("sends something and waits");
+  const until = outcome === "wait" ? result.until : result.expiresAt;
+  if (!(until instanceof Date) || Number.isNaN(until.getTime())) {
+    throw refuse("waits for a time that does not exist");
+  }
+  if (outcome === "wait") return { status: "waiting", wakeAt: until };
+  const content = question.safeParse(result.content);
+  if (!content.success) throw refuse("asks something that no page can show");
+  return {
+    status: "waiting",
+    ask: { stepId, content: content.data, expiresAt: until },
   };
 }
 
@@ -320,7 +367,7 @@ function toolsFor(
   stepId: string,
   connection: Connection | null,
   requests: CallRequests,
-  { adapters, claim, journal, cut }: CallContext,
+  { adapters, claim, journal, timeZone, cut }: CallContext,
 ): NodeTools {
   /** A node that the run has let go of must not reach the outside any more. */
   const allowed = async () => {
@@ -348,15 +395,19 @@ function toolsFor(
     },
     memory: {
       seen: (keys) =>
-        adapters.memory.seen(
-          {
-            workspaceId: claim.workspaceId,
-            workflowId: claim.workflowId,
-            stepId,
-          },
-          keys,
+        beforeSending(() =>
+          adapters.memory.seen(
+            {
+              workspaceId: claim.workspaceId,
+              workflowId: claim.workflowId,
+              stepId,
+              runId: claim.runId,
+            },
+            keys,
+          ),
         ),
     },
+    timeZone,
   };
 }
 

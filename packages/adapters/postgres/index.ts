@@ -3,6 +3,7 @@
  * in `connections` and `runs`.
  */
 export * from "./address";
+export * from "./approvals";
 export * from "./channels";
 export * from "./client";
 export * from "./connections/saved";

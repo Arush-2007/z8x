@@ -10,7 +10,7 @@ import {
   WHOLE_STEP,
 } from "../contracts/run-store";
 import type { PublishedWorkflow } from "../contracts/workflow";
-import { DEFAULT_AT_ONCE } from "../node-format/define-node";
+import { DEFAULT_AT_ONCE, type Resumed } from "../node-format/define-node";
 import type { NodeList } from "../node-format/node-list";
 import {
   addExtras,
@@ -26,6 +26,7 @@ import { Journal, noExtras, RunLost } from "./journal";
 import { asSample, inFull, type ResultFiles, readItems } from "./outputs";
 import {
   arrivingItems,
+  divideAtSplits,
   type PlannedStep,
   planRun,
   type RunOutput,
@@ -95,13 +96,16 @@ class TimeUp extends Error {}
 
 class Run {
   private readonly outputs = new Map<string, RunOutput>();
-  private readonly saved = new Map<string, Map<number, SavedStep>>();
+  private readonly saved: SavedRows;
+  /** What this run does itself. The runs of a split do what comes after it. */
   private readonly plan: PlannedStep[];
+  /** The splits among them, by step id. */
+  private readonly splits: Set<string>;
   private readonly files: ResultFiles;
   private readonly context: CallContext;
   private readonly timeUp = new AbortController();
   /** Finished steps and sent items, which is what the step limit counts. */
-  private counted = 0;
+  private counted: number;
   private hasFailures = false;
   private lastBreath = Date.now();
 
@@ -112,7 +116,12 @@ class Run {
     private readonly journal: Journal,
     private readonly engine: Engine,
   ) {
-    this.plan = planRun(workflow, loaded.startStepId);
+    const { own, splits } = divideAtSplits(
+      planRun(workflow, loaded.startStepId),
+      ({ type, version }) => engine.nodes.find(type, version)?.splits === true,
+    );
+    this.plan = own;
+    this.splits = new Set(splits.map(({ step }) => step.id));
     this.files = {
       files: engine.adapters.files,
       workspaceId: claim.workspaceId,
@@ -129,15 +138,15 @@ class Run {
           workflow.inputs.map(({ name, value }) => [name, value]),
         ),
       },
+      timeZone: loaded.timeZone,
       cut: AbortSignal.any([journal.lost, this.timeUp.signal]),
     };
     // Kept until its outcome is known, so that no save in between forgets it.
     journal.inFlight = loaded.inFlight;
-    for (const row of loaded.steps) {
-      const rows = this.saved.get(row.stepId) ?? new Map();
-      this.saved.set(row.stepId, rows.set(row.itemIndex, row));
-      if (row.status !== "waiting") this.counted += 1;
-    }
+    this.saved = byStep(loaded.steps);
+    this.counted = loaded.steps.filter(
+      ({ status }) => status !== "waiting",
+    ).length;
   }
 
   async execute(): Promise<void> {
@@ -165,7 +174,7 @@ class Run {
         if (halt) return await this.leave(halt);
         await this.breathe();
       }
-      await this.leave({ end: "finished" });
+      await this.leave({ end: "finished" }, this.runsToMake());
     } catch (error) {
       if (!(error instanceof TimeUp)) throw error;
       const minutes = settings.activeMsPerRun / 60_000;
@@ -184,33 +193,53 @@ class Run {
 
   /** Puts the saved results back in memory. Nothing saved is calculated again. */
   private async restore(): Promise<void> {
-    const { triggerData, startStepId } = this.loaded;
-    this.outputs.set(startStepId, {
-      items: triggerData,
-      origins: triggerData.map(() => []),
-      branches: null,
-    });
-
+    const { triggerData, startStepId, split } = this.loaded;
     const left = this.plan.filter(({ step }) => !this.isDone(step.id));
     const needed = new Set(left.map(({ step }) => step.id));
+    const putBack = async (id: string, rows: Map<number, SavedStep>) => {
+      const whole = rows.get(WHOLE_STEP);
+      if (whole?.status !== "succeeded") return;
+      const isNeeded =
+        this.splits.has(id) ||
+        this.workflow.usedBy[id]?.some((user) => needed.has(user));
+      this.outputs.set(id, {
+        items: isNeeded ? await this.savedItems(rows, whole) : [],
+        origins: whole.origins ?? [],
+        branches: whole.branches,
+      });
+    };
+    const earlier = byStep(split?.earlierSteps ?? []);
+    const splitRow = earlier.get(startStepId)?.get(WHOLE_STEP);
+    earlier.delete(startStepId);
     await Promise.all([
       this.context.connections.read(left.map(({ step }) => step.connectionId)),
+      ...[...earlier].map(([id, rows]) => putBack(id, rows)),
       ...this.plan.map(async ({ step: { id } }) => {
         const rows = this.saved.get(id);
-        const whole = rows?.get(WHOLE_STEP);
-        if (!rows || !whole || !this.isDone(id)) return;
-        if (whole.error) this.hasFailures = true;
-        if (whole.status !== "succeeded") return;
-        const isNeeded = this.workflow.usedBy[id]?.some((user) =>
-          needed.has(user),
-        );
-        this.outputs.set(id, {
-          items: isNeeded ? await this.savedItems(rows, whole) : [],
-          origins: whole.origins ?? [],
-          branches: whole.branches,
-        });
+        if (!rows || !this.isDone(id)) return;
+        if (rows.get(WHOLE_STEP)?.error) this.hasFailures = true;
+        await putBack(id, rows);
       }),
     ]);
+
+    if (!split) {
+      this.outputs.set(startStepId, {
+        items: triggerData,
+        origins: triggerData.map(() => []),
+        branches: null,
+      });
+      return;
+    }
+    // The one item stays at its own place among those of the split, so that its
+    // origins lead back to where it came from, and to nothing else.
+    const items: JsonObject[] = [];
+    items[split.itemIndex] = triggerData[0] ?? {};
+    this.outputs.set(startStepId, {
+      items,
+      origins: splitRow?.origins ?? [],
+      branches: splitRow?.branches ?? null,
+      only: split.itemIndex,
+    });
   }
 
   /** A `write` keeps its output with each item, any other step in one place. */
@@ -265,6 +294,9 @@ class Run {
     }
     const before = this.saved.get(step.id)?.get(WHOLE_STEP);
     const startedAt = before?.startedAt ?? new Date();
+    // Stays with the step, so that a later try is not a second wait.
+    let waitedFor = before?.waitedFor ?? null;
+    const resumed = this.resumedAfter(step.id, waitedFor);
     let tries = before?.attempts ?? 0;
     let given = before ? await this.givenBefore(before, ready) : [];
     let extras = noExtras();
@@ -279,7 +311,8 @@ class Run {
       error: SavedError | null,
     ) => {
       const items = given.map(({ data }) => data);
-      const isUsed = this.workflow.usedBy[step.id] !== undefined;
+      const isUsed =
+        this.workflow.usedBy[step.id] !== undefined || this.splits.has(step.id);
       const inBrief =
         node.sideEffect === "none" && !isUsed && status !== "waiting";
       const output = inBrief
@@ -300,6 +333,7 @@ class Run {
             failedSettings: failed.find((item) => item.settings)?.settings,
             startedAt,
             finishedAt: status === "waiting" ? null : new Date(),
+            waitedFor,
           }),
         ],
         extras,
@@ -314,20 +348,24 @@ class Run {
     };
 
     while (left.length > 0) {
-      const result = await callNode(ready, left, this.context);
+      const result = await callNode(ready, left, this.context, resumed);
       tries += 1;
       given = [...given, ...result.given];
       extras = addExtras(extras, result.extras);
 
-      if (result.outcome === "stop") {
+      if (result.isStop) {
         await record("succeeded", null);
         return { end: "finished" };
       }
-      if (result.outcome !== null) {
-        return this.failStep(
-          step.id,
-          `The outcome “${result.outcome}” is not supported yet`,
-        );
+      if (result.pause) {
+        // It did what it should, so this was no failed try. What failed besides
+        // is called again with the rest, and fails again then.
+        tries -= 1;
+        waitedFor = "ask" in result.pause ? "person" : "time";
+        // Saved in the same statement as the pause. A row that says the step has
+        // waited, on a run that does not wait, would cut the wait short.
+        await record("waiting", null);
+        return { pause: result.pause };
       }
 
       const signIn = result.failed.find(isKind("sign-in-expired"));
@@ -362,10 +400,33 @@ class Run {
       return { pause: { status: "queued", wakeAt } };
     }
 
+    if (
+      this.splits.has(step.id) &&
+      this.counted + given.length > this.engine.settings.stepsPerRun
+    ) {
+      return this.failStep(
+        step.id,
+        `This would split into ${given.length} runs, and the limit is ${this.engine.settings.stepsPerRun}`,
+      );
+    }
     await record(...verdict(failed, arriving.length));
     // Its answer cost money or cannot be had again, so it is not left in memory.
     if (node.sideEffect === "paid") await this.journal.save();
     return null;
+  }
+
+  /** Why a step is called again, if it had asked to wait. */
+  private resumedAfter(
+    stepId: string,
+    waitedFor: SavedStep["waitedFor"],
+  ): Resumed | null {
+    if (waitedFor === null) return null;
+    if (waitedFor === "time") return { after: "wait" };
+    const { approval } = this.loaded;
+    if (approval?.stepId !== stepId) {
+      throw new Error(`The question of the step “${stepId}” has no answer`);
+    }
+    return { after: "ask", answer: approval.answer, edits: approval.edits };
   }
 
   /** The part of a step that worked before it had to wait for a retry. */
@@ -452,14 +513,6 @@ class Run {
       const failures = new Map(result.failed.map((item) => [item.index, item]));
       const triesOf = (index: number) => (rows.get(index)?.attempts ?? 0) + 1;
 
-      if (result.outcome !== null && result.outcome !== "stop") {
-        this.journal.inFlight = null;
-        return this.failStep(
-          step.id,
-          `The outcome “${result.outcome}” is not supported yet`,
-        );
-      }
-
       const again: FailedCall[] = [];
       let needsPerson = false;
       const results = await Promise.all(
@@ -510,7 +563,7 @@ class Run {
       this.journal.add(results.map(add), result.extras);
 
       if (needsPerson) return { pause: { status: "paused" } };
-      if (result.outcome === "stop") {
+      if (result.isStop) {
         await this.recordWrite(ready, rows, startedAt);
         return { end: "finished" };
       }
@@ -627,16 +680,33 @@ class Run {
     this.context.cut.throwIfAborted();
   }
 
-  private async leave(halt: Halt): Promise<void> {
+  private async leave(halt: Halt, split: RunEnd["split"] = []): Promise<void> {
     if ("pause" in halt) return this.journal.pause(halt.pause);
     await this.journal.finish({
-      status: halt.end === "finished" ? this.finalStatus() : halt.end,
-      split: [],
+      status:
+        halt.end === "finished" ? this.finalStatus(split.length > 0) : halt.end,
+      split,
     });
   }
 
-  private finalStatus(): RunEnd["status"] {
+  /**
+   * One run for each item of each split. They are made in the statement that ends
+   * this run, so a crash makes none or all of them.
+   */
+  private runsToMake(): RunEnd["split"] {
+    return [...this.splits].flatMap((stepId) =>
+      (this.outputs.get(stepId)?.items ?? []).map((data, itemIndex) => ({
+        startStepId: stepId,
+        itemIndex,
+        triggerData: [data],
+        duplicateKey: `split:${this.files.runId}:${stepId}:${itemIndex}`,
+      })),
+    );
+  }
+
+  private finalStatus(hasSplit: boolean): RunEnd["status"] {
     if (!this.hasFailures) return "succeeded";
+    if (hasSplit) return "done_with_errors";
     const someGotThrough = this.plan.some((planned) => {
       const output = this.outputs.get(planned.step.id);
       const isStart = planned.step.id === this.loaded.startStepId;
@@ -686,6 +756,18 @@ class Run {
     if (planned) this.failStep(planned.step.id, message);
     await this.leave({ end: "failed" });
   }
+}
+
+/** The saved rows of each step, by the place of the item. */
+type SavedRows = Map<string, Map<number, SavedStep>>;
+
+function byStep(steps: SavedStep[]): SavedRows {
+  const saved: SavedRows = new Map();
+  for (const step of steps) {
+    const rows = saved.get(step.stepId) ?? new Map();
+    saved.set(step.stepId, rows.set(step.itemIndex, step));
+  }
+  return saved;
 }
 
 const handBack = (): Halt => ({
@@ -740,6 +822,7 @@ function row(
     error: null,
     startedAt: null,
     finishedAt: null,
+    waitedFor: null,
     ...values,
     failedSettings: values.failedSettings ?? null,
   };

@@ -155,3 +155,26 @@ test("another workspace cannot read them", async () => {
   const nonsense = { workspaceId, workflowId: "no id" };
   expect(await readSamples(database(), nonsense, asked)).toBeNull();
 });
+
+test("many runs of one split do not hide what came before it", async () => {
+  const scope = await newWorkflow();
+  await addRun(scope, [{ order: 1 }], [["add", -1, full({ sum: 1 })]]);
+  const { id: parentRunId } = await database().run.findFirstOrThrow({
+    where: { workflowId: scope.workflowId },
+  });
+  const { versionId, ...ids } = scope;
+  await database().run.createMany({
+    data: Array.from({ length: 30 }, (_, splitItem) => ({
+      ...ids,
+      workflowVersionId: versionId,
+      startNode: "split",
+      triggerData: [{ number: splitItem + 1 }],
+      parentRunId,
+      splitItem,
+      createdAt: new Date(Date.UTC(2027, 0, 2)),
+    })),
+  });
+  const samples = await readSamples(database(), scope, ["add", "split"]);
+  expect(samples?.get("add")?.items).toEqual([{ sum: 1 }]);
+  expect(samples?.get("split")?.items).toHaveLength(5);
+});

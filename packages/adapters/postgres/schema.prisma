@@ -309,6 +309,8 @@ model Run {
   parentRunId       String?   @map("parent_run_id") @db.Uuid
   /// Which item of the split step this run continues. Null for other runs.
   splitItem         Int?      @map("split_item")
+  /// The first run of the same event, if a person started it again.
+  repeatOf          String?   @map("repeat_of") @db.Uuid
   /// The trigger, or the split step the run continues from.
   startNode         String    @map("start_node")
   /// How many rounds of workflows starting workflows led here.
@@ -378,6 +380,8 @@ model RunStep {
   failedSettings Json?      @map("failed_settings")
   startedAt      DateTime?  @map("started_at") @db.Timestamptz(3)
   finishedAt     DateTime?  @map("finished_at") @db.Timestamptz(3)
+  /// `time` or `person`: what the step last asked to wait for.
+  waitedFor      String?    @map("waited_for")
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   run       Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
@@ -400,13 +404,16 @@ model Approval {
   workspaceId String          @map("workspace_id") @db.Uuid
   runId       String          @map("run_id") @db.Uuid
   nodeId      String          @map("node_id")
+  /// A `Question` from `packages/core/engine`.
   content     Json
   expiresAt   DateTime        @map("expires_at") @db.Timestamptz(3)
   /// Null while the question is open.
   answer      ApprovalResult?
-  /// The content as the person changed it.
+  /// What the person approved, with their changes.
   edits       Json?
   answeredAt  DateTime?       @map("answered_at") @db.Timestamptz(3)
+  /// When it was put into an email, or found to need none.
+  toldAt      DateTime?       @map("told_at") @db.Timestamptz(3)
   createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -414,6 +421,7 @@ model Approval {
 
   @@index([runId])
   @@index([workspaceId, answer])
+  @@index([toldAt])
   @@map("approvals")
 }
 
@@ -423,6 +431,8 @@ model RememberedItem {
   workflowId  String   @map("workflow_id") @db.Uuid
   nodeId      String   @map("node_id")
   key         String
+  /// The run that saw it, so that a person can start that run again.
+  runId       String?  @map("run_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

@@ -1,5 +1,6 @@
 import type { SavedError } from "@z8x/core/contracts";
 import { limits, planOf } from "@z8x/core/limits";
+import { isOpenApproval } from "./approvals";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
 import { type KeptEvents, listKeptEvents } from "./kept-events";
@@ -14,6 +15,13 @@ export type Notice = { id: string; at: Date | null } & (
       runId: string;
       workflowName: string;
       error: string | null;
+    }
+  /** A step asks whether something is right. `title` is its question. */
+  | {
+      kind: "approval";
+      approvalId: string;
+      workflowName: string;
+      title: string;
     }
   | { kind: "workflow-paused"; workflowId: string; workflowName: string }
   /** A watched resource that cannot be read, once for each workflow. */
@@ -37,42 +45,44 @@ const RUNS_SHOWN = 10;
 const PAUSED_RUNS_SHOWN = 50;
 const OTHERS_SHOWN = 10;
 
-/** The runs that wait for a person come first, and the ones that failed last. */
+/** What waits for a person comes first, and the ones that failed last. */
 export async function listNotices(
   database: Database,
   { workspaceId }: { workspaceId: string },
 ): Promise<Notice[]> {
-  const [paused, months, kept, workflows, checks, failed] = await Promise.all([
-    listRunNotices(
-      database,
-      "run-paused",
-      sql`r.workspace_id = ${workspaceId}::uuid AND r.status = 'paused'`,
-      PAUSED_RUNS_SHOWN,
-    ),
-    database.$queryRaw<{ month: string; plan: string; runs: number }[]>`
+  const [asked, paused, months, kept, workflows, checks, failed] =
+    await Promise.all([
+      listOpenApprovals(database, workspaceId),
+      listRunNotices(
+        database,
+        "run-paused",
+        sql`r.workspace_id = ${workspaceId}::uuid AND r.status = 'paused'`,
+        PAUSED_RUNS_SHOWN,
+      ),
+      database.$queryRaw<{ month: string; plan: string; runs: number }[]>`
       SELECT u.month::text, s.plan, u.runs
       FROM usage u JOIN workspaces s ON s.id = u.workspace_id
       WHERE u.workspace_id = ${workspaceId}::uuid
         AND u.month = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
-    listKeptEvents(database, { workspaceId }),
-    database.workflow.findMany({
-      where: {
-        workspaceId,
-        pausedAt: { not: null },
-        pauseReason: "failures",
-      },
-      select: { id: true, name: true, pausedAt: true },
-      orderBy: { pausedAt: "desc" },
-      take: OTHERS_SHOWN,
-    }),
-    database.$queryRaw<
-      {
-        id: string;
-        workflowId: string;
-        workflowName: string;
-        error: SavedError;
-      }[]
-    >`
+      listKeptEvents(database, { workspaceId }),
+      database.workflow.findMany({
+        where: {
+          workspaceId,
+          pausedAt: { not: null },
+          pauseReason: "failures",
+        },
+        select: { id: true, name: true, pausedAt: true },
+        orderBy: { pausedAt: "desc" },
+        take: OTHERS_SHOWN,
+      }),
+      database.$queryRaw<
+        {
+          id: string;
+          workflowId: string;
+          workflowName: string;
+          error: SavedError;
+        }[]
+      >`
       SELECT DISTINCT c.id::text, w.id::text AS "workflowId",
         w.name AS "workflowName", c.error
       FROM checks c
@@ -80,16 +90,17 @@ export async function listNotices(
       JOIN workflows w ON w.id = t.workflow_id
       WHERE c.workspace_id = ${workspaceId}::uuid AND c.error IS NOT NULL
       ORDER BY "workflowName", c.id::text LIMIT ${OTHERS_SHOWN}`,
-    listRunNotices(
-      database,
-      "run-failed",
-      sql`r.workspace_id = ${workspaceId}::uuid AND r.status = 'failed'
+      listRunNotices(
+        database,
+        "run-failed",
+        sql`r.workspace_id = ${workspaceId}::uuid AND r.status = 'failed'
         AND r.created_at >= now() - ${DAYS}::int * interval '1 day'`,
-      RUNS_SHOWN,
-    ),
-  ]);
+        RUNS_SHOWN,
+      ),
+    ]);
 
   return [
+    ...asked,
     ...paused,
     ...months.flatMap(({ month, plan, runs }): Notice[] => {
       const runsPerMonth = limits.runsPerMonth[planOf(plan)];
@@ -136,6 +147,28 @@ export async function listNotices(
     ),
     ...failed,
   ];
+}
+
+/** The questions that expire first come first. */
+async function listOpenApprovals(
+  database: Database,
+  workspaceId: string,
+): Promise<Notice[]> {
+  const asked = await database.$queryRaw<
+    { approvalId: string; at: Date; workflowName: string; title: string }[]
+  >`
+    SELECT a.id::text AS "approvalId", a.created_at AS at,
+      w.name AS "workflowName", a.content ->> 'title' AS title
+    FROM approvals a
+    JOIN runs r ON r.id = a.run_id AND r.workspace_id = a.workspace_id
+    JOIN workflows w ON w.id = r.workflow_id
+    WHERE a.workspace_id = ${workspaceId}::uuid AND ${isOpenApproval}
+    ORDER BY a.expires_at, a.id LIMIT ${PAUSED_RUNS_SHOWN}`;
+  return asked.map((question) => ({
+    id: `approval ${question.approvalId}`,
+    kind: "approval",
+    ...question,
+  }));
 }
 
 /** The newest runs that `where` finds, each with its latest error. */

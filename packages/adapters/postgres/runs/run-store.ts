@@ -4,6 +4,7 @@ import {
   type LoadedRun,
   publishedWorkflow,
   type RunClaim,
+  type RunEnd,
   type RunPause,
   type RunSave,
   type RunStore,
@@ -14,6 +15,8 @@ import { limits } from "@z8x/core/limits";
 import { WORK_CHANNEL } from "../channels";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
+import { savedKey } from "../memory";
+import { thisMonth } from "../month";
 import { mayGoOn } from "../stopped";
 import { listenForWork, RUN_CHANNEL } from "./channel";
 import { toPostgresJson } from "./json";
@@ -46,18 +49,15 @@ export function postgresRunStore(database: Database, url: string): RunStore {
         loadQuery(claim, withWorkflow),
       );
       if (!run) return null;
-      const { document, steps, ...values } = run;
+      const { document, steps, split, ...values } = run;
       return {
         ...values,
         workflow: document === null ? null : publishedWorkflow.parse(document),
-        steps: steps.map((step) => ({
-          ...step,
-          startedAt: asDate(step.startedAt),
-          finishedAt: asDate(step.finishedAt),
-        })),
-        // Runs that continue after a split or a question are not built yet.
-        split: null,
-        approval: null,
+        steps: steps.map(withDates),
+        split: split && {
+          itemIndex: split.itemIndex,
+          earlierSteps: split.earlierSteps.map(withDates),
+        },
       };
     },
 
@@ -70,21 +70,28 @@ export function postgresRunStore(database: Database, url: string): RunStore {
         await database.$queryRaw<{ stopRequested: boolean }[]>(
           saveQuery(claim, save, change, {
             isProgress: isPause || save.steps.length > 0,
+            alsoDo:
+              isPause && "ask" in next.pause
+                ? saveQuestion(next.pause.ask)
+                : undefined,
           }),
         ),
       );
     },
 
     async finishRun(claim, save, end) {
-      if (end.split.length > 0) throw new Error("Splitting is not built yet");
+      // Whoever stopped the run while it did its last step wants no more of it.
+      const isCutOff = sql`(${end.split.length > 0} AND r.stop_requested)`;
       const change = sql`
-        status = ${end.status}::run_status, finished_at = now(),
-        claimed_by = NULL, claim_expires_at = NULL`;
+        status = CASE WHEN ${isCutOff} THEN 'stopped'
+          ELSE ${end.status} END::run_status,
+        finished_at = now(), claimed_by = NULL, claim_expires_at = NULL`;
       return firstAnswer(
         await database.$queryRaw<{ stopRequested: boolean }[]>(
           saveQuery(claim, { ...save, inFlight: null }, change, {
             isProgress: true,
             alsoDo: end.status === "failed" ? pauseAfterFailures : undefined,
+            split: end.split,
           }),
         ),
       );
@@ -129,7 +136,11 @@ const dueRuns = sql`
  * whose turn it is. A workspace that has little running goes first, so one with
  * thousands of runs waiting cannot hold up the others.
  *
- * A run that has begun goes before one that has not.
+ * A run that has begun goes before one that has not. The runs of a split go in the
+ * order of its items.
+ *
+ * A question whose run is taken before anybody answered it has expired. Whoever
+ * answers at the same moment waits for the run's lock, and finds it gone on.
  */
 function claimQuery(request: ClaimRequest): Prisma.Sql {
   return sql`
@@ -143,10 +154,11 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
     ),
     due AS (
       SELECT r.id, r.workspace_id, r.workflow_id, r.wake_at, r.created_at,
-        r.started_at IS NULL AS is_new,
+        r.split_item, r.started_at IS NULL AS is_new,
         row_number() OVER (
           PARTITION BY r.workflow_id
-          ORDER BY r.started_at IS NULL, r.wake_at, r.created_at, r.id
+          ORDER BY r.started_at IS NULL, r.wake_at, r.created_at,
+            r.split_item, r.id
         ) AS place
       ${dueRuns}
     ),
@@ -154,7 +166,8 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
       SELECT due.*,
         coalesce(b.runs, 0) + row_number() OVER (
           PARTITION BY due.workspace_id
-          ORDER BY due.is_new, due.wake_at, due.created_at, due.id
+          ORDER BY due.is_new, due.wake_at, due.created_at, due.split_item,
+            due.id
         ) AS turn
       FROM due
       JOIN workflows w ON w.id = due.workflow_id
@@ -169,18 +182,26 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
       ORDER BY allowed.turn, allowed.is_new, allowed.wake_at, allowed.created_at
       LIMIT ${request.atMost}
       FOR UPDATE OF r SKIP LOCKED
+    ),
+    expired AS (
+      UPDATE approvals a SET answer = 'expired', answered_at = now()
+      FROM picked WHERE a.run_id = picked.id AND a.answer IS NULL
+    ),
+    taken AS (
+      UPDATE runs SET
+        status = 'running',
+        claimed_by = ${request.workerId},
+        claim_expires_at = now() + ${request.claimForMs} * interval '1 millisecond',
+        attempts = attempts + 1,
+        started_at = coalesce(started_at, now()),
+        told_at = NULL
+      FROM picked WHERE runs.id = picked.id
+      RETURNING runs.id, runs.workspace_id, runs.workflow_id,
+        runs.workflow_version_id
     )
-    UPDATE runs SET
-      status = 'running',
-      claimed_by = ${request.workerId},
-      claim_expires_at = now() + ${request.claimForMs} * interval '1 millisecond',
-      attempts = attempts + 1,
-      started_at = coalesce(started_at, now()),
-      told_at = NULL
-    FROM picked WHERE runs.id = picked.id
-    RETURNING runs.id AS "runId", runs.workspace_id AS "workspaceId",
-      runs.workflow_id AS "workflowId",
-      runs.workflow_version_id AS "workflowVersionId"`;
+    SELECT id AS "runId", workspace_id AS "workspaceId",
+      workflow_id AS "workflowId", workflow_version_id AS "workflowVersionId"
+    FROM taken`;
 }
 
 /**
@@ -193,16 +214,65 @@ const isHeldBy = (claim: RunClaim) => sql`
   AND r.claimed_by = ${claim.workerId} AND r.status = 'running'
   AND r.workflow_version_id = ${claim.workflowVersionId}::uuid`;
 
-type RunRow = Omit<LoadedRun, "workflow" | "steps" | "split" | "approval"> & {
-  document: unknown;
-  steps: (Omit<SavedStep, "startedAt" | "finishedAt"> & {
-    startedAt: string | null;
-    finishedAt: string | null;
-  })[];
+/** A date inside JSON arrives as text. */
+type StepRow = Omit<SavedStep, "startedAt" | "finishedAt"> & {
+  startedAt: string | null;
+  finishedAt: string | null;
 };
 
-/** A date inside JSON arrives as text. */
+type RunRow = Omit<LoadedRun, "workflow" | "steps" | "split"> & {
+  document: unknown;
+  steps: StepRow[];
+  split: { itemIndex: number; earlierSteps: StepRow[] } | null;
+};
+
 const asDate = (text: string | null) => (text === null ? null : new Date(text));
+const withDates = (step: StepRow): SavedStep => ({
+  ...step,
+  startedAt: asDate(step.startedAt),
+  finishedAt: asDate(step.finishedAt),
+});
+
+const stepAsJson = (output: Prisma.Sql) => sql`jsonb_build_object(
+  'stepId', s.node_id, 'itemIndex', s.item_index, 'status', s.status,
+  'output', ${output}, 'origins', s.item_origins,
+  'branches', s.item_branches, 'attempts', s.attempts,
+  'error', s.error, 'failedSettings', s.failed_settings,
+  'startedAt', s.started_at, 'finishedAt', s.finished_at,
+  'waitedFor', s.waited_for)`;
+
+/**
+ * What the runs before a split had done, as steps. What started the first of them
+ * has no row, so it is written like one. Only outputs that a step refers to are
+ * read, because every run of the split reads all of this. The item of the split
+ * itself is in the run already.
+ */
+const earlierSteps = sql`(
+  WITH RECURSIVE before AS (
+    SELECT p.id, p.parent_run_id FROM runs p
+    WHERE p.id = r.parent_run_id AND p.workspace_id = r.workspace_id
+    UNION ALL
+    SELECT p.id, p.parent_run_id FROM before JOIN runs p
+      ON p.id = before.parent_run_id AND p.workspace_id = r.workspace_id
+  ),
+  used AS (
+    SELECT jsonb_object_keys(v.document -> 'usedBy') AS node_id
+    FROM workflow_versions v WHERE v.id = r.workflow_version_id
+  )
+  SELECT jsonb_agg(step) FROM (
+    SELECT ${stepAsJson(sql`CASE WHEN s.node_id <> r.start_node
+      AND s.node_id IN (SELECT node_id FROM used) THEN s.output END`)} AS step
+    FROM before JOIN run_steps s
+      ON s.run_id = before.id AND s.workspace_id = r.workspace_id
+    UNION ALL
+    SELECT jsonb_build_object('stepId', p.start_node, 'itemIndex', -1,
+      'status', 'succeeded', 'attempts', 1,
+      'output', jsonb_build_object('kind', 'full', 'items', p.trigger_data),
+      'origins', (SELECT jsonb_agg('[]'::jsonb)
+        FROM jsonb_array_elements(p.trigger_data)))
+    FROM before JOIN runs p ON p.id = before.id
+    WHERE before.parent_run_id IS NULL
+  ) steps)`;
 
 /** Everything a run needs, in one trip. */
 function loadQuery(claim: RunClaim, withWorkflow: boolean): Prisma.Sql {
@@ -215,16 +285,19 @@ function loadQuery(claim: RunClaim, withWorkflow: boolean): Prisma.Sql {
       r.trigger_data AS "triggerData", r.parent_run_id AS "parentRunId",
       r.start_node AS "startStepId", r.depth, r.attempts,
       r.active_ms AS "activeMs", r.in_flight AS "inFlight",
+      (SELECT time_zone FROM workspaces WHERE id = r.workspace_id) AS "timeZone",
       coalesce((
-        SELECT jsonb_agg(jsonb_build_object(
-          'stepId', s.node_id, 'itemIndex', s.item_index, 'status', s.status,
-          'output', s.output, 'origins', s.item_origins,
-          'branches', s.item_branches, 'attempts', s.attempts,
-          'error', s.error, 'failedSettings', s.failed_settings,
-          'startedAt', s.started_at, 'finishedAt', s.finished_at))
-        FROM run_steps s
+        SELECT jsonb_agg(${stepAsJson(sql`s.output`)}) FROM run_steps s
         WHERE s.run_id = r.id AND s.workspace_id = r.workspace_id
-      ), '[]') AS steps
+      ), '[]') AS steps,
+      CASE WHEN r.parent_run_id IS NOT NULL THEN jsonb_build_object(
+        'itemIndex', r.split_item, 'earlierSteps', ${earlierSteps}) END AS split,
+      (SELECT jsonb_build_object('stepId', a.node_id, 'answer', a.answer,
+          'edits', a.edits)
+        FROM approvals a
+        WHERE a.run_id = r.id AND a.workspace_id = r.workspace_id
+          AND a.answer IS NOT NULL
+        ORDER BY a.created_at DESC LIMIT 1) AS approval
     FROM runs r WHERE ${isHeldBy(claim)}`;
 }
 
@@ -240,10 +313,12 @@ function saveQuery(
   {
     isProgress,
     alsoDo = Prisma.empty,
+    split = [],
   }: {
     /** The worker is clearly not dying of this run, so stop counting. */
     isProgress: boolean;
     alsoDo?: Prisma.Sql;
+    split?: RunEnd["split"];
   },
 ): Prisma.Sql {
   const steps = save.steps.map((step) => ({
@@ -258,9 +333,10 @@ function saveQuery(
     failed_settings: step.failedSettings,
     started_at: step.startedAt,
     finished_at: step.finishedAt,
+    waited_for: step.waitedFor,
   }));
   const keys = save.remember.flatMap(({ stepId, keys }) =>
-    keys.map((key) => ({ node_id: stepId, key })),
+    keys.map((key) => ({ node_id: stepId, key: savedKey(key) })),
   );
   const inFlight = save.inFlight && toPostgresJson(save.inFlight);
 
@@ -272,16 +348,18 @@ function saveQuery(
         attempts = CASE WHEN ${isProgress} THEN 0 ELSE attempts END
       WHERE ${isHeldBy(claim)}
       RETURNING r.id, r.workspace_id, r.workflow_id, r.workflow_version_id,
-        r.depth, r.status, r.wake_at, r.stop_requested
+        r.depth, r.status, r.wake_at, r.stop_requested, r.parent_run_id
     )
     ${steps.length > 0 ? saveSteps(toPostgresJson(steps)) : Prisma.empty}
     ${keys.length > 0 ? saveKeys(toPostgresJson(keys)) : Prisma.empty}
     ${save.changes.length > 0 ? saveChanges(toPostgresJson(save.changes)) : Prisma.empty}
-    ${save.costUsd > 0 ? saveCost(save.costUsd) : Prisma.empty}
+    ${split.length > 0 ? makeRuns(split) : Prisma.empty}
+    ${save.costUsd > 0 || split.length > 0 ? saveUsage(save.costUsd, split) : Prisma.empty}
     ${alsoDo}
     SELECT mine.stop_requested AS "stopRequested",
       pg_notify(${RUN_CHANNEL}, mine.id::text)::text AS told,
-      CASE WHEN mine.status = 'queued' AND mine.wake_at <= now()
+      CASE WHEN ${split.length > 0}
+          OR (mine.status = 'queued' AND mine.wake_at <= now())
         THEN pg_notify(${WORK_CHANNEL}, '')::text END AS woken
     FROM mine`;
 }
@@ -290,28 +368,63 @@ function saveQuery(
 const saveSteps = (steps: string) => sql`, saved_steps AS (
   INSERT INTO run_steps (workspace_id, run_id, node_id, item_index, status,
     output, item_origins, item_branches, attempts, error, failed_settings,
-    started_at, finished_at)
+    started_at, finished_at, waited_for)
   SELECT mine.workspace_id, mine.id, s.node_id, s.item_index,
     s.status::step_status, s.output, s.item_origins, s.item_branches,
-    s.attempts, s.error, s.failed_settings, s.started_at, s.finished_at
+    s.attempts, s.error, s.failed_settings, s.started_at, s.finished_at,
+    s.waited_for
   FROM mine, jsonb_to_recordset(${steps}::jsonb) AS s(
     node_id text, item_index int, status text, output jsonb,
     item_origins jsonb, item_branches jsonb, attempts int, error jsonb,
-    failed_settings jsonb, started_at timestamptz, finished_at timestamptz)
+    failed_settings jsonb, started_at timestamptz, finished_at timestamptz,
+    waited_for text)
   ON CONFLICT (run_id, node_id, item_index) DO UPDATE SET
     status = excluded.status, output = excluded.output,
     item_origins = excluded.item_origins,
     item_branches = excluded.item_branches, attempts = excluded.attempts,
     error = excluded.error, failed_settings = excluded.failed_settings,
-    started_at = excluded.started_at, finished_at = excluded.finished_at
+    started_at = excluded.started_at, finished_at = excluded.finished_at,
+    waited_for = excluded.waited_for
   WHERE run_steps.status = 'waiting'
 )`;
 
+/**
+ * A test run remembers nothing, or the live workflow would skip what was only
+ * tried out. A key that a repeated run was let through with belongs to that run
+ * from now on.
+ */
 const saveKeys = (keys: string) => sql`, saved_keys AS (
-  INSERT INTO remembered_items (workspace_id, workflow_id, node_id, key)
-  SELECT mine.workspace_id, mine.workflow_id, k.node_id, k.key
-  FROM mine, jsonb_to_recordset(${keys}::jsonb) AS k(node_id text, key text)
-  ON CONFLICT DO NOTHING
+  INSERT INTO remembered_items (workspace_id, workflow_id, node_id, key, run_id)
+  SELECT DISTINCT mine.workspace_id, mine.workflow_id, k.node_id, k.key, mine.id
+  FROM mine JOIN workflow_versions v
+    ON v.id = mine.workflow_version_id AND NOT v.is_private
+  CROSS JOIN jsonb_to_recordset(${keys}::jsonb) AS k(node_id text, key text)
+  ORDER BY k.node_id, k.key
+  ON CONFLICT (workflow_id, node_id, key) DO UPDATE SET run_id = excluded.run_id
+)`;
+
+/** The run waits only if nobody has stopped it in the meantime. */
+const saveQuestion = ({
+  stepId,
+  content,
+  expiresAt,
+}: Extract<RunPause, { ask: unknown }>["ask"]) => sql`, asked AS (
+  INSERT INTO approvals (workspace_id, run_id, node_id, content, expires_at)
+  SELECT mine.workspace_id, mine.id, ${stepId},
+    ${toPostgresJson(content)}::jsonb, ${expiresAt}
+  FROM mine WHERE mine.status = 'waiting'
+)`;
+
+const makeRuns = (split: RunEnd["split"]) => sql`, made AS (
+  INSERT INTO runs (workspace_id, workflow_id, workflow_version_id, start_node,
+    trigger_data, depth, duplicate_key, parent_run_id, split_item)
+  SELECT mine.workspace_id, mine.workflow_id, mine.workflow_version_id,
+    x."startStepId", x."triggerData", mine.depth, x."duplicateKey", mine.id,
+    x."itemIndex"
+  FROM mine, jsonb_to_recordset(${toPostgresJson(split)}::jsonb) AS x(
+    "startStepId" text, "itemIndex" int, "triggerData" jsonb,
+    "duplicateKey" text)
+  WHERE mine.status <> 'stopped'
 )`;
 
 const saveChanges = (changes: string) => sql`, saved_changes AS (
@@ -323,38 +436,78 @@ const saveChanges = (changes: string) => sql`, saved_changes AS (
     AS c(resource text, place text, value jsonb)
 )`;
 
-const saveCost = (costUsd: number) => sql`, saved_cost AS (
-  INSERT INTO usage (workspace_id, month, cost_usd)
-  SELECT mine.workspace_id, date_trunc('month', now() AT TIME ZONE 'UTC')::date,
-    ${costUsd}::float8::numeric
-  FROM mine
-  ON CONFLICT (workspace_id, month)
-    DO UPDATE SET cost_usd = usage.cost_usd + excluded.cost_usd
-)`;
+/**
+ * A split counts as one run for each hundred items, and the runs it makes do not
+ * count. Its own run has been counted as one when it started, unless that was made
+ * by a split too. One part for the cost and the runs, because a statement can
+ * change a row only once.
+ */
+function saveUsage(costUsd: number, split: RunEnd["split"]): Prisma.Sql {
+  const sizes = Map.groupBy(split, ({ startStepId }) => startStepId).values();
+  const counted = [...sizes].reduce(
+    (all, { length }) => all + Math.ceil(length / limits.splitItemsPerRun),
+    0,
+  );
+  const runs =
+    counted === 0
+      ? sql`0`
+      : sql`CASE WHEN mine.status = 'stopped' THEN 0
+          WHEN mine.parent_run_id IS NULL THEN ${counted - 1}::int
+          ELSE ${counted}::int END`;
+  return sql`, saved_usage AS (
+    INSERT INTO usage (workspace_id, month, cost_usd, runs)
+    SELECT mine.workspace_id, ${thisMonth}, ${costUsd}::float8::numeric, ${runs}
+    FROM mine
+    ON CONFLICT (workspace_id, month) DO UPDATE SET
+      cost_usd = usage.cost_usd + excluded.cost_usd,
+      runs = usage.runs + excluded.runs
+  )`;
+}
 
 /**
- * Pauses a workflow when this failure and the ones that ended just before it add
- * up. Those from before a person resumed it no longer count.
+ * Pauses a workflow when this failure and the ones since the last success add up.
+ * Those from before a person resumed it no longer count.
+ *
+ * All runs of a split count as one, whatever came of how many, or one bad list
+ * would pause the workflow. So a run that was split says nothing itself: whether
+ * it went well is up to the runs made from it.
  */
 const pauseAfterFailures = sql`, paused_workflow AS (
   UPDATE workflows w SET paused_at = now(), pause_reason = 'failures'
   FROM mine JOIN workflow_versions own ON own.id = mine.workflow_version_id
   WHERE w.id = mine.workflow_id AND w.paused_at IS NULL AND NOT own.is_private
-    AND ${limits.failuresInARowBeforePause - 1} = (
-      SELECT count(*) FILTER (WHERE last.status = 'failed') FROM (
-        SELECT r.status FROM runs r
+    AND ${limits.failuresInARowBeforePause} <= (
+      WITH RECURSIVE since AS (
+        SELECT greatest(coalesce(w.resumed_at, '-infinity'), coalesce((
+          SELECT r.finished_at FROM runs r
+          JOIN workflow_versions v ON v.id = r.workflow_version_id
+          WHERE r.workflow_id = mine.workflow_id AND NOT v.is_private
+            AND r.status IN ('succeeded', 'done_with_errors')
+            AND r.finished_at IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM runs part WHERE part.parent_run_id = r.id)
+          ORDER BY r.finished_at DESC LIMIT 1), '-infinity')) AS time
+      ),
+      failed AS (
+        SELECT mine.id, mine.parent_run_id
+        UNION ALL
+        SELECT r.id, r.parent_run_id FROM since, runs r
         JOIN workflow_versions v ON v.id = r.workflow_version_id
         WHERE r.workflow_id = mine.workflow_id AND r.id <> mine.id
-          AND NOT v.is_private
-          AND r.status IN ('succeeded', 'done_with_errors', 'failed')
-          AND r.finished_at > coalesce(w.resumed_at, '-infinity')
-        ORDER BY r.finished_at DESC
-        LIMIT ${limits.failuresInARowBeforePause - 1}
-      ) last)
+          AND NOT v.is_private AND r.status = 'failed'
+          AND r.finished_at > since.time
+      ),
+      -- From each run up to the first one of its split.
+      up AS (
+        SELECT coalesce(parent_run_id, id) AS id FROM failed
+        UNION
+        SELECT r.parent_run_id FROM up JOIN runs r ON r.id = up.id
+        WHERE r.parent_run_id IS NOT NULL
+      )
+      SELECT count(*) FROM up JOIN runs r ON r.id = up.id
+      WHERE r.parent_run_id IS NULL)
 )`;
 
 function pauseChange(pause: RunPause): Prisma.Sql {
-  if ("ask" in pause) throw new Error("Asking a person is not built yet");
   // A person may have asked it to stop during its last step. Nobody would look at
   // that again once the run has no worker.
   const change = sql`
@@ -362,6 +515,7 @@ function pauseChange(pause: RunPause): Prisma.Sql {
       ELSE ${pause.status} END::run_status,
     finished_at = CASE WHEN r.stop_requested THEN now() END,
     claimed_by = NULL, claim_expires_at = NULL`;
+  if ("ask" in pause) return sql`${change}, wake_at = ${pause.ask.expiresAt}`;
   return "wakeAt" in pause ? sql`${change}, wake_at = ${pause.wakeAt}` : change;
 }
 

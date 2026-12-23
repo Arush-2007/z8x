@@ -42,12 +42,11 @@ export async function readSamples(
       WHERE id = ${idOf(workflowId)}::uuid
         AND workspace_id = ${workspaceId}::uuid
     ),
+    -- One split makes many runs, which know nothing of the steps before it. So
+    -- they are looked at besides the others.
     latest AS (
-      SELECT r.id, r.workspace_id, r.start_node, r.trigger_data, r.created_at
-      FROM runs r JOIN workflow w
-        ON w.id = r.workflow_id AND w.workspace_id = r.workspace_id
-      WHERE NOT ${isUnusedEvent}
-      ORDER BY r.created_at DESC LIMIT ${LATEST_RUNS}
+      (${latestRuns(sql`r.parent_run_id IS NULL`)})
+      UNION ALL (${latestRuns(sql`r.parent_run_id IS NOT NULL`)})
     ),
     given AS (
       SELECT start_node AS step_id, created_at, -1 AS item_index,
@@ -83,6 +82,13 @@ export async function readSamples(
   }
   return samples;
 }
+
+const latestRuns = (areChosen: Prisma.Sql) => sql`
+  SELECT r.id, r.workspace_id, r.start_node, r.trigger_data, r.created_at
+  FROM runs r JOIN workflow w
+    ON w.id = r.workflow_id AND w.workspace_id = r.workspace_id
+  WHERE NOT ${isUnusedEvent} AND ${areChosen}
+  ORDER BY r.created_at DESC LIMIT ${LATEST_RUNS}`;
 
 const firstItems = sql`jsonb_path_query_array(
   n.items, ${`$[0 to ${LAST_ITEM}]`}::jsonpath)`;
