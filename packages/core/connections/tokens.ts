@@ -24,6 +24,23 @@ export function clientOf({ settings }: AppLogin, env: Env): AppClient | null {
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+/** What a page needs to open the app's own window for choosing a file. */
+export interface BrowserClient {
+  clientId: string;
+  key: string;
+}
+
+/** Null for an app without such a window, or while it has not been set up. */
+export function browserClientOf(
+  login: AppLogin,
+  env: Env,
+): BrowserClient | null {
+  const { browserKey } = login.settings;
+  const key = browserKey && env[browserKey];
+  const client = clientOf(login, env);
+  return key && client ? { clientId: client.clientId, key } : null;
+}
+
 export interface Tokens {
   /** Under the names that a connection saves: `access_token`, `refresh_token`. */
   secrets: Record<string, string>;
