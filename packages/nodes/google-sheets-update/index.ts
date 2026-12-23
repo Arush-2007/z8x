@@ -15,7 +15,7 @@ import {
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange } from "../shared/google-sheets/places";
-import { rowsThatFit } from "../shared/google-sheets/rows";
+import { type Conditions, rowsThatFit } from "../shared/google-sheets/rows";
 import {
   conditions,
   inConditions,
@@ -136,6 +136,7 @@ export default defineNode({
           new Spreadsheet(spreadsheetId, tools.http, connection),
           () => tablesOf(tabs, connection, tools.http),
           group,
+          tools.timeZone,
         );
       },
     ),
@@ -166,6 +167,7 @@ async function update(
   spreadsheet: Spreadsheet,
   read: () => Promise<(input: Tab) => Table>,
   items: Item[],
+  timeZone: string,
 ): Promise<Written<Output>> {
   const tableOf = await read();
   const changes = new Map<string, Change>();
@@ -174,7 +176,7 @@ async function update(
     const table = tableOf(input);
     // Before looking for the row, so a wrong name is always reported.
     const values = valuesOf(table.columns, input.values);
-    const index = rowFor(table, input);
+    const index = rowFor(table, input, timeZone);
     if (index === null) {
       return [item.output(noRow, { branch: "not-found" })];
     }
@@ -208,7 +210,7 @@ async function update(
       textOf(written[n]?.values[0]?.[column]),
     ),
   }));
-  const moved = await movedMeanwhile(spreadsheet.id, now, read);
+  const moved = await movedMeanwhile(spreadsheet.id, now, read, timeZone);
   return {
     items: [
       ...others,
@@ -261,11 +263,21 @@ async function movedMeanwhile(
   spreadsheetId: string,
   written: (Change & { cells: string[] })[],
   read: () => Promise<(input: Tab) => Table>,
+  timeZone: string,
 ): Promise<Set<number>> {
+  const fits = (table: Table, wanted: Conditions) => {
+    try {
+      return rowsThatFit(table, wanted, timeZone).includes(0);
+    } catch (error) {
+      // A date that cannot be read: it may be another row, and ours is written.
+      if (error instanceof NodeError) return false;
+      throw error;
+    }
+  };
   const suspects = [...written.entries()].filter(
     ([, { items, table, cells }]) =>
       !items.every(({ input }) =>
-        rowsThatFit({ ...table, rows: [cells] }, input.conditions).includes(0),
+        fits({ ...table, rows: [cells] }, input.conditions),
       ),
   );
   if (suspects.length === 0) return new Set();
@@ -308,6 +320,7 @@ async function movedMeanwhile(
 function rowFor(
   table: Table,
   { rowNumber, conditions, ifSeveral }: Input,
+  timeZone: string,
 ): number | null {
   if (rowNumber !== "") {
     const index = Number(rowNumber) - FIRST_ROW;
@@ -315,9 +328,11 @@ function rowFor(
       throw new PermanentError("Row 1 holds the names of the columns");
     }
     if (index >= table.rows.length) return null;
-    return rowsThatFit(table, conditions).includes(index) ? index : null;
+    return rowsThatFit(table, conditions, timeZone).includes(index)
+      ? index
+      : null;
   }
-  const found = rowsThatFit(table, conditions);
+  const found = rowsThatFit(table, conditions, timeZone);
   if (found.length > 1 && ifSeveral === "fail") {
     const numbers = found.slice(0, 5).map((index) => index + FIRST_ROW);
     throw new PermanentError(

@@ -1,17 +1,19 @@
 import { matches } from "@z8x/core/compare";
-import type { z } from "@z8x/core/node-format";
+import { NodeError, PermanentError, type z } from "@z8x/core/node-format";
 import type { conditions } from "./settings";
-import { columnAt, isBlank, type Table } from "./table";
+import { columnAt, FIRST_ROW, isBlank, type Table } from "./table";
 
 export type Conditions = z.infer<typeof conditions>;
 
 /**
  * Finds the rows that fit every condition, by their place in `table.rows`. Empty
- * rows never fit.
+ * rows never fit. Throws for a date in a row that cannot be read, unless an earlier
+ * condition has already left the row out.
  */
 export function rowsThatFit(
   { columns, rows }: Table,
   wanted: Conditions,
+  timeZone: string,
 ): number[] {
   const questions = wanted.map((question) => ({
     question,
@@ -31,9 +33,16 @@ export function rowsThatFit(
     const cells = rows[index] ?? [];
     return (
       !isBlank(cells) &&
-      questions.every(({ question, at }) =>
-        matches({ ...question, value: cells[at] ?? "" }),
-      )
+      questions.every(({ question, at }) => {
+        try {
+          return matches({ ...question, value: cells[at] ?? "" }, timeZone);
+        } catch (error) {
+          if (!(error instanceof NodeError)) throw error;
+          throw new PermanentError(
+            `Row ${index + FIRST_ROW}, column “${question.column}”: ${error.message}`,
+          );
+        }
+      })
     );
   });
 }
