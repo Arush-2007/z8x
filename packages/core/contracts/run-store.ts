@@ -133,7 +133,10 @@ export type RunPause =
   | { status: "paused" };
 
 export interface RunEnd {
-  /** `done_with_errors`: some items failed, and the others went on to the end. */
+  /**
+   * `done_with_errors`: some items failed. The others went on to the end, or no
+   * step had anything left to do for them.
+   */
   status: "succeeded" | "done_with_errors" | "failed" | "stopped";
   /** Runs that continue one item each after a split. */
   split: {
