@@ -1,6 +1,9 @@
+import { limits, type Plan } from "@z8x/core/limits";
+import type { NodeList } from "@z8x/core/node-format";
 import { WORK_CHANNEL } from "./channels";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
+import { hasStepOf } from "./has-step";
 import { longAgo } from "./long-ago";
 import { runsPerMonth, thisMonth } from "./month";
 import { RUN_CHANNEL } from "./runs/channel";
@@ -14,13 +17,22 @@ export const idOf = (text: string): string | null =>
 
 export type StartAnswer =
   | { result: "started"; runId: string }
-  /** The workspace has used up its runs of this month. */
-  | { result: "limit-reached" };
+  /** The workspace has used up its runs of this month, or its test runs. */
+  | { result: "limit-reached" | "test-limit-reached" }
+  /** A test run is never held, so without a plan it does not start at all. */
+  | { result: "plan-ended" }
+  /** A test run with a step that the workspace's plan does not have. */
+  | { result: "not-in-plan" };
+
+const PLANS_WITHOUT_AI = (Object.keys(limits.hasAiSteps) as Plan[]).filter(
+  (plan) => !limits.hasAiSteps[plan],
+);
 
 /**
  * Adds a run that a person asked for. It counts for the limit per month as any
- * other run does, and the worker is woken in the same statement. Null if the
- * workspace has no such workflow.
+ * other run does, and a test run, which is one with a private version, for a limit
+ * of its own. The worker is woken in the same statement. Null if the workspace has
+ * no such workflow or version.
  */
 export async function addRunByHand(
   database: Database,
@@ -30,21 +42,37 @@ export async function addRunByHand(
     versionId: string;
     startNode: string;
     triggerData: Prisma.Sql;
+    nodes: NodeList;
     /** The first run of the same event, if this one does it again. */
     repeatOf?: string;
   },
 ): Promise<StartAnswer | null> {
-  const adding = database.$queryRaw<{ runId: string | null }[]>`
+  const aiNodes = run.nodes.all.filter(({ usesAi }) => usesAi);
+  const adding = database.$queryRaw<
+    {
+      runId: string | null;
+      isTest: boolean;
+      hasEnded: boolean;
+      isBeyondPlan: boolean;
+    }[]
+  >`
     WITH wanted AS (
       SELECT w.id AS workflow_id, s.id AS workspace_id,
-        ${runsPerMonth} AS per_month
+        v.is_private AS is_test,
+        v.is_private AND coalesce(s.paid_until <= now(), false) AS has_ended,
+        v.is_private AND s.plan = ANY(${PLANS_WITHOUT_AI}::text[])
+          AND ${hasStepOf(aiNodes.map(({ type }) => type))} AS is_beyond_plan,
+        CASE WHEN v.is_private THEN ${limits.testRunsPerMonth}::int
+          ELSE ${runsPerMonth} END AS per_month
       FROM workflows w JOIN workspaces s ON s.id = w.workspace_id
+      JOIN workflow_versions v
+        ON v.workflow_id = w.id AND v.id = ${run.versionId}::uuid
       WHERE w.id = ${idOf(run.workflowId)}::uuid
         AND w.workspace_id = ${run.workspaceId}::uuid
     ),
     -- The lock makes runs that are added together count one after another.
     used AS (
-      SELECT runs FROM usage
+      SELECT runs, test_runs FROM usage
       WHERE month = ${thisMonth} AND workspace_id = ${run.workspaceId}::uuid
       FOR UPDATE
     ),
@@ -54,16 +82,23 @@ export async function addRunByHand(
       SELECT workspace_id, workflow_id, ${run.versionId}::uuid,
         ${run.startNode}, ${run.triggerData}, ${run.repeatOf ?? null}::uuid
       FROM wanted
-      WHERE coalesce((SELECT runs FROM used), 0) < per_month
+      WHERE NOT has_ended AND NOT is_beyond_plan AND per_month > coalesce((
+        SELECT CASE WHEN is_test THEN test_runs ELSE runs END FROM used), 0)
       RETURNING id, workspace_id
     ),
     counted AS (
-      INSERT INTO usage (workspace_id, month, runs)
-      SELECT workspace_id, ${thisMonth}, 1 FROM added
-      ON CONFLICT (workspace_id, month) DO UPDATE SET runs = usage.runs + 1
+      INSERT INTO usage (workspace_id, month, runs, test_runs)
+      SELECT workspace_id, ${thisMonth},
+        CASE WHEN is_test THEN 0 ELSE 1 END, CASE WHEN is_test THEN 1 ELSE 0 END
+      FROM added JOIN wanted USING (workspace_id)
+      ON CONFLICT (workspace_id, month) DO UPDATE SET
+        runs = usage.runs + excluded.runs,
+        test_runs = usage.test_runs + excluded.test_runs
     ),
     woken AS (SELECT pg_notify(${WORK_CHANNEL}, '') FROM added)
     SELECT (SELECT id::text FROM added) AS "runId",
+      is_test AS "isTest", has_ended AS "hasEnded",
+      is_beyond_plan AS "isBeyondPlan",
       (SELECT count(*)::int FROM woken) AS woken
     FROM wanted`;
   const [answer] = await adding.catch((error: unknown) => {
@@ -71,9 +106,11 @@ export async function addRunByHand(
     throw error;
   });
   if (!answer) return null;
-  return answer.runId === null
-    ? { result: "limit-reached" }
-    : { result: "started", runId: answer.runId };
+  const { runId, isTest, hasEnded, isBeyondPlan } = answer;
+  if (runId !== null) return { result: "started", runId };
+  if (hasEnded) return { result: "plan-ended" };
+  if (isBeyondPlan) return { result: "not-in-plan" };
+  return { result: isTest ? "test-limit-reached" : "limit-reached" };
 }
 
 /** The row that the run belongs to was deleted between reading and adding. */
@@ -87,7 +124,11 @@ const isDeletedMeanwhile = (error: unknown) =>
  */
 export async function runAgain(
   database: Database,
-  { workspaceId, runId }: { workspaceId: string; runId: string },
+  {
+    workspaceId,
+    runId,
+    nodes,
+  }: { workspaceId: string; runId: string; nodes: NodeList },
 ): Promise<
   | StartAnswer
   | { result: "part-of-a-split" }
@@ -128,6 +169,7 @@ export async function runAgain(
     triggerData: sql`(SELECT trigger_data FROM runs
       WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid)`,
     repeatOf: old.repeatOf ?? runId,
+    nodes,
   });
 }
 

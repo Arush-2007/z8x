@@ -12,6 +12,7 @@ const limits = [
   { path: "/executions", limit: 245, person: "sizes" },
   { path: "/credentials", limit: 245, person: "weight" },
   { path: "/settings", limit: 245, person: "widen" },
+  { path: "/settings/plan", limit: 245, person: "planned" },
   { path: "/profile", limit: 245, person: "widens" },
 ] as const;
 const EDITOR_LIMIT = 250;

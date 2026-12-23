@@ -254,6 +254,7 @@ type Trigger<Input, Output, Need extends Needed> = {
   splits?: never;
   branches?: never;
   branchNames?: never;
+  usesAi?: never;
 };
 
 type ActionCommon = {
@@ -271,6 +272,8 @@ type ActionCommon = {
    * is shown as it is.
    */
   branchNames?(settings: JsonObject): Record<string, string>;
+  /** Whether it asks an AI. Not every plan has such steps. */
+  usesAi?: true;
 };
 
 /** `sideEffect` decides when the engine saves the result. */
