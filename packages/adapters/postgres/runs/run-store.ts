@@ -183,10 +183,15 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
       runs.workflow_version_id AS "workflowVersionId"`;
 }
 
-/** The claim, checked in the same statement as whatever it protects. */
-const isHeldBy = ({ runId, workspaceId, workerId }: RunClaim) => sql`
-  r.id = ${runId}::uuid AND r.workspace_id = ${workspaceId}::uuid
-  AND r.claimed_by = ${workerId} AND r.status = 'running'`;
+/**
+ * The claim, checked in the same statement as whatever it protects. A worker that
+ * froze can take its own run again while its first copy still goes on. If the run
+ * was moved in between, the version tells the two apart.
+ */
+const isHeldBy = (claim: RunClaim) => sql`
+  r.id = ${claim.runId}::uuid AND r.workspace_id = ${claim.workspaceId}::uuid
+  AND r.claimed_by = ${claim.workerId} AND r.status = 'running'
+  AND r.workflow_version_id = ${claim.workflowVersionId}::uuid`;
 
 type RunRow = Omit<LoadedRun, "workflow" | "steps" | "split" | "approval"> & {
   document: unknown;

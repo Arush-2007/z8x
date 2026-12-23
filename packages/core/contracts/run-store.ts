@@ -28,11 +28,12 @@ export interface RunClaim {
   workspaceId: string;
   runId: string;
   workerId: string;
+  /** Resuming a workflow can move a run to another one, which ends the claim. */
+  workflowVersionId: string;
 }
 
 export interface ClaimedRun extends RunClaim {
   workflowId: string;
-  workflowVersionId: string;
 }
 
 export interface SavedStep {

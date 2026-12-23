@@ -9,7 +9,7 @@ import {
   saveWorkflowVersion,
   stopRun,
 } from "@z8x/adapters/postgres";
-import type { HttpRequest, JsonObject } from "@z8x/core/contracts";
+import type { HttpRequest, JsonObject, RunClaim } from "@z8x/core/contracts";
 import { workflowDraft } from "@z8x/core/contracts";
 import { BusyError, NoAnswerError } from "@z8x/core/node-format";
 import { prepareVersion } from "@z8x/core/references";
@@ -548,6 +548,50 @@ test.each(["continue", "finish"] as const)(
     expect(app.sent).toEqual([choice === "continue" ? "safe 8" : "safe 7"]);
   },
 );
+
+test("a worker that froze and takes its moved run again lets go of the old version", async () => {
+  const w = await makeWorkflow(application("7"));
+  const [id = ""] = await t.start(w);
+  const { runs } = t.adapters();
+  const claim = async () => {
+    const [claimed] = await runs.claimRuns({
+      workerId: "the only one",
+      atMost: 1,
+      runsAtOncePerWorkspace: 5,
+      runsAtOncePerWorkflow: 1,
+      claimForMs: 30_000,
+    });
+    if (!claimed) throw new Error("Nothing was claimed");
+    return claimed;
+  };
+  const save = (claimed: RunClaim) =>
+    runs.saveResults(
+      claimed,
+      {
+        steps: [],
+        inFlight: null,
+        activeMs: 0,
+        costUsd: 0,
+        remember: [],
+        changes: [],
+      },
+      { claimForMs: 30_000 },
+    );
+  const first = await claim();
+  await db().run.update({
+    where: { id },
+    data: { claimExpiresAt: new Date(Date.now() - 1_000) },
+  });
+  await pauseWorkflow(db(), w);
+  await publish(w, application("8"));
+  await resume(w);
+
+  const second = await claim();
+  expect(second).toMatchObject({ runId: id, workerId: first.workerId });
+  expect(await save(first)).toMatchObject({ held: false });
+  expect(await runs.loadRun(first, { withWorkflow: true })).toBeNull();
+  expect(await save(second)).toMatchObject({ held: true });
+});
 
 test("runs whose worker died are held, and a send in doubt keeps its question", async () => {
   const app = outside();
