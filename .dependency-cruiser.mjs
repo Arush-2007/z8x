@@ -35,16 +35,18 @@ export default {
     {
       name: "nodes-import-only-core",
       comment:
-        "A node may import core and files in its own folder, nothing else.",
+        "A node may import core, files in its own folder and `nodes/shared`, never another node. `shared` may import only core.",
       severity: "error",
       from: { path: "^packages/nodes/([^/]+)/", pathNot: "[.]test[.]ts$" },
-      to: { pathNot: "^packages/(core|nodes/$1)/" },
+      to: { pathNot: "^packages/(core|nodes/($1|shared))/" },
     },
     {
       name: "node-tests-import-only-core-and-vitest",
       severity: "error",
       from: { path: "^packages/nodes/([^/]+)/.+[.]test[.]ts$" },
-      to: { pathNot: "^packages/(core|nodes/$1)/|^node_modules/vitest/" },
+      to: {
+        pathNot: "^packages/(core|nodes/($1|shared))/|^node_modules/vitest/",
+      },
     },
     {
       name: "adapters-import-only-core",

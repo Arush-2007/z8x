@@ -22,10 +22,14 @@ test("adding a folder is enough to add a node", () => {
   cpSync("scripts/list-nodes.mjs", join(root, "scripts/list-nodes.mjs"));
   mkdirSync(join(root, "packages/nodes/new-node"), { recursive: true });
   writeFileSync(join(root, "packages/nodes/new-node/index.ts"), "");
+  mkdirSync(join(root, "packages/nodes/shared/some-app"), { recursive: true });
 
   execFileSync("node", [join(root, "scripts/list-nodes.mjs")]);
 
-  expect(
-    readFileSync(join(root, "packages/nodes/folders.generated.ts"), "utf8"),
-  ).toContain('"new-node": node0');
+  const list = readFileSync(
+    join(root, "packages/nodes/folders.generated.ts"),
+    "utf8",
+  );
+  expect(list).toContain('"new-node": node0');
+  expect(list, "code that nodes share is no node").not.toContain("shared");
 });

@@ -9,7 +9,7 @@ A workflow automation platform. Read the rules before changing anything.
 - TypeScript in strict mode. One repository, two programs: `web` and `worker`.
 - Postgres is the only queue and the only source of truth. No Redis, no Inngest, no separate scheduler.
 - Only the worker runs workflows or decrypts saved connections. Webhook secrets are calculated in the web app from a separate key, so it can refuse a wrong signature before anything is saved.
-- Layers, modelled on the MIRA browser: `packages/core` holds rules and contracts, `packages/adapters` holds Postgres, AWS and Google code, `packages/nodes` holds one folder per integration, `apps` holds the programs. `core` never imports an adapter, a node or an app, and uses only `zod` and `cron-parser` from npm. `nodes` imports only `core`.
+- Layers, modelled on the MIRA browser: `packages/core` holds rules and contracts, `packages/adapters` holds Postgres, AWS and Google code, `packages/nodes` holds one folder per integration, `apps` holds the programs. `core` never imports an adapter, a node or an app, and uses only `zod` and `cron-parser` from npm. `nodes` imports only `core`. Nodes of one app may share code in `packages/nodes/shared/<app>`, which imports only `core`. No node imports another node, and `core` never imports `shared`.
 - Outside tools are reached through a contract in `core`, and adapters are supplied at start-up so tests can replace them. Add a contract only where a production version and a test version both exist.
 - Database trips per run depend on what the run sends outside, never on its number of steps. No query inside a loop over steps or items.
 - A saved step is never recalculated or repeated, even if its code has changed since.
@@ -54,6 +54,7 @@ packages/adapters/aws         The key for logins in production (KMS)
 packages/adapters/resend      Sends the emails
 packages/adapters/google      Empty until its adapter is built
 packages/nodes/<type>         One node. The folder's name is the node's type
+packages/nodes/shared/<app>   Code that several nodes of one app use. No node
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
 scripts/start.ts              Starts the built web app and worker on this computer
 tests                         Tests that need a database or several packages
@@ -82,7 +83,7 @@ Add one entry to `packages/core/connections/logins.ts`. The Credentials page, th
 ## Adding a node
 
 1. Make the folder `packages/nodes/<type>` with an `index.ts` that exports `defineNode({...})` by default. `format-text` is an example.
-2. Import only from `@z8x/core`, including `z`. The build fails otherwise.
+2. Import only from `@z8x/core`, including `z`, and from `../shared/<app>`. The build fails otherwise.
 3. Name every setting that is a formula or code in `neverFilled`, and take the values it uses in separate settings.
 4. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app.
 5. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.
