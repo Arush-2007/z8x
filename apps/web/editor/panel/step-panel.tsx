@@ -19,7 +19,7 @@ import {
   DialogFooter,
   DialogHeader,
 } from "../../components/ui/dialog";
-import { textOfAnswer } from "../../credentials/login-answers";
+import { textOfAnswer, textOfMissing } from "../../credentials/login-answers";
 import { loginAddress } from "../../credentials/requests";
 import type { StepPanelProps } from "../step-panel-props";
 import { Account } from "./account";
@@ -162,8 +162,22 @@ export function StepPanel({
       "Your last changes to the workflow could not be saved, so you stay here. Try again when they are.",
     );
   };
+  const { answer } = account ?? {};
+  // What this step needs itself, the account says below.
+  const leftOut = textOfMissing(
+    (returned?.missing ?? "")
+      .split(" ")
+      .filter((scope) => !node.connection?.scopes?.includes(scope))
+      .join(" "),
+    answer && "login" in answer ? answer.login.scopeNames : {},
+  );
   const accountPart = account ? (
     <>
+      {leftOut ? (
+        <p role="alert" className="text-sm">
+          {leftOut}
+        </p>
+      ) : null}
       {loginProblem ? (
         <p role="alert" className="text-destructive text-sm">
           {loginProblem}

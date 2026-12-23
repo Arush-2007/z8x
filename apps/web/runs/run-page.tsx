@@ -279,8 +279,8 @@ function SignInNotice({ runId }: { runId: string }) {
     <Notice>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p>
-          The run is paused, because the app no longer accepts the sign-in.
-          Connect it again in{" "}
+          The run is paused, because the app did not accept the sign-in. The
+          step below says why. Repair it in the step or in{" "}
           <Link href="/credentials" className="text-primary hover:underline">
             Credentials
           </Link>

@@ -32,4 +32,6 @@ export interface ReturnedLogin {
   connectionId: string | null;
   /** Why it did not work: a `LoginAnswer`, or whatever was in the address. */
   answer: string | null;
+  /** The permissions that the person left out, as the address holds them. */
+  missing: string | null;
 }
