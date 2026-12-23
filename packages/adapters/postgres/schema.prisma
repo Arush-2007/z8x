@@ -90,7 +90,8 @@ model Workspace {
   name      String
   /// One of the plans in `packages/core/limits`.
   plan      String    @default("basic")
-  /// Null until the first payment.
+  /// The plan ends then. Null means that it never ends, which only the owner's
+  /// command `npm run plan:set` can choose. Signing up sets the end of the trial.
   paidUntil DateTime? @map("paid_until") @db.Timestamptz(3)
   /// Schedules follow it unless they name their own.
   timeZone  String    @default("Asia/Kolkata") @map("time_zone")
@@ -109,6 +110,7 @@ model Workspace {
   files           File[]
   connections     Connection[]
   usage           Usage[]
+  payments        Payment[]
   emails          Email[]
 
   @@map("workspaces")
@@ -539,6 +541,8 @@ model Usage {
   /// The first day of the month.
   month       DateTime @db.Date
   runs        Int      @default(0)
+  /// Runs of a draft. They have a limit of their own.
+  testRuns    Int      @default(0) @map("test_runs")
   /// Cost of paid steps, in US dollars.
   costUsd     Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
 
@@ -546,6 +550,39 @@ model Usage {
 
   @@id([workspaceId, month])
   @@map("usage")
+}
+
+enum PaymentSource {
+  /// Entered by the owner, with `npm run payment:add`.
+  byHand   @map("by-hand")
+  razorpay
+
+  @@map("payment_source")
+}
+
+/// Money that a workspace has paid. Rows never change.
+model Payment {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  source      PaymentSource
+  /// Its id there, so that the same payment is never saved twice.
+  sourceId    String        @map("source_id")
+  /// One of the plans in `packages/core/limits`.
+  plan        String
+  amountPaise Int           @map("amount_paise")
+  paidAt      DateTime      @default(now()) @map("paid_at") @db.Timestamptz(3)
+  /// The time that it covers, without the days of grace.
+  startsAt    DateTime      @map("starts_at") @db.Timestamptz(3)
+  endsAt      DateTime      @map("ends_at") @db.Timestamptz(3)
+  /// For the owner. Customers never see it.
+  note        String?
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([source, sourceId])
+  @@index([workspaceId, paidAt])
+  @@map("payments")
 }
 
 // ----------------------------------------------------------------- Emails

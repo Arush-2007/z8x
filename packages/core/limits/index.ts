@@ -8,7 +8,40 @@ export const limits = {
   runsAtOncePerWorker: 20,
   runsAtOncePerWorkflow: 1,
   /** The keys are the plans that `workspaces.plan` can hold. */
-  runsPerMonth: { basic: 1_000, paid: 10_000 },
+  runsPerMonth: {
+    trial: 1_000,
+    basic: 1_000,
+    "ai-own-key": 5_000,
+    "ai-included": 5_000,
+  },
+  /**
+   * Runs of a draft, in every plan. They do not count toward the runs above, and
+   * without a limit nobody would need those.
+   */
+  testRunsPerMonth: 500,
+  /** Whether a workflow with an AI step can be published and tried out. */
+  hasAiSteps: {
+    trial: true,
+    basic: false,
+    "ai-own-key": true,
+    "ai-included": true,
+  },
+  /**
+   * AI that we pay for. Nothing reads this yet: every AI step uses the customer's
+   * own key.
+   */
+  aiRupeesPerMonth: {
+    trial: 50,
+    basic: 0,
+    "ai-own-key": 0,
+    "ai-included": 300,
+  },
+  daysOfTrial: 14,
+  /**
+   * A plan goes on for as long after its paid month, so that one failed payment
+   * does not stop a workflow at once.
+   */
+  daysOfGrace: 4,
   /** Events that arrive while a workflow is stopped. Later ones are not kept. */
   keptEventsPerWorkflow: 1_000,
   /** An unpaid workspace's resources are watched for as long. */
@@ -22,7 +55,12 @@ export const limits = {
   checksAtOncePerConnection: 2,
   /** A longer look is given up and tried again later. */
   secondsPerCheck: 60,
-  minutesBetweenChecks: { basic: 5, paid: 1 },
+  minutesBetweenChecks: {
+    trial: 5,
+    basic: 5,
+    "ai-own-key": 1,
+    "ai-included": 1,
+  },
   /** Also how many runs one split may make. */
   stepsPerRun: 5_000,
   /** A split counts as one run of the month for each hundred items. */
@@ -92,7 +130,21 @@ export const limits = {
   daysOfWarningBeforePlanEnds: 3,
 } as const satisfies Limits;
 
-export type Plan = "basic" | "paid";
+export type Plan = "trial" | "basic" | "ai-own-key" | "ai-included";
+
+/** What people read. */
+export const planNames: Readonly<Record<Plan, string>> = {
+  trial: "Free trial",
+  basic: "Basic",
+  "ai-own-key": "AI, own key",
+  "ai-included": "AI included",
+};
+
+/**
+ * What a customer can choose. `ai-included` joins them once AI steps can use our
+ * key. Until then it gives no more than `ai-own-key`.
+ */
+export const plansToChoose: readonly Plan[] = ["basic", "ai-own-key"];
 
 /** The limit of one app, from a list that has an entry for every other one. */
 export function limitOf<App extends string>(
@@ -112,6 +164,11 @@ interface Limits {
   runsAtOncePerWorker: number;
   runsAtOncePerWorkflow: number;
   runsPerMonth: Record<Plan, number>;
+  testRunsPerMonth: number;
+  hasAiSteps: Record<Plan, boolean>;
+  aiRupeesPerMonth: Record<Plan, number>;
+  daysOfTrial: number;
+  daysOfGrace: number;
   keptEventsPerWorkflow: number;
   daysEventsAreKept: number;
   webhooksPerMinutePerAddress: number;

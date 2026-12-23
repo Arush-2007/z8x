@@ -55,7 +55,7 @@ export function Editor({
         initialMinZoom={MIN_ZOOM}
         initialMaxZoom={MAX_ZOOM}
       >
-        <div className="flex h-svh flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <EditorHeader />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden border border-border/70 bg-card shadow-sm">
             <Canvas element={canvas} initial={initial} />

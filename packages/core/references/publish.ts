@@ -4,6 +4,7 @@ import type {
   WorkflowDraft,
   WorkflowStep,
 } from "../contracts/workflow";
+import { limits, type Plan, planNames, plansToChoose } from "../limits";
 import type { AnyNode } from "../node-format/define-node";
 import type { NodeList } from "../node-format/node-list";
 import { checkSettings } from "./check-settings";
@@ -25,7 +26,7 @@ export interface DraftProblem {
   /** Where in the step's settings, such as `cases.0.value`, or null. */
   setting: string | null;
   /** `never-runs` is only a warning. Every other kind stops the publishing. */
-  kind: "setting" | "reference" | "connection" | "line" | "never-runs";
+  kind: "setting" | "reference" | "connection" | "plan" | "line" | "never-runs";
   message: string;
 }
 
@@ -46,16 +47,18 @@ export type KnownConnections = ReadonlyMap<
 
 /**
  * Finds everything wrong with a draft, also while it is far from ready. Without
- * `connections`, it does not look whether the chosen ones exist.
+ * `connections`, it does not look whether the chosen ones exist, and without a
+ * `plan`, not whether the workspace may use every node.
  */
 export function checkDraft(
   draft: WorkflowDraft,
   nodes: NodeList,
   connections?: KnownConnections,
+  plan?: Plan,
 ): DraftCheck {
   const graph = new Graph(draft, nodes);
   return {
-    problems: problemsIn(draft, graph, connections),
+    problems: problemsIn(draft, graph, connections, plan),
     branches: Object.fromEntries(
       draft.steps.map(({ id }) => [id, graph.namedBranchesOf(id)]),
     ),
@@ -99,12 +102,14 @@ function problemsIn(
   draft: WorkflowDraft,
   graph: Graph,
   connections?: KnownConnections,
+  plan?: Plan,
 ): DraftProblem[] {
   const problems = [
     ...graph.brokenLines(),
     ...graph.linesAroundSplits(),
     ...wrongNames(draft),
     ...draft.steps.flatMap((step) => [
+      ...planProblems(step, graph.nodeOf(step.id), plan),
       ...connectionProblems(step, graph.nodeOf(step.id), connections),
       ...problemsOf(step, draft, graph),
     ]),
@@ -137,6 +142,20 @@ function wrongNames({ steps }: WorkflowDraft): DraftProblem[] {
       : `“${name}” cannot be the name of a step. Use only letters, digits and _.`;
     return [{ stepId: id, setting: null, kind: "setting", message }];
   });
+}
+
+function planProblems(
+  { id, name }: WorkflowStep,
+  node: AnyNode | undefined,
+  plan?: Plan,
+): DraftProblem[] {
+  if (!node?.usesAi || !plan || limits.hasAiSteps[plan]) return [];
+  const others = plansToChoose
+    .filter((other) => limits.hasAiSteps[other])
+    .map((other) => `“${planNames[other]}”`)
+    .join(" and ");
+  const message = `“${name}” uses AI, which is not in your plan “${planNames[plan]}”. It is in ${others}. You find the plans in Settings.`;
+  return [{ stepId: id, setting: null, kind: "plan", message }];
 }
 
 function connectionProblems(

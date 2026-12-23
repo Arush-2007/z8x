@@ -101,8 +101,12 @@ const versions = ({ workflowId }: WorkflowScope) =>
     where: { workflowId },
     orderBy: { number: "asc" },
   });
-const runsUsed = async ({ workspaceId }: WorkflowScope) =>
-  (await db().usage.findFirst({ where: { workspaceId } }))?.runs ?? 0;
+const usageOf = async ({ workspaceId }: WorkflowScope) =>
+  db().usage.findFirst({ where: { workspaceId } });
+const runsUsed = async (scope: WorkflowScope) =>
+  (await usageOf(scope))?.runs ?? 0;
+const testRunsUsed = async (scope: WorkflowScope) =>
+  (await usageOf(scope))?.testRuns ?? 0;
 
 async function started(
   answer: Promise<{ result: string; runId?: string } | null>,
@@ -308,7 +312,8 @@ test("a test run goes through the real engine without publishing", async () => {
   );
   expect(await versions(scope)).toMatchObject([{ isPrivate: true }]);
   expect(await readDraft(db(), scope)).toMatchObject({ isPublished: false });
-  expect(await runsUsed(scope)).toBe(1);
+  expect(await testRunsUsed(scope)).toBe(1);
+  expect(await runsUsed(scope)).toBe(0);
 });
 
 test("testing the same draft again uses the same version", async () => {
@@ -329,17 +334,25 @@ test("testing the same draft again uses the same version", async () => {
     true,
     false,
   ]);
-  expect(await runsUsed(scope)).toBe(5);
+  expect(await testRunsUsed(scope)).toBe(5);
 });
 
-test("a test run also goes while the workflow is paused and unpaid", async () => {
+test("a test run also goes while the workflow is paused, but not without a plan", async () => {
   work();
-  const paidUntil = new Date(Date.now() - 1000);
-  const scope = await makeWorkflow(greeting(), { paidUntil });
+  const scope = await makeWorkflow();
   await pauseWorkflow(db(), scope);
   const runId = await started(testRun(scope));
   await t.settled([runId]);
   expect((await t.run(runId)).status).toBe("succeeded");
+
+  await db().workspace.update({
+    where: { id: scope.workspaceId },
+    data: { paidUntil: new Date(Date.now() - 1000) },
+  });
+  const ended = { result: "plan-ended" };
+  expect(await testRun(scope)).toEqual(ended);
+  expect(await runAgain(db(), { ...scope, runId })).toEqual(ended);
+  expect(await testRunsUsed(scope)).toBe(1);
 });
 
 test("starts at the manual trigger that was chosen", async () => {
@@ -360,12 +373,16 @@ test("starts at the manual trigger that was chosen", async () => {
   );
 });
 
-test("runs started by hand stop at the limit of the month, also at once", async () => {
+test("test runs stop at their own limit of the month, also at once", async () => {
   const scope = await makeWorkflow();
   const runId = await started(testRun(scope));
   await db().usage.updateMany({
     where: { workspaceId: scope.workspaceId },
-    data: { runs: limits.runsPerMonth.basic - 2 },
+    // All the other runs of the month are used, which does not matter here.
+    data: {
+      testRuns: limits.testRunsPerMonth - 2,
+      runs: limits.runsPerMonth.basic,
+    },
   });
   const answers = await Promise.all(
     Array.from({ length: 6 }, (_, n) =>
@@ -374,18 +391,13 @@ test("runs started by hand stop at the limit of the month, also at once", async 
   );
   const results = answers.map((answer) => answer?.result);
   expect(results.filter((result) => result === "started")).toHaveLength(2);
-  expect(results.filter((result) => result === "limit-reached")).toHaveLength(
-    4,
-  );
+  expect(
+    results.filter((result) => result === "test-limit-reached"),
+  ).toHaveLength(4);
+  expect(await testRunsUsed(scope)).toBe(limits.testRunsPerMonth);
   expect(await runsUsed(scope)).toBe(limits.runsPerMonth.basic);
   const where = { workflowId: scope.workflowId };
   expect(await db().run.count({ where })).toBe(3);
-
-  await db().workspace.update({
-    where: { id: scope.workspaceId },
-    data: { plan: "paid" },
-  });
-  expect(await testRun(scope)).toMatchObject({ result: "started" });
 });
 
 // ------------------------------------------------------------------- Runs
@@ -411,6 +423,38 @@ const makeRun = async (
   });
   return id;
 };
+
+test("running a live run again counts toward the runs of the month", async () => {
+  const scope = await makeWorkflow();
+  await publish(scope);
+  const runId = await makeRun(scope, { status: "succeeded" });
+  await db().usage.create({
+    data: {
+      workspaceId: scope.workspaceId,
+      month: new Date(new Date().toISOString().slice(0, 7)),
+      runs: limits.runsPerMonth.basic - 2,
+      testRuns: limits.testRunsPerMonth,
+    },
+  });
+  const answers = await Promise.all(
+    Array.from({ length: 5 }, () => runAgain(db(), { ...scope, runId })),
+  );
+  const results = answers.map((answer) => answer?.result);
+  expect(results.filter((result) => result === "started")).toHaveLength(2);
+  expect(results.filter((result) => result === "limit-reached")).toHaveLength(
+    3,
+  );
+  expect(await runsUsed(scope)).toBe(limits.runsPerMonth.basic);
+
+  await db().workspace.update({
+    where: { id: scope.workspaceId },
+    data: { plan: "ai-own-key" },
+  });
+  expect(await runAgain(db(), { ...scope, runId })).toMatchObject({
+    result: "started",
+  });
+  expect(await testRunsUsed(scope)).toBe(limits.testRunsPerMonth);
+});
 
 test("runs an old run again with its own version and data", async () => {
   const sent: unknown[] = [];

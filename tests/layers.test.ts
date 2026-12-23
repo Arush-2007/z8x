@@ -87,6 +87,11 @@ test.concurrent.for([
       ] as const,
   ),
   ["web", 'import "@z8x/adapters/keys";', "allowed"],
+  [
+    "web",
+    'import "@z8x/adapters/postgres/owner";',
+    "only-commands-see-every-workspace",
+  ],
 ] as const)(
   "%s: %s → %s",
   { timeout },

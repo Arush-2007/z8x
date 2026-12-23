@@ -25,6 +25,10 @@ const watchers = Prisma.sql`
     AND (s.paid_until IS NULL OR s.paid_until
       > now() - ${limits.daysEventsAreKept}::int * interval '1 day')`;
 
+/** As often as the plan with the fewest minutes looks. */
+const SHORTEST_DELAY_MS =
+  Math.min(...Object.values(limits.minutesBetweenChecks)) * 60_000;
+
 const isDue = Prisma.sql`(
   c.next_check_at <= now()
   AND (c.claim_expires_at IS NULL OR c.claim_expires_at <= now()))`;
@@ -61,7 +65,7 @@ export function checkQueries(
         database.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK})`,
         database.$executeRaw`
           UPDATE checks SET snapshot = NULL, looked_at = NULL,
-            next_check_at = ${inMs(limits.minutesBetweenChecks.paid * 60_000)}
+            next_check_at = ${inMs(SHORTEST_DELAY_MS)}
           WHERE id IN (
             SELECT c.id FROM checks c
             WHERE ${isDue} AND NOT EXISTS (SELECT 1 ${watchers})
