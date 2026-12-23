@@ -56,9 +56,15 @@ printf 'no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty %s\n' "$
 chown deploy:deploy /home/deploy/.ssh/authorized_keys
 chmod 600 /home/deploy/.ssh/authorized_keys
 install -d -m 750 -o deploy -g deploy /opt/z8x
-# Each deploy brings these files again. The settings are needed before the first one.
-curl -fsSL https://github.com/Arush-2007/z8x/archive/main.tar.gz |
-  sudo -u deploy tar --extract --gzip --directory /opt/z8x --strip-components 2 z8x-main/deploy
+# Each deploy brings a folder of its own. This one is for what comes before the
+# first deploy: filling in the settings, and putting a backup back.
+if [ ! -e /opt/z8x/current ]; then
+  sudo -u deploy mkdir -p /opt/z8x/versions/setup
+  curl -fsSL https://github.com/Arush-2007/z8x/archive/main.tar.gz |
+    sudo -u deploy tar --extract --gzip --directory /opt/z8x/versions/setup \
+      --strip-components 2 z8x-main/deploy
+  sudo -u deploy ln -sfn versions/setup/manage.sh /opt/z8x/manage.sh
+fi
 
 # Nobody can guess a key. Without one for root, this would lock everybody out.
 if [ -s /root/.ssh/authorized_keys ]; then

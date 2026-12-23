@@ -1,12 +1,22 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
+/**
+ * What can go wrong with a call: the host is busy, refuses it, closes the
+ * connection, never answers, or stops in the middle of its answer.
+ */
+export type Fault = "busy" | "refused" | "cut" | "silent" | "half";
+
 /** A file host that behaves like S3 for the calls we make. */
 export async function fakeS3({ keysPerPage = 1_000 } = {}) {
   const files = new Map<string, { contentType?: string; data: Buffer }>();
-  let failures = 0;
+  let faults: Fault[] = [];
+  let calls = 0;
 
   const server = createServer(async (request, response) => {
+    calls += 1;
+    const fault = faults.shift();
+    if (fault === "cut") return request.socket.destroy();
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const { pathname, searchParams } = new URL(request.url ?? "", "http://s3");
@@ -18,9 +28,12 @@ export async function fakeS3({ keysPerPage = 1_000 } = {}) {
       answer(status, `<Error><Code>${code}</Code></Error>`);
 
     if (!request.headers.authorization) return problem(403, "AccessDenied");
-    if (failures > 0) {
-      failures -= 1;
-      return problem(503, "SlowDown");
+    if (fault === "busy") return problem(503, "SlowDown");
+    if (fault === "refused") return problem(403, "AccessDenied");
+    if (fault === "silent") return;
+    if (fault === "half") {
+      response.writeHead(200, { "content-length": "1000" });
+      return response.write("half");
     }
     const [, bucket, ...parts] = pathname.split("/").map(decodeURIComponent);
     if (bucket !== "files") return problem(404, "NoSuchBucket");
@@ -62,10 +75,13 @@ export async function fakeS3({ keysPerPage = 1_000 } = {}) {
       FILES_KEY_ID: "not-a-real-id",
       FILES_SECRET_KEY: "not-a-real-key",
     },
-    /** The next calls hear that the host is busy. */
-    failNext(calls: number) {
-      failures = calls;
+    /** What happens to the next calls, one each. */
+    failNext(...next: Fault[]) {
+      faults = next;
+      calls = 0;
     },
+    /** Since the last `failNext`. */
+    calls: () => calls,
     close() {
       server.closeAllConnections();
       server.close();

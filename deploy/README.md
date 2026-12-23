@@ -17,14 +17,25 @@ backup ── bucket for backups, at another company
 | `manage.sh`           | Deploys, goes back, and shows how it is. Without a word after it, it lists what it can do |
 | `compose.yaml`        | The programs, and which settings each one gets                                            |
 | `caddy/Caddyfile`     | The addresses, and what is behind them                                                    |
-| `backup/`             | The nightly copy of the database                                                          |
+| `backup/`             | The nightly copy of the database, and what a deploy asks the database                     |
 | `build.sh`, `test.sh` | Builds the images, and tries all of this on one computer with Linux. CI runs both         |
+
+On the server, everything is in `/opt/z8x`:
+
+| Name                              | What it is                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `settings.env`, `database-ca.crt` | The settings, and the certificate of the database. Only these two are filled in              |
+| `versions/<version>`              | The files of one version, as they are in this folder                                         |
+| `current`, `previous`             | Lead to the version that runs, and to the one before                                         |
+| `manage.sh`                       | Leads to the script of the version that runs                                                 |
+| `caddy/Caddyfile`                 | What Caddy reads. A deploy puts it there                                                     |
+| `deploys.log`                     | What happened in the deploys. GitHub shows only their steps, because everybody can read them |
 
 ## Setting up a server
 
 1. At the domain, point `<domain>`, `www`, `app`, `hooks` and `inbox` at the server with A records. Add no AAAA records: Caddy takes no visitors on IPv6, because Docker would hide their addresses.
 2. In the firewall of the host, let in only the ports 22, 80 and 443. In the firewall of the database, let in only the server.
-3. Make a key for the deploys, on your own computer: `ssh-keygen -t ed25519 -f z8x-deploy`, without a passphrase. The content of `z8x-deploy.pub` goes to the server in step 4, and the content of `z8x-deploy` to GitHub in step 6. Then delete both files.
+3. Make a key for the deploys, on your own computer: `ssh-keygen -t ed25519 -f "$HOME/.ssh/z8x-deploy"`, without a passphrase. Never in a folder of Git. The content of `z8x-deploy.pub` goes to the server in step 4, and the content of `z8x-deploy` to GitHub in step 6. Then delete both files.
 4. On the server, as root:
 
    ```
@@ -40,13 +51,22 @@ backup ── bucket for backups, at another company
    nano database-ca.crt
    ```
 6. On GitHub, under Settings > Environments, make the environment `production`, allow only the branch `main`, and add three secrets: `SERVER_ADDRESS`, `SERVER_KEY`, and `SERVER_KNOWN_HOSTS`, which is what `ssh-keyscan <address>` answers.
-7. On GitHub, open Actions > Deploy > Run workflow.
+7. Where the bucket for backups is, switch on versions of files, and delete old ones after 30 days. Then nobody can destroy the backups with the key that lies on the server.
+8. On GitHub, open Actions > Deploy > Run workflow.
 
 ## Deploying
 
-Actions > Deploy > Run workflow puts `main` online. The new web app answers before the old one stops, so visitors notice nothing. The worker hands its runs over. If the new version does not start, the old one runs again and the workflow turns red.
+Actions > Deploy > Run workflow puts `main` online. The new web app answers before the old one stops, so visitors notice nothing. The worker hands its runs over. These steps follow each other, and the first mistake ends the deploy and turns the workflow red:
 
-A change of the database only adds, so the version before also works with the new tables. That is what makes `./manage.sh rollback` safe.
+1. The settings, the database, the buckets and the Caddyfile are checked. Nothing has changed until here.
+2. The tables are updated. Each change is one transaction, so one that fails leaves nothing behind, and a corrected version can be deployed at once.
+3. The new web app starts. It gets visitors once it is healthy.
+4. The new worker starts, and has to say in the database that it is alive.
+5. Caddy gets the new Caddyfile, and `/health` has to answer that all is well.
+
+If one of the steps 3 to 5 fails, the old version runs again, with its own files. What happened is in `deploys.log` on the server.
+
+A change of the database only adds, so the version before also works with the new tables. That is what makes `./manage.sh rollback` safe. It leaves the tables as they are, and so does `./manage.sh restart`.
 
 ## What tells us that something is wrong
 
@@ -57,17 +77,19 @@ A change of the database only adds, so the version before also works with the ne
 
 The host keeps its own backups of the database. They are the first choice when something is lost, because they can go back to any minute. Ours are for the day when the host itself is the problem, such as a closed account.
 
-Every night at 02:00 in India, the whole database is copied, put into an empty one to see that it can be read, and saved in the second bucket for 14 days. `./manage.sh backup now` makes one at once, for example before a risky change.
+Every night at 02:00 in India, the whole database is copied, put into an empty one to see that it can be read, locked with `BACKUP_PASSWORD`, and saved in the second bucket for 14 days. `./manage.sh status` says how old the last one is. `./manage.sh backup now` makes one at once, for example before a risky change.
 
 The large results in the bucket for files are not copied. They only matter to runs that are not over yet, and go after 30 days.
 
-To put a backup back:
+To put a backup back, on this server or on a new one:
 
-1. Make a new, empty database at the host. Set `DATABASE_URL` in `settings.env` to it.
-2. `./manage.sh backup list`, and then `./manage.sh backup restore <name>`.
-3. `./manage.sh restart`.
+1. Make a new, empty database at the host.
+2. On a new server, do steps 1 to 6 of "Setting up a server", with the `settings.env` from the password manager instead of a new one. Do not deploy yet, because that would make empty tables.
+3. Set `DATABASE_URL` in `settings.env` to the new database.
+4. `./manage.sh backup list`, and then `./manage.sh backup restore <name>`. It refuses a database that is not empty.
+5. On a new server, deploy now. On the old one, `./manage.sh restart`.
 
-It refuses a database that is not empty.
+**What happens again then:** everything goes on from the moment of the backup. A run that was sending something at that moment pauses, and a person decides. A run that was waiting or in the queue goes on, also if it has ended since, so its emails and rows can go out a second time. Schedules and checks also start again from there. Whoever puts a backup back should tell the customers.
 
 ## Before the first customer
 
@@ -80,4 +102,5 @@ Each of these can only be tried on the real server:
 - [ ] A saved login works in a step, and the web app cannot open it.
 - [ ] A workflow with a result of more than 256 KB runs to its end.
 - [ ] `./manage.sh backup now` works, and its copy can be put into an empty database.
+- [ ] The log of the first deploy on GitHub shows only the steps.
 - [ ] Stopping the worker with `docker stop z8x-worker-1` brings a message to your phone. `./manage.sh restart` starts it again.

@@ -3,7 +3,12 @@
 # now              makes one now
 # list             shows the ones that are kept
 # restore <name>   puts one into the empty database of DATABASE_URL
+# latest           says when the last one was made
 # check            asks whether the database and both buckets can be used
+#
+# For a deploy, because this is the program that can ask the database:
+# time             the time now
+# new-worker <t>   waits until a worker that started after that time is at work
 set -eu
 umask 077
 
@@ -23,7 +28,13 @@ for name in FILES BACKUP; do
     "RCLONE_CONFIG_${name}_ENV_AUTH=$([ -z "$id" ] && echo true || echo false)" \
     "RCLONE_CONFIG_${name}_NO_CHECK_BUCKET=true"
 done
-BACKUPS="BACKUP:$BACKUP_BUCKET/database"
+# Another company keeps the copies, so they are locked before they leave.
+BACKUPS="LOCKED:"
+RCLONE_CONFIG_LOCKED_PASSWORD=$(printf %s "$BACKUP_PASSWORD" | rclone obscure -)
+export RCLONE_CONFIG_LOCKED_PASSWORD RCLONE_CONFIG_LOCKED_TYPE=crypt \
+  "RCLONE_CONFIG_LOCKED_REMOTE=BACKUP:$BACKUP_BUCKET/database" \
+  RCLONE_CONFIG_LOCKED_FILENAME_ENCRYPTION=off \
+  RCLONE_CONFIG_LOCKED_DIRECTORY_NAME_ENCRYPTION=false
 
 work=$(mktemp -d)
 clean() {
@@ -57,9 +68,9 @@ now() {
   name="$(date -u +%Y-%m-%dT%H%M%SZ).dump"
   pg_dump --format custom --file "$work/$name" "$DATABASE_URL"
   try_out "$work/$name"
-  rclone copyto "$work/$name" "$BACKUPS/$name"
+  rclone copyto "$work/$name" "$BACKUPS$name"
   size=$(stat -c %s "$work/$name")
-  arrived=$(rclone size --json "$BACKUPS/$name" | sed 's/.*"bytes":\([0-9]*\).*/\1/')
+  arrived=$(rclone size --json "$BACKUPS$name" | sed 's/.*"bytes":\([0-9]*\).*/\1/')
   [ "$arrived" = "$size" ] || {
     echo "The backup did not arrive whole" >&2
     exit 1
@@ -101,16 +112,40 @@ restore() { # <name>
     echo "This database is not empty, so nothing was changed" >&2
     exit 1
   }
-  rclone copyto "$BACKUPS/$1" "$work/restore.dump"
+  rclone copyto "$BACKUPS$1" "$work/restore.dump"
   restore_into "$DATABASE_URL" "$work/restore.dump"
   echo "$1 is back"
 }
 
+latest() {
+  name=$(rclone lsf --include '*.dump' "$BACKUPS" | sort | tail -n 1)
+  [ -n "$name" ] || {
+    echo "There is no backup yet"
+    return
+  }
+  made=$(date -u -D %Y-%m-%dT%H%M%SZ -d "${name%.dump}" +%s)
+  echo "The last backup is $name, $((($(date +%s) - made) / 3600)) hours old"
+}
+
+new_worker() { # <time>
+  # It says that it is alive as soon as it has reached the database.
+  for _ in $(seq 30); do
+    started=$(psql "$DATABASE_URL" -tA -v "after=$1" <<'SQL' || true
+SELECT count(*) FROM workers WHERE started_at > :'after'::timestamptz;
+SQL
+    )
+    [ "${started:-0}" = 0 ] || return 0
+    sleep 2
+  done
+  echo "The new worker does not work: it never said that it is alive" >&2
+  exit 1
+}
+
 try_bucket() { # <what for> <place>
   echo "It works" >"$work/try"
-  if rclone copyto "$work/try" "$2/try-$$" &&
-    rclone cat "$2/try-$$" >/dev/null &&
-    rclone deletefile "$2/try-$$"; then
+  if rclone copyto "$work/try" "$2try-$$" &&
+    rclone cat "$2try-$$" >/dev/null &&
+    rclone deletefile "$2try-$$"; then
     echo "The bucket for $1 works"
   else
     echo "The bucket for $1 does not work. Check its settings" >&2
@@ -123,16 +158,24 @@ check() {
     echo "The database does not work. Check DATABASE_URL and database-ca.crt" >&2
     exit 1
   }
-  try_bucket files "FILES:$FILES_BUCKET"
-  try_bucket backups "BACKUP:$BACKUP_BUCKET"
+  ours=$(pg_dump --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')
+  theirs=$(($(psql "$DATABASE_URL" -tA -c 'SHOW server_version_num') / 10000))
+  [ "$theirs" -le "$ours" ] || {
+    echo "The database is Postgres $theirs. Write that number into backup/Dockerfile" >&2
+    exit 1
+  }
+  try_bucket files "FILES:$FILES_BUCKET/"
+  try_bucket backups "$BACKUPS"
 }
 
 case "${1:-}" in
-nightly | now | check) "$1" ;;
+nightly | now | latest | check) "$1" ;;
 list) rclone lsl "$BACKUPS" ;;
+time) psql "$DATABASE_URL" -tA -c 'SELECT now()' ;;
+new-worker) new_worker "$2" ;;
 restore) restore "${2:?Which one? \`list\` shows them}" ;;
 *)
-  sed -n '2,6s/^# //p' "$0"
+  sed -n '2,7s/^# //p' "$0"
   exit 2
   ;;
 esac

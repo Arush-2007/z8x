@@ -1,11 +1,11 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { s3FileStore, s3Settings } from "@z8x/adapters/aws";
+import { type S3Patience, s3FileStore, s3Settings } from "@z8x/adapters/aws";
 import { localFileStore } from "@z8x/adapters/local";
 import type { FileStore } from "@z8x/core/contracts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { fakeS3 } from "./fake-s3";
+import { type Fault, fakeS3 } from "./fake-s3";
 
 let s3: Awaited<ReturnType<typeof fakeS3>>;
 beforeAll(async () => {
@@ -13,10 +13,10 @@ beforeAll(async () => {
 });
 afterAll(() => s3.close());
 
-function inS3(): FileStore {
+function inS3(patience?: S3Patience): FileStore {
   const settings = s3Settings(s3.env);
   if (!settings) throw new Error("The bucket is not set");
-  return s3FileStore(settings);
+  return s3FileStore(settings, patience);
 }
 
 const file = (text: string) => ({
@@ -84,10 +84,47 @@ describe.each([
   });
 });
 
-test("S3 gets the type of a file, and is asked again when it is busy", async () => {
-  s3.failNext(2);
+test("S3 gets the type of a file", async () => {
   await inS3().save("mine", "typed", file("{}"));
   expect(s3.files.get("mine/typed")?.contentType).toBe("application/json");
+});
+
+describe("when the bucket has a fault", () => {
+  const patience = { tryMs: 200, allTriesMs: 20_000 };
+
+  test.each<Fault>(["busy", "cut", "silent", "half"])(
+    "that passes, files are saved and read: %s",
+    async (fault) => {
+      const files = inS3(patience);
+      s3.failNext(fault, fault);
+      await files.save("mine", fault, file("₹ 1"));
+      s3.failNext(fault, fault);
+      const data = await files.read("mine", fault);
+      expect(new TextDecoder().decode(data)).toBe("₹ 1");
+      expect(s3.calls()).toBe(3);
+    },
+  );
+
+  test("that stays, it gives up in the end", async () => {
+    const files = inS3({ tryMs: 100, allTriesMs: 500 });
+    for (const fault of ["silent", "half"] as const) {
+      s3.failNext(...Array<Fault>(50).fill(fault));
+      const startedAt = Date.now();
+      await expect(files.read("mine", "typed")).rejects.toThrow();
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+    }
+    s3.failNext();
+  });
+
+  test("that no waiting can mend, it says so at once", async () => {
+    const files = inS3(patience);
+    s3.failNext("refused");
+    await expect(files.read("mine", "typed")).rejects.toMatchObject({
+      name: "AccessDenied",
+    });
+    await expect(files.read("mine", "none")).rejects.toThrow();
+    expect(s3.calls()).toBe(2);
+  });
 });
 
 test("settings for S3 that cannot be right are refused", () => {

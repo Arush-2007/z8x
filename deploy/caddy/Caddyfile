@@ -18,7 +18,7 @@
 	# no longer takes goes to the other.
 	reverse_proxy {
 		dynamic a {
-			name web
+			name healthy-web
 			port 3000
 			refresh 1s
 		}

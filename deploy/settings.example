@@ -1,5 +1,5 @@
 # The settings of the server. `manage.sh settings` copies this file to
-# `settings.env` and makes the two secrets. Write each value between the single
+# `settings.env` and makes the three secrets. Write each value between the single
 # quotes. After a change, run `manage.sh restart`.
 #
 # Keep a copy of the finished file in a password manager. Without it, a new server
@@ -50,6 +50,8 @@ BACKUP_REGION=''
 BACKUP_ENDPOINT=''
 BACKUP_KEY_ID=''
 BACKUP_SECRET_KEY=''
+# Locks the copies. Without it nobody can read them, not even you.
+BACKUP_PASSWORD=''
 # An address of https://healthchecks.io. It hears from every backup that worked, and
 # writes an email when one is missing. May be empty.
 BACKUP_PING_URL=''
