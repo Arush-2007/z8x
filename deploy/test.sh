@@ -251,7 +251,7 @@ runs "The version before works with the new tables" v1
 kill "$visitors"
 visitors=""
 same "Of $(wc -l <visits) visits, none failed" \
-  "$(grep -cvxE 'page 200|webhook 404' visits || true)" 0
+  "$(grep -vxE 'page 200|webhook 404' visits | sort | uniq -c)" ""
 
 echo "A web app that answers everything with a mistake"
 bring v10
@@ -262,7 +262,7 @@ release_fails "It" v10 "did not start. Version v1 runs again" v1
 kill "$visitors"
 visitors=""
 same "Of $(wc -l <visits) visits, none came to it" \
-  "$(grep -cvxE 'page 200|webhook 404' visits || true)" 0
+  "$(grep -vxE 'page 200|webhook 404' visits | sort | uniq -c)" ""
 
 echo "On a bad day"
 docker stop "$(docker ps --quiet --filter label=com.docker.compose.service=web)" >/dev/null
