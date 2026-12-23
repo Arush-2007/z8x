@@ -1,5 +1,5 @@
-import { comparison, matches } from "@z8x/core/compare";
-import { defineNode, shown, z } from "@z8x/core/node-format";
+import { COMPARE_TO_HELP, comparison, matches } from "@z8x/core/compare";
+import { defineNode, NodeError, shown, z } from "@z8x/core/node-format";
 
 const { value, compareTo } = comparison.shape;
 
@@ -16,7 +16,7 @@ export default defineNode({
         "The value to test. Type a fixed value, or insert a reference to a previous node with the { } button.",
       ),
       compareTo: compareTo.describe(
-        "Type a fixed value, or insert a reference to a previous node with the { } button. Compared as string unless both sides are valid numbers for greater/less than.",
+        `Type a fixed value, or insert a reference to a previous node with the { } button. Compared as string unless both sides are valid numbers for greater/less than. ${COMPARE_TO_HELP}`,
       ),
     })
     .describe(
@@ -26,10 +26,16 @@ export default defineNode({
   sideEffect: "none",
   branches: ["true", "false"],
   branchNames: () => ({ true: "True", false: "False" }),
-  run: ({ items }) => ({
+  run: ({ items, tools }) => ({
     items: items.map((item) => {
-      const result = matches(item.input);
-      return item.output({ result }, { branch: String(result) });
+      try {
+        const result = matches(item.input, tools.timeZone);
+        return item.output({ result }, { branch: String(result) });
+      } catch (error) {
+        // Such as one row of a sheet with a date that cannot be read.
+        if (error instanceof NodeError) return item.fail(error);
+        throw error;
+      }
     }),
   }),
 });

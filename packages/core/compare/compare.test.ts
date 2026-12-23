@@ -6,7 +6,12 @@ const is = (
   operator: Comparison["operator"],
   compareTo = "",
   options: Partial<Comparison> = {},
-) => matches(comparison.parse({ value, operator, compareTo, ...options }));
+) =>
+  matches(
+    comparison.parse({ value, operator, compareTo, ...options }),
+    "Asia/Kolkata",
+    new Date("2027-01-10T06:00:00Z"),
+  );
 
 describe("larger and smaller", () => {
   test("compares numbers, not letters", () => {
@@ -97,4 +102,52 @@ test("spaces and an empty list count as empty", () => {
     expect(is(value, "is_not_empty")).toBe(false);
   }
   expect(is("0", "is_empty")).toBe(false);
+});
+
+describe("words", () => {
+  const interns = "intern, internship,trainee";
+
+  test("finds whole words only, whatever their letters", () => {
+    expect(is("Software Engineering Intern", "has_word", interns)).toBe(true);
+    expect(is("[Summer INTERNSHIP 2027]", "has_word", interns)).toBe(true);
+    expect(is("Graduate-Trainee/Ops", "has_word", interns)).toBe(true);
+    expect(is("Head of International Sales", "has_word", interns)).toBe(false);
+    expect(is("Internal Audit Manager", "has_word", interns)).toBe(false);
+    expect(is("Inde", "has_word", "ind")).toBe(false);
+    expect(is("प्रशिक्षुओं", "has_word", "प्रशिक्षु")).toBe(false);
+  });
+
+  test("a word may be several, or hold signs", () => {
+    expect(is("Data  Science Intern", "has_word", "data science")).toBe(true);
+    expect(is("C++ developer", "has_word", "c++")).toBe(true);
+    expect(is("Any text", "has_word", ".*")).toBe(false);
+  });
+
+  test("nothing has an empty word", () => {
+    expect(is("hello", "has_word", "")).toBe(false);
+    expect(is("hello", "has_word", " , ")).toBe(false);
+  });
+});
+
+describe("dates", () => {
+  test("counts days from today, and today is neither before nor after", () => {
+    expect(is("2027-01-02", "before", "7 days ago")).toBe(true);
+    expect(is("2027-01-03", "before", "7 days ago")).toBe(false);
+    expect(is("12 Jan 2027", "before", "in 3 days")).toBe(true);
+    expect(is("2027-01-10 23:00", "after", "today")).toBe(false);
+    expect(is("2027-01-11", "after", "today")).toBe(true);
+  });
+
+  test("an empty date is neither before nor after", () => {
+    expect(is("", "before", "today")).toBe(false);
+    expect(is(" ", "after", "today")).toBe(false);
+    expect(is("2027-01-01", "before", "")).toBe(false);
+  });
+
+  test("a date that cannot be read is an error and not a no", () => {
+    expect(() => is("03/01/2027", "before", "today")).toThrow(
+      "“03/01/2027” is not a date that can be read",
+    );
+    expect(() => is("2027-01-03", "after", "next week")).toThrow("“next week”");
+  });
 });

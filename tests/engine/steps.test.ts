@@ -556,6 +556,29 @@ test("items that were filtered out did not get through", async () => {
   expect((await runToEnd(w, numbers(4))).run.status).toBe("failed");
 });
 
+test("a run whose other items had nothing left to do is done with errors", async () => {
+  const w = await t.workflow(
+    await t.workspace(),
+    [
+      ["send", "ask", n("begin")],
+      ["unpaid", "sort", n("send")],
+      ["remind", "safe", n("unpaid")],
+    ],
+    ["begin > send", "send > unpaid", "unpaid:odd > remind"],
+  );
+  const refused = new Set([2]);
+  work({
+    answer: (request) => {
+      if (refused.has(sentNumber(request))) throw new PermanentError("No");
+      return undefined;
+    },
+  });
+  const even = [{ n: 2 }, { n: 4 }];
+  expect((await runToEnd(w, even)).run.status).toBe("done_with_errors");
+  refused.add(4);
+  expect((await runToEnd(w, even)).run.status).toBe("failed");
+});
+
 test("a short outage of our own services is tried again", async () => {
   const workspaceId = await t.workspace();
   const { id: connectionId } = await t.database().connection.create({
