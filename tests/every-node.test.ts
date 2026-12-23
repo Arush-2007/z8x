@@ -50,6 +50,8 @@ const example = z.strictObject({
     .optional(),
   /** Settings that are refused. Needed unless the node has no settings. */
   badSettings: z.record(z.string(), z.unknown()).optional(),
+  /** What the saved login holds, for a node that reads it. */
+  secrets: z.record(z.string(), z.string()).default({}),
   /**
    * What the app answers, for a node that calls one. A list, for a node that sends
    * several requests: the last one is then the one that counts.
@@ -188,8 +190,11 @@ function answering(
   };
 }
 
-const connectionOf = ({ connection }: AnyNode) =>
-  connection ? { id: "connection-1", app: connection.app, secrets: {} } : null;
+async function connectionOf(node: AnyNode) {
+  if (!node.connection) return null;
+  const { secrets } = await exampleOf(node);
+  return { id: "connection-1", app: node.connection.app, secrets };
+}
 
 /** Runs an action on one item, as the engine does. */
 async function run(
@@ -204,7 +209,7 @@ async function run(
   };
   const result: NodeResult<unknown> = await node.run({
     items: inputItems([{ input: node.input.parse(settings), key: "key-1" }]),
-    connection: connectionOf(node),
+    connection: await connectionOf(node),
     tools: {
       http: { send },
       code,
@@ -314,12 +319,13 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           if (!looks) throw new Error("Add `looks` to example.ts");
           const resource = start.resource(input);
           expect(resource, "begin with the app").toMatch(/^[a-z][a-z0-9-]*:./);
+          const connection = await connectionOf(node);
           const look = (snapshot: Json, answer: Answer) =>
             start.check({
               resource,
               watchers: [{ id: "trigger-1", input }],
               snapshot,
-              connection: connectionOf(node),
+              connection,
               tools: { http: { send: answering(answer) } },
             });
           const first = await look(null, looks.first);

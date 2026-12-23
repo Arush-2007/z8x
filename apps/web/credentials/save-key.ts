@@ -1,5 +1,10 @@
 import { replaceSecret, saveLogin } from "@z8x/adapters/postgres";
-import { type Account, readAccount, readKey } from "@z8x/core/connections";
+import {
+  type Account,
+  askWith,
+  readAccount,
+  readKey,
+} from "@z8x/core/connections";
 import { PermanentError } from "@z8x/core/node-format";
 import { LONGEST_NAME } from "../workflows/names";
 import { sealSecrets } from "./seal";
@@ -53,17 +58,20 @@ export async function saveKey(
 
   const { secrets } = read;
   let account: Account | null = null;
-  if (login.account) {
-    try {
+  try {
+    if (login.account) {
       account = await readAccount(tools.http, login.account, secrets);
-    } catch (error) {
-      return {
-        problem:
-          error instanceof PermanentError
-            ? `${login.name} did not accept this key. Check it and try again.`
-            : `${login.name} could not be reached, so nothing was saved. Try again in a moment.`,
-      };
+    } else if (way.check) {
+      await askWith(tools.http, way.check, secrets);
     }
+  } catch (error) {
+    const company = login.ways.length === 1 ? login.name : way.name;
+    return {
+      problem:
+        error instanceof PermanentError
+          ? `${company} did not accept this key. Check it and try again.`
+          : `${company} could not be reached, so nothing was saved. Try again in a moment.`,
+    };
   }
   const sealed = await sealSecrets(tools, workspaceId, secrets);
   if ("problem" in sealed) return sealed;
