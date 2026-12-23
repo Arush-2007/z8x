@@ -66,6 +66,14 @@ export default {
       },
     },
     {
+      name: "only-commands-see-every-workspace",
+      comment:
+        "The queries of the owner's commands take no workspace, so nothing that customers reach may use them.",
+      severity: "error",
+      from: { path: "^(apps|packages/nodes)/" },
+      to: { path: "^packages/adapters/postgres/owner/" },
+    },
+    {
       name: "every-import-exists",
       comment: "An import that cannot be found could hide a broken layer.",
       severity: "error",

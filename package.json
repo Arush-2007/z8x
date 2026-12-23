@@ -24,6 +24,8 @@
     "test": "vitest run",
     "test:browser": "npm run build -w @z8x/web && playwright test -c tests/browser",
     "db:migrate": "npm run migrate -w @z8x/adapters",
+    "payment:add": "tsx scripts/owner/payment-add.ts",
+    "plan:set": "tsx scripts/owner/plan-set.ts",
     "pretest": "npm run generate"
   },
   "devDependencies": {

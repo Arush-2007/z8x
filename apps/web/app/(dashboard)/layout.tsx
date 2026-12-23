@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { requireWorkspace } from "../../auth/workspace";
 import { AppSidebar } from "../../components/app-sidebar";
 import { SidebarInset, SidebarProvider } from "../../components/ui/sidebar";
+import { PlanEndedLine } from "../../plan/plan-ended-line";
 
 /** The side bar. Each page still calls `requireWorkspace`. */
 export default async function Layout({ children }: { children: ReactNode }) {
@@ -9,7 +10,10 @@ export default async function Layout({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar user={user} workspaceName={workspace.name} />
-      <SidebarInset className="bg-background">{children}</SidebarInset>
+      <SidebarInset className="h-svh overflow-hidden bg-background">
+        <PlanEndedLine plan={workspace.plan} paidUntil={workspace.paidUntil} />
+        {children}
+      </SidebarInset>
     </SidebarProvider>
   );
 }

@@ -1,4 +1,4 @@
-import type { KeptEvents, PauseState } from "@z8x/adapters/postgres";
+import type { KeptEvents, PauseState, PlanEnd } from "@z8x/adapters/postgres";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import type { DraftProblem } from "@z8x/core/references";
 import type { Outcome } from "../workflows/actions";
@@ -29,8 +29,8 @@ export interface EditorPage {
 }
 
 export interface Pause extends PauseState {
-  /** The last paid day, if it is over. Nothing runs then either. */
-  planEnd: Date | null;
+  /** When the plan ended, if it did. Nothing runs then either. */
+  planEnd: PlanEnd | null;
 }
 
 /** A node that waits in the tray until it is dragged to the canvas. */
@@ -130,6 +130,10 @@ export class EditorSession {
   }): void {
     this.pause.set({ ...this.pause.get(), ...pause });
     this.events.set(events);
+  }
+
+  showPlanEnd(planEnd: PlanEnd | null): void {
+    this.pause.set({ ...this.pause.get(), planEnd });
   }
 
   /** Records what the canvas shows now, and saves it a moment later. */

@@ -1,4 +1,6 @@
 import { type JsonObject, workflowDraft } from "@z8x/core/contracts";
+import type { Plan } from "@z8x/core/limits";
+import { defineNode, nodeList, z } from "@z8x/core/node-format";
 import {
   checkDraft,
   checkSettings,
@@ -213,6 +215,70 @@ test("a login must exist, and be for the right app", () => {
   ]);
   // Without the list it cannot know.
   expect(wrongWith("gone")).toEqual([]);
+});
+
+test("a plan without AI refuses every step that asks an AI", () => {
+  const shared = {
+    version: 1,
+    name: "Made up",
+    description: "Only for this test",
+    icon: "circle",
+    input: z.object({}),
+    output: z.object({}),
+  };
+  const thinking = defineNode({
+    ...shared,
+    type: "thinking",
+    sideEffect: "none",
+    usesAi: true,
+    run: () => ({ items: [] }),
+  });
+  const known = nodeList({
+    thinking,
+    // It costs money too, but asks no AI, so it belongs to every plan.
+    converting: defineNode({
+      ...shared,
+      type: "converting",
+      sideEffect: "paid",
+      run: () => ({ items: [], costUsd: 0 }),
+    }),
+    begin: defineNode({
+      ...shared,
+      type: "begin",
+      start: { kind: "manual" },
+    }),
+  });
+  const draft = workflowDraft.parse({
+    inputs: [],
+    steps: [
+      step("1", "begin", "BEGIN_1"),
+      step("2", "converting", "CONVERTING_1"),
+      step("3", "thinking", "THINKING_1"),
+    ],
+    lines: [
+      { from: "1", to: "2" },
+      { from: "2", to: "3" },
+    ],
+  });
+  const wrongOn = (plan: Plan) =>
+    checkDraft(draft, known, undefined, plan).problems;
+  expect(wrongOn("basic")).toEqual([
+    {
+      stepId: "3",
+      setting: null,
+      kind: "plan",
+      message:
+        "“THINKING_1” uses AI, which is not in your plan “Basic”. It is in “AI, own key”. You find the plans in Settings.",
+    },
+  ]);
+  for (const plan of ["trial", "ai-own-key", "ai-included"] as const) {
+    expect(wrongOn(plan)).toEqual([]);
+  }
+  expect(checkDraft(draft, known).problems).toEqual([]);
+
+  // The real one. Every AI node that comes later must say so too.
+  const usingAi = nodes.all.filter(({ usesAi }) => usesAi);
+  expect(usingAi.map(({ type }) => type)).toEqual(["ai"]);
 });
 
 test("the account of a step must allow what the step does", () => {

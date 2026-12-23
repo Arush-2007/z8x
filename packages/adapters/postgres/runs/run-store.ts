@@ -439,8 +439,8 @@ const saveChanges = (changes: string) => sql`, saved_changes AS (
 /**
  * A split counts as one run for each hundred items, and the runs it makes do not
  * count. Its own run has been counted as one when it started, unless that was made
- * by a split too. One part for the cost and the runs, because a statement can
- * change a row only once.
+ * by a split too. Those of a test run count as test runs. One part for the cost and
+ * the runs, because a statement can change a row only once.
  */
 function saveUsage(costUsd: number, split: RunEnd["split"]): Prisma.Sql {
   const sizes = Map.groupBy(split, ({ startStepId }) => startStepId).values();
@@ -455,12 +455,15 @@ function saveUsage(costUsd: number, split: RunEnd["split"]): Prisma.Sql {
           WHEN mine.parent_run_id IS NULL THEN ${counted - 1}::int
           ELSE ${counted}::int END`;
   return sql`, saved_usage AS (
-    INSERT INTO usage (workspace_id, month, cost_usd, runs)
-    SELECT mine.workspace_id, ${thisMonth}, ${costUsd}::float8::numeric, ${runs}
-    FROM mine
+    INSERT INTO usage (workspace_id, month, cost_usd, runs, test_runs)
+    SELECT mine.workspace_id, ${thisMonth}, ${costUsd}::float8::numeric,
+      CASE WHEN v.is_private THEN 0 ELSE ${runs} END,
+      CASE WHEN v.is_private THEN ${runs} ELSE 0 END
+    FROM mine JOIN workflow_versions v ON v.id = mine.workflow_version_id
     ON CONFLICT (workspace_id, month) DO UPDATE SET
       cost_usd = usage.cost_usd + excluded.cost_usd,
-      runs = usage.runs + excluded.runs
+      runs = usage.runs + excluded.runs,
+      test_runs = usage.test_runs + excluded.test_runs
   )`;
 }
 
