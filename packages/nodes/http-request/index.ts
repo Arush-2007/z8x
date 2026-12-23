@@ -207,7 +207,8 @@ async function send(settings: Input, http: NodeTools["http"]) {
     });
 
   const { status, body } = answer;
-  if (status >= 500) {
+  // A 408 says that it took too long, and not that nothing was done.
+  if (status >= 500 || (status === 408 && !onlyReads)) {
     const message = `The app answered with the error ${status}${quote(body)}`;
     throw onlyReads
       ? new TemporaryError(message)

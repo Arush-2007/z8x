@@ -153,6 +153,9 @@ describe("what an answer means", () => {
     const broken = { status: 502, headers: {}, body: "" };
     expect((await failure({}, broken)).kind).toBe("unknown");
     expect((await failure({ method: "GET" }, broken)).kind).toBe("temporary");
+    const slow = { status: 408, headers: {}, body: "" };
+    expect((await failure({}, slow)).kind).toBe("unknown");
+    expect((await failure({ method: "GET" }, slow)).kind).toBe("permanent");
   });
 
   test("an answer that is lost or too long leaves a doubt, unless it was only read", async () => {
