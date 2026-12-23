@@ -39,6 +39,7 @@ export const people = [
   "fatima",
   "forgot",
   "gita",
+  "guessed",
   "hana",
   "hema",
   "hugo",

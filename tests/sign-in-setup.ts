@@ -31,6 +31,7 @@ export function signInTest() {
     await database().user.deleteMany();
     await database().workspace.deleteMany();
     await database().email.deleteMany();
+    await database().signInTries.deleteMany();
   });
 
   /** Sends what a browser sends, and keeps the cookies like one. */

@@ -214,8 +214,8 @@ export interface TriggerStore {
   workerAlive(workerId: string): Promise<void>;
 
   /**
-   * Deletes old workers, old `own_changes`, events that were kept too long, and
-   * checks that nothing watches.
+   * Deletes old workers, old `own_changes`, old tries to sign in, events that
+   * were kept too long, and checks that nothing watches.
    */
   removeOld(): Promise<void>;
 

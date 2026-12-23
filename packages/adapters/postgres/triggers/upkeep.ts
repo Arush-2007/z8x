@@ -2,6 +2,7 @@ import type { Health, OldRun, TriggerStore } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
+import { triesForgotten } from "../sign-in-tries";
 import { mayGoOn } from "../stopped";
 
 const { sql } = Prisma;
@@ -27,6 +28,8 @@ export function upkeepQueries(
         DELETE FROM workers WHERE last_alive_at < now() - interval '1 day'`;
       await database.$executeRaw`
         DELETE FROM own_changes WHERE created_at < now() - interval '1 day'`;
+      await database.$executeRaw`
+        DELETE FROM sign_in_tries WHERE since < ${triesForgotten}`;
       await database.$executeRaw`
         DELETE FROM runs WHERE id IN (
           SELECT id FROM runs WHERE status = 'kept' AND wake_at

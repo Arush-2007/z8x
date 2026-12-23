@@ -1,3 +1,4 @@
+import { limits } from "@z8x/core/limits";
 import { address, emailOf } from "./settings";
 import { expect, forget, linkTo, password, someAddress, test } from "./setup";
 
@@ -136,6 +137,51 @@ test("a password cannot be guessed by trying many", async ({ request }) => {
     statuses.push(answer.status());
   }
   expect(statuses).toContain(429);
+});
+
+test("many visitors together cannot guess one person's password", async ({
+  page,
+  request,
+  signedIn,
+  database,
+}) => {
+  await signedIn("guessed");
+  const statuses: number[] = [];
+  for (let tries = 0; tries <= limits.signInTries.atMost; tries += 1) {
+    const answer = await request.post("/api/auth/sign-in/email", {
+      data: { email: emailOf("guessed"), password: `guess ${tries}` },
+      headers: { origin: address, "x-forwarded-for": someAddress() },
+    });
+    statuses.push(answer.status());
+  }
+  expect(statuses.slice(0, -1)).toEqual(
+    Array.from({ length: limits.signInTries.atMost }, () => 401),
+  );
+  expect(statuses.at(-1)).toBe(429);
+
+  const login = async (typed: string) => {
+    await page.getByLabel("Email").fill(emailOf("guessed"));
+    await page.getByLabel("Password").fill(typed);
+    await page.getByRole("button", { name: "Login" }).click();
+  };
+  await page.goto("/login");
+  await login(password);
+  await expect(page.getByText("Too many tries")).toBeVisible();
+  await expect(page).toHaveURL("/login");
+
+  // The person need not wait.
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  await page.getByLabel("Email").fill(emailOf("guessed"));
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText("reset link is on its way")).toBeVisible();
+  await page.goto(await linkTo(database, emailOf("guessed")));
+  const newPassword = "another long password";
+  await page.getByLabel("New password").fill(newPassword);
+  await page.getByLabel("Confirm password").fill(newPassword);
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await login(newPassword);
+  await expect(page).toHaveURL("/workflows");
 });
 
 test("every page asks for a sign-in", async ({ request }) => {

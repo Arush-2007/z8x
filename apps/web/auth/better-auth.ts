@@ -1,11 +1,18 @@
 import {
+  countSignInTry,
   endPasswordLinks,
   ensureWorkspace,
+  forgetSignInTries,
   markEmailVerified,
 } from "@z8x/adapters/postgres";
+import { limits } from "@z8x/core/limits";
 import { type BetterAuthPlugin, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError, createAuthEndpoint } from "better-auth/api";
+import {
+  APIError,
+  createAuthEndpoint,
+  createAuthMiddleware,
+} from "better-auth/api";
 import { database, setting } from "../database";
 import { accountEmails } from "./emails";
 import { LINK_SECONDS } from "./links";
@@ -14,6 +21,7 @@ import { providers } from "./providers";
 import { SHORTEST_PASSWORD } from "./shortest-password";
 import { maySignUp } from "./sign-up-list";
 
+const SIGN_IN = "/sign-in/email";
 const DAY_SECONDS = 24 * 60 * 60;
 
 /**
@@ -53,6 +61,7 @@ const create = () =>
       onPasswordReset: async ({ user }) => {
         await markEmailVerified(database(), user.id);
         await endPasswordLinks(database(), user.id);
+        await forgetSignInTries(database(), user.email);
       },
       // The page says “check your inbox” either way, so it never tells who has
       // an account. If the first person never confirmed the address, they may
@@ -90,6 +99,23 @@ const create = () =>
       // Somebody else may have made the account with the same address, and would
       // still know its password.
       accountLinking: { disableImplicitLinking: true },
+    },
+    // Better Auth itself limits only the tries from each visitor's address, and
+    // whoever has many of those could go on for ever.
+    hooks: {
+      before: createAuthMiddleware(async ({ path, body }) => {
+        if (path !== SIGN_IN || typeof body?.email !== "string") return;
+        // The same for an address without an account, so it never tells.
+        if (await countSignInTry(database(), body.email)) return;
+        throw new APIError("TOO_MANY_REQUESTS", {
+          code: "TOO_MANY_TRIES",
+          message: `Too many tries for this email address. Wait ${limits.signInTries.minutes} minutes, or choose a new password with “Forgot password?”.`,
+        });
+      }),
+      after: createAuthMiddleware(async ({ path, body, context }) => {
+        if (path !== SIGN_IN || !context.newSession) return;
+        await forgetSignInTries(database(), body.email);
+      }),
     },
     onAPIError: { errorURL: "/login" },
     // Pages only read the session, so its end is fixed when it begins.

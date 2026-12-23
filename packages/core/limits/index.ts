@@ -75,6 +75,12 @@ export const limits = {
   minutesBetweenEmails: 60,
   /** Emails about signing in, such as a new password, to one address. */
   accountEmailsPerHour: 5,
+  /**
+   * Passwords tried for one email address, from wherever they come. Then nobody
+   * can sign in with a password there until the minutes since the first try are
+   * over, or the person chooses a new one. A sign-in that works starts again at 0.
+   */
+  signInTries: { atMost: 10, minutes: 15 },
   /** A look may fail this often before an email says so, if it may pass by itself. */
   failedLooksBeforeEmail: 3,
   /** The runs of a month that an email warns about, in percent of the plan. */
@@ -134,6 +140,7 @@ interface Limits {
   draft: { steps: number; bytes: number };
   minutesBetweenEmails: number;
   accountEmailsPerHour: number;
+  signInTries: { atMost: number; minutes: number };
   failedLooksBeforeEmail: number;
   usageWarningPercent: number;
   daysOfWarningBeforePlanEnds: number;

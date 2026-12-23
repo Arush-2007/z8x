@@ -83,6 +83,19 @@ model Verification {
   @@map("verifications")
 }
 
+/// How often somebody has lately tried to sign in with a password. A row is
+/// there for an address without an account too, and does not tell.
+model SignInTries {
+  /// A fingerprint of the address, because people type other things there too.
+  address String   @id
+  tries   Int      @default(1)
+  /// When the first of these tries was.
+  since   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([since])
+  @@map("sign_in_tries")
+}
+
 // -------------------------------------------------------------- Customers
 
 model Workspace {
