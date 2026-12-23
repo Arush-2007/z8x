@@ -1,3 +1,4 @@
+import { columnsOf, letterOf } from "@z8x/core/columns";
 import {
   defineNode,
   type FailedItem,
@@ -14,7 +15,7 @@ import {
   noSuchTab,
   type Written,
 } from "../shared/google-sheets/items";
-import { cellChange, letterOf, startOf } from "../shared/google-sheets/places";
+import { cellChange, startOf } from "../shared/google-sheets/places";
 import {
   newValues,
   rowFields,
@@ -27,7 +28,6 @@ import {
 import {
   asRecord,
   columnAt,
-  columnsOf,
   isBlank,
   textOf,
 } from "../shared/google-sheets/table";

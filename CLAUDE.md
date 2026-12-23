@@ -38,6 +38,7 @@ packages/core/engine          The run loop: claims runs, runs their steps, saves
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
 packages/core/emails          The email loop: what the owner is told, and sending every email that waits
 packages/core/limits          Every limit, one entry each
+packages/core/columns         The names of a table's columns, for steps and for the panel
 packages/core/compare         The question that Condition, Switch and other nodes ask about a value
 packages/core/connections     The list of logins, and the rules for keys, accounts and renewing
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
@@ -52,7 +53,7 @@ packages/adapters/http        The web client that every node uses
 packages/adapters/sandbox     Runs customer code on threads of its own
 packages/adapters/aws         The key for logins in production (KMS)
 packages/adapters/resend      Sends the emails
-packages/adapters/google      Empty until its adapter is built
+packages/adapters/google      Empty until its adapter is built. What the browser asks Google is in apps/web/editor/panel/google
 packages/nodes/<type>         One node. The folder's name is the node's type
 packages/nodes/shared/<app>   Code that several nodes of one app use. No node
 scripts/list-nodes.mjs        Builds the list of nodes from the folders

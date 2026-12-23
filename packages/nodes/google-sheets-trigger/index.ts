@@ -1,3 +1,4 @@
+import { findColumn } from "@z8x/core/columns";
 import type { Json, JsonObject } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import {
@@ -15,7 +16,6 @@ import { Spreadsheet } from "../shared/google-sheets/spreadsheet";
 import {
   asRecord,
   FIRST_ROW,
-  findColumn,
   lacksNames,
   type Table,
   tableOf,
