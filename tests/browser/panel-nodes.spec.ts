@@ -51,6 +51,20 @@ const filled: Record<
   string,
   { fill: (panel: Locator) => Promise<void>; settings: JsonObject }
 > = {
+  ai: {
+    async fill(panel) {
+      await choose(panel, "Model", "Better writing");
+      await panel.getByLabel("AI role").fill("You are kind.");
+      await panel
+        .getByLabel("Operation")
+        .fill("Thank @<WEBHOOK_TRIGGER_1.body.name>@");
+    },
+    settings: {
+      model: "better",
+      role: "You are kind.",
+      prompt: "Thank @<hook.body.name>@",
+    },
+  },
   approval: {
     async fill(panel) {
       await panel.getByLabel("Question", { exact: true }).fill("Send it?");
@@ -121,11 +135,19 @@ const filled: Record<
       await panel
         .getByLabel("Text", { exact: true })
         .fill("Hi @<WEBHOOK_TRIGGER_1.body.name>@,\nthank you");
-      await choose(panel, "Change", "UPPER CASE");
+      await expect(panel.getByLabel("Find")).toBeHidden();
+      await choose(panel, "Change", "Find and replace");
+      await panel.getByLabel("Find").fill("thank you");
+      await panel.getByLabel("Replace with").fill("thanks");
+      await panel.getByRole("button", { name: "More options" }).click();
+      await panel.getByLabel("If the result is empty").fill("Hi");
     },
     settings: {
       text: "Hi @<hook.body.name>@,\nthank you",
-      change: "upper",
+      change: "replace",
+      find: "thank you",
+      replaceWith: "thanks",
+      ifEmpty: "Hi",
     },
   },
   "google-form": { fill: async () => {}, settings: {} },
@@ -302,6 +324,14 @@ test("every node can be filled in, saved and opened again", async ({
   );
   const page = await signedIn("farah");
   await playGoogle(page);
+  await page.route("**/api/connections*app=ai*", (route) =>
+    route.fulfill({
+      json: {
+        login: { ...google, app: "ai", kind: "key" },
+        saved: [account("asha")],
+      },
+    }),
+  );
   const steps = nodes.all
     .map(({ type }) => aStep(`id-${type}`, type))
     .filter(({ type }) => type !== "webhook-trigger");
@@ -530,7 +560,6 @@ const google = {
   kind: "app",
   isAvailable: true,
   browser: null,
-  page: null,
   ways: [],
   hasOwnName: true,
 } satisfies ShownLogin;
@@ -652,12 +681,12 @@ test("an app with keys takes one in the panel, and a new one for an old one", as
     login: {
       ...google,
       kind: "key",
-      page: { url: "https://example.com/keys", how: "Make a key there." },
       ways: [
         {
           id: "key",
           name: "Key",
           fields: [{ name: "token", title: "Google key", isSecret: true }],
+          page: { url: "https://example.com/keys", how: "Make a key there." },
         },
       ],
     },

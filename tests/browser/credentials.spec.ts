@@ -132,6 +132,24 @@ test("each kind of key has its own fields, and says what is wrong", async ({
   await expect(page.getByText("No credential has “bank”")).toBeVisible();
 });
 
+test("a key for an AI says where it is made", async ({ signedIn }) => {
+  const page = await signedIn("divya");
+  await page.goto("/credentials/new");
+  await page.getByRole("combobox", { name: "Type" }).click();
+  await page.getByRole("option", { name: "Anthropic (Claude)" }).click();
+  await expect(page.getByText("add credit under Billing")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Get your key at Anthropic (Claude)" }),
+  ).toHaveAttribute("href", /^https:\/\/platform\.claude\.com\//);
+  await page.getByRole("combobox", { name: "Type" }).click();
+  await page.getByRole("option", { name: "OpenAI" }).click();
+  await expect(
+    page.getByRole("link", { name: "Get your key at OpenAI" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByText("API key is required")).toBeVisible();
+});
+
 test("a person cannot reach the logins of another workspace", async ({
   signedIn,
   database,
