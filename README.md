@@ -72,7 +72,7 @@ It makes new secrets at every start, so you sign in again each time, and webhook
 - `KMS_KEY_ARN`, the key in AWS that locks the logins people save. In AWS, the web app may only do `kms:GenerateDataKey` with it, so it can save a login and never read one. The worker may also do `kms:Decrypt`.
 - `SIGN_UP_EMAILS`, who may sign up.
 
-The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either.
+The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either, nor without `FILES_BUCKET` and the settings beside it, where large results are kept.
 
 This makes a real secret:
 
@@ -110,6 +110,10 @@ The worker sends every email through [Resend](https://resend.com). The free plan
 4. Set `EMAIL_FROM` to a name and an address on that domain, such as `Guideboard <hello@example.com>`.
 
 Every email is first a row in the table `emails`, so none is lost when Resend or the worker is down. If one does not arrive, its row says why in `error`.
+
+## The server
+
+[deploy/README.md](deploy/README.md) says how to set up a server, deploy to it and put a backup back.
 
 ## Tests
 

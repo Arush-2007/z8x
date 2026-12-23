@@ -1,0 +1,109 @@
+# Everything on the server, except the database and the bucket for files, which the
+# host looks after. `manage.sh` starts it. The settings come from `settings.env`,
+# and each program gets only the ones it needs.
+name: z8x
+
+x-every-program: &every-program
+  restart: always
+  networks: [inside]
+  logging: { driver: local, options: { max-size: 20m, max-file: "5" } }
+
+x-database-certificate: &database-certificate
+  volumes: ["./database-ca.crt:/etc/z8x/database-ca.crt:ro"]
+
+x-database: &database
+  DATABASE_URL: "${DATABASE_URL:?}?sslmode=verify-full&sslrootcert=/etc/z8x/database-ca.crt"
+
+services:
+  # The only one that can be reached from outside. Not on IPv6: Docker would hide
+  # those visitors' addresses, and the limits on signing in count by address.
+  caddy:
+    <<: *every-program
+    image: caddy:2.11-alpine
+    ports: ["0.0.0.0:80:80", "0.0.0.0:443:443", "0.0.0.0:443:443/udp"]
+    environment: { DOMAIN: "${DOMAIN:?}" }
+    volumes: ["./caddy:/etc/caddy:ro", "caddy-data:/data"]
+
+  web:
+    <<: [*every-program, *database-certificate]
+    image: z8x-web:${VERSION:?}
+    # Open pages keep a connection. They connect again by themselves.
+    stop_grace_period: 20s
+    environment:
+      <<: *database
+      BETTER_AUTH_URL: https://app.${DOMAIN}
+      WEBHOOK_DIRECT_URL: https://hooks.${DOMAIN}
+      WEBHOOK_INBOX_URL: https://inbox.${DOMAIN}
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      SIGN_UP_EMAILS: ${SIGN_UP_EMAILS:?}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_PICKER_KEY: ${GOOGLE_PICKER_KEY:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      KMS_KEY_ARN: ${KMS_KEY_ARN:-}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/login').then(({ ok }) => process.exit(ok ? 0 : 1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+  worker:
+    <<: [*every-program, *database-certificate]
+    image: z8x-worker:${VERSION:?}
+    # It saves its runs and hands them over. A longer wait only delays a deploy.
+    stop_grace_period: 60s
+    environment:
+      <<: *database
+      BETTER_AUTH_URL: https://app.${DOMAIN}
+      RESEND_API_KEY: ${RESEND_API_KEY:?}
+      EMAIL_FROM: ${EMAIL_FROM:?}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      KMS_KEY_ARN: ${KMS_KEY_ARN:-}
+      FILES_BUCKET: ${FILES_BUCKET:?}
+      FILES_REGION: ${FILES_REGION:?}
+      FILES_ENDPOINT: ${FILES_ENDPOINT:-}
+      FILES_KEY_ID: ${FILES_KEY_ID:-}
+      FILES_SECRET_KEY: ${FILES_SECRET_KEY:-}
+
+  # Copies the database every night. `manage.sh` also uses it for single tasks.
+  backup:
+    <<: [*every-program, *database-certificate]
+    image: z8x-backup:${VERSION:?}
+    init: true
+    environment:
+      <<: *database
+      BACKUP_BUCKET: ${BACKUP_BUCKET:?}
+      BACKUP_REGION: ${BACKUP_REGION:?}
+      BACKUP_ENDPOINT: ${BACKUP_ENDPOINT:-}
+      BACKUP_KEY_ID: ${BACKUP_KEY_ID:?}
+      BACKUP_SECRET_KEY: ${BACKUP_SECRET_KEY:?}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+      FILES_BUCKET: ${FILES_BUCKET:?}
+      FILES_REGION: ${FILES_REGION:?}
+      FILES_ENDPOINT: ${FILES_ENDPOINT:-}
+      FILES_KEY_ID: ${FILES_KEY_ID:-}
+      FILES_SECRET_KEY: ${FILES_SECRET_KEY:-}
+
+  # Runs once before each new version, and then ends.
+  migrate:
+    <<: *database-certificate
+    image: z8x-migrate:${VERSION:?}
+    profiles: [once]
+    networks: [inside]
+    environment: *database
+
+networks:
+  inside:
+
+volumes:
+  caddy-data:

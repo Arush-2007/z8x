@@ -6,3 +6,4 @@
 **/generated
 **/*.generated.ts
 **/.env*
+deploy/settings.env
