@@ -13,6 +13,7 @@ import {
 import type { GivenByStep } from "./picker/given-fields";
 import { type PickerSource, pickerSources } from "./picker/picker-sources";
 import { readGivenFields } from "./requests";
+import type { AccountState } from "./use-account";
 
 interface Panel {
   /** What the variable picker offers. */
@@ -21,12 +22,15 @@ interface Panel {
   sourcesProblem: string | null;
   /** Messages by the place of the field they belong to. */
   problems: Map<string | null, string[]>;
+  /** Null for a node that needs none. */
+  account: AccountState | null;
 }
 
 const PanelContext = createContext<Panel>({
   sources: [],
   sourcesProblem: null,
   problems: new Map(),
+  account: null,
 });
 
 export const usePanel = () => use(PanelContext);
@@ -40,11 +44,13 @@ export function PanelProvider({
   workflowId,
   earlierSteps,
   problems,
+  account,
   children,
 }: {
   workflowId: string;
   earlierSteps: { step: WorkflowStep; node: NodeDescription }[];
   problems: Map<string | null, string[]>;
+  account: AccountState | null;
   children: ReactNode;
 }) {
   const [given, setGiven] = useState<Record<string, GivenByStep>>();
@@ -69,8 +75,8 @@ export function PanelProvider({
     [earlierSteps, given],
   );
   const panel = useMemo(
-    () => ({ sources, sourcesProblem, problems }),
-    [sources, sourcesProblem, problems],
+    () => ({ sources, sourcesProblem, problems, account }),
+    [sources, sourcesProblem, problems, account],
   );
   return <PanelContext value={panel}>{children}</PanelContext>;
 }

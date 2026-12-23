@@ -104,10 +104,20 @@ function checkSettings(
   { properties = {} }: DescribedSchema,
   { place, except }: { place: string; except?: string },
 ) {
-  for (const [name, schema] of Object.entries(properties)) {
-    if (name === except) continue;
+  const all = Object.entries(properties);
+  // The panel fills these in by itself.
+  const hidden = all.flatMap(([, { field }]) =>
+    field?.kind === "google-sheet" ? field.seenSetting : [],
+  );
+  for (const [name, schema] of all) {
+    if (name === except || hidden.includes(name)) continue;
     const setting = `${place}.${name}`;
     checkSetting(schema, setting);
+    if (schema.field?.kind === "google-sheet") {
+      const { tabSetting, seenSetting } = schema.field;
+      expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
+      expect(properties, setting).toHaveProperty(seenSetting);
+    }
     const { showWhen } = schema.field ?? {};
     if (!showWhen) continue;
     const other = properties[showWhen.setting];
@@ -130,13 +140,12 @@ function checkSetting(schema: DescribedSchema, setting: string) {
     const options = [...(schema.enum as string[])];
     expect(Object.keys(field.names).sort(), setting).toEqual(options.sort());
   }
-  if (field.kind === "list") {
+  if (field.kind === "list" || field.kind === "row-match") {
     const items = schema.items ?? {};
     if (!items.properties) return checkSetting(items, `${setting}[]`);
-    if (field.idSetting) {
-      expect(items.properties, setting).toHaveProperty(field.idSetting);
-    }
-    checkSettings(items, { place: `${setting}[]`, except: field.idSetting });
+    const id = field.kind === "list" ? field.idSetting : undefined;
+    if (id) expect(items.properties, setting).toHaveProperty(id);
+    checkSettings(items, { place: `${setting}[]`, except: id });
   }
 }
 
@@ -154,7 +163,13 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   "yes-no": ({ type }) => type === "boolean",
   choice: (schema) => Array.isArray(schema.enum),
   "name-and-value": ({ additionalProperties }) => Boolean(additionalProperties),
+  "sheet-columns": ({ additionalProperties }) => Boolean(additionalProperties),
+  "google-sheet": isText,
+  "sheet-tab": isText,
+  "sheet-column": isText,
   list: ({ type }) => type === "array",
+  "row-match": ({ items }) =>
+    items?.properties?.column?.field?.kind === "sheet-column",
   json: () => true,
 };
 
@@ -236,10 +251,23 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       expect(input.description, "add .describe() to its input").toBeTruthy();
 
       checkSettings(input, { place: "input" });
-      for (const [field, { title }] of Object.entries(
+      for (const [field, { title, namesFrom }] of Object.entries(
         output.properties ?? {},
       )) {
         expect(title, `output.${field} needs a title`).toBeTruthy();
+        if (!namesFrom) continue;
+        const names = namesFrom
+          .split(".")
+          .reduce<DescribedSchema | undefined>(
+            (schema, name) => schema?.properties?.[name],
+            input,
+          );
+        // Or null, until the panel has seen them.
+        const kinds = [
+          names,
+          ...((names?.anyOf ?? []) as DescribedSchema[]),
+        ].map((kind) => kind?.type);
+        expect(kinds, `no list at ${namesFrom}`).toContain("array");
       }
     });
 

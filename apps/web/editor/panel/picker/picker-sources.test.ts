@@ -2,6 +2,7 @@ import type { WorkflowStep } from "@z8x/core/contracts";
 import type { NodeDescription } from "@z8x/core/node-format";
 import { describe, expect, test } from "vitest";
 import {
+  fieldNamed,
   filterSources,
   type PickerSource,
   pickerSources,
@@ -13,7 +14,7 @@ const earlier = (
   output: NodeDescription["output"],
   nodeName = "Google Form Trigger",
 ) => ({
-  step: { id, name } as WorkflowStep,
+  step: { id, name, settings: {} } as unknown as WorkflowStep,
   node: { name: nodeName, icon: "circle", output } as NodeDescription,
 });
 
@@ -55,6 +56,41 @@ describe("pickerSources", () => {
         example: "",
         blocked: null,
       },
+    ]);
+  });
+
+  test("offers the names that a step's own settings hold, before any run", () => {
+    const sheet = earlier("s1", "FIND_1", {
+      properties: {
+        rowNumber: { title: "Row number" },
+        row: { title: "Row", namesFrom: "seen.columns" },
+      },
+    });
+    const fields = (settings: object, given = {}) => {
+      const step = { ...sheet.step, settings } as WorkflowStep;
+      const [source] = pickerSources([{ ...sheet, step }], given);
+      return source?.fields.map(({ path, example }) => `${path} ${example}`);
+    };
+    expect(fields({})).toEqual(["FIND_1.rowNumber ", "FIND_1.row "]);
+    const seen = { columns: ["Name", "Phone no."] };
+    expect(fields({ seen })).toEqual([
+      "FIND_1.rowNumber ",
+      "FIND_1.row ",
+      "FIND_1.row.Name ",
+      "FIND_1.row.Phone no. ",
+    ]);
+    // What a run gave has an example, and is not there twice.
+    const ran = {
+      s1: {
+        isTooLarge: false,
+        fields: [{ path: "row.Name", name: "Name", example: "Asha" }],
+      },
+    };
+    expect(fields({ seen }, ran)).toEqual([
+      "FIND_1.rowNumber ",
+      "FIND_1.row ",
+      "FIND_1.row.Name Asha",
+      "FIND_1.row.Phone no. ",
     ]);
   });
 
@@ -146,4 +182,25 @@ describe("filterSources", () => {
     expect(pathsOf("form_1.responses.ना")).toEqual(["FORM_1.responses.नाम"]);
     expect(pathsOf("form_1.responses.क")).toEqual([]);
   });
+});
+
+test("a name finds the same name first, and then one that holds it", () => {
+  const field = (label: string, blocked: string | null = null) => ({
+    label,
+    path: `S.${label}`,
+    example: "",
+    blocked,
+  });
+  const sources = [
+    {
+      fields: [field("Sender first name"), field("कुल"), field("<Total>", "no")],
+    },
+    { fields: [field("Name"), field("फ़ोन")] },
+  ] as PickerSource[];
+  const found = (name: string) => fieldNamed(sources, name)?.label;
+  expect(found("NAME")).toBe("Name");
+  expect(found("first_name")).toBe("Sender first name");
+  expect(found("फ़ोन")).toBe("फ़ोन");
+  expect(found("Total")).toBeUndefined();
+  expect(found("--")).toBeUndefined();
 });

@@ -4,8 +4,15 @@ import type { AddressInfo } from "node:net";
 import { createHttpClient } from "@z8x/adapters/http";
 import { sealerFor } from "@z8x/adapters/keys";
 import { listLogins } from "@z8x/adapters/postgres";
-import type { AppLogin, KeyLogin } from "@z8x/core/connections";
+import {
+  type AppLogin,
+  findLogin,
+  type KeyLogin,
+  logins,
+} from "@z8x/core/connections";
+import type { HttpRequest, JsonObject } from "@z8x/core/contracts";
 import { defineNode, nodeList, z } from "@z8x/core/node-format";
+import { nodes as realNodes } from "@z8x/nodes";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { receiveLogin, startLogin } from "../apps/web/credentials/log-in";
 import { saveKey } from "../apps/web/credentials/save-key";
@@ -18,6 +25,7 @@ import { makeWorkspace } from "./trigger-setup";
 const database = testDatabase();
 const WORKFLOW = "11111111-2222-4333-8444-555555555555";
 const OURS = "https://app.example.com";
+const FILES = "https://www.googleapis.com/auth/drive.file";
 const keys = { LOCAL_MASTER_KEY: randomBytes(32).toString("hex") };
 
 const usingApp = (type: string, app: string, scopes?: string[]) =>
@@ -524,4 +532,86 @@ test("whatever else a browser sends as a key is refused", async () => {
     problem: "This login was not found. Someone may have deleted it.",
   });
   expect(await saved()).toEqual([]);
+});
+
+test("Google gives a login that lasts, for chosen files only, once for each account", async () => {
+  const google = findLogin("google");
+  if (!google) throw new Error("Google is not in the list");
+  const asked: HttpRequest[] = [];
+  let person = { permissionId: "p1", emailAddress: "asha@gmail.test" };
+  const http: LoginTools["http"] = {
+    async send(request) {
+      asked.push(request);
+      const body: JsonObject = request.url.startsWith(
+        "https://oauth2.googleapis.com/",
+      )
+        ? {
+            access_token: "s3cret-access",
+            refresh_token: "s3cret-refresh",
+            scope: FILES,
+          }
+        : { user: person };
+      return { status: 200, headers: {}, body };
+    },
+  };
+  const others = tools;
+  tools = {
+    ...tools,
+    http,
+    logins: [google],
+    nodes: realNodes,
+    env: { ...tools.env, GOOGLE_CLIENT_ID: "7-us", GOOGLE_CLIENT_SECRET: "x" },
+  };
+  try {
+    const connect = async () => {
+      const step = { ...fromStep("google-sheets-add"), app: "google" };
+      const { to, cookie, state } = await start(step);
+      const back = await comeBack({ code: "c", state }, { cookie });
+      return { asked: Object.fromEntries(to.searchParams), to: back.to };
+    };
+    const first = await connect();
+    expect(first.asked).toMatchObject({
+      scope: FILES,
+      access_type: "offline",
+      prompt: "consent",
+    });
+    expect(asked[1]?.headers).toEqual({
+      Authorization: "Bearer s3cret-access",
+    });
+    const [login] = await saved();
+    expect(login).toMatchObject({
+      app: "google",
+      name: "asha@gmail.test",
+      scopes: [FILES],
+    });
+    expect(first.to).toBe(stepAt(`connection=${login?.id}`));
+    const row = await database().connection.findFirstOrThrow({
+      where: { workspaceId },
+    });
+    // The worker renews with these names.
+    expect(JSON.parse(await keyVaultFor(keys).open(workspaceId, row))).toEqual({
+      access_token: "s3cret-access",
+      refresh_token: "s3cret-refresh",
+    });
+
+    expect((await connect()).to).toBe(first.to);
+    person = { permissionId: "p2", emailAddress: "ben@gmail.test" };
+    expect((await connect()).to).not.toBe(first.to);
+    expect(await saved()).toHaveLength(2);
+  } finally {
+    tools = others;
+  }
+});
+
+test("a page gets Google's id and the key for its window, and no secret", () => {
+  const shown = (env: Record<string, string>) =>
+    shownLogins({ logins, nodes: realNodes, env }).find(
+      ({ app }) => app === "google",
+    );
+  const env = { GOOGLE_CLIENT_ID: "7-us", GOOGLE_CLIENT_SECRET: "our-secret" };
+  expect(shown(env)).toMatchObject({ isAvailable: true, browser: null });
+  const complete = shown({ ...env, GOOGLE_PICKER_KEY: "key" });
+  expect(complete?.browser).toEqual({ clientId: "7-us", key: "key" });
+  expect(JSON.stringify(complete)).not.toContain("our-secret");
+  expect(shown({ GOOGLE_PICKER_KEY: "key" })?.browser).toBeNull();
 });

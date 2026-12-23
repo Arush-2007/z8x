@@ -40,7 +40,15 @@ export interface AppLogin extends Common {
   /** For an app that takes no form at `tokenUrl`, such as Notion. */
   sendsJson?: boolean;
   /** The settings that hold our own id and secret at this app. */
-  settings: { clientId: string; clientSecret: string };
+  settings: {
+    clientId: string;
+    clientSecret: string;
+    /**
+     * For an app whose own window for choosing a file opens in the panel: the
+     * setting with the key for it. Everybody can see that key and the id.
+     */
+    browserKey?: string;
+  };
   account: AccountSource;
 }
 
@@ -140,6 +148,7 @@ export const logins: readonly Login[] = [
     settings: {
       clientId: "GOOGLE_CLIENT_ID",
       clientSecret: "GOOGLE_CLIENT_SECRET",
+      browserKey: "GOOGLE_PICKER_KEY",
     },
     account: {
       url: "https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)",

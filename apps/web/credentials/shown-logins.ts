@@ -1,4 +1,6 @@
 import {
+  type BrowserClient,
+  browserClientOf,
   clientOf,
   type KeyField,
   type KeyPage,
@@ -16,6 +18,8 @@ export interface ShownLogin {
   kind: "app" | "key";
   /** False while the platform is not set up for this app. */
   isAvailable: boolean;
+  /** For choosing a file in the app's own window. None of it is a secret. */
+  browser: BrowserClient | null;
   /** The kinds of keys. Empty for an app. */
   ways: ShownWay[];
   /** The app says whose key it is, so nobody has to name it. */
@@ -71,6 +75,7 @@ function describe(login: Login, env: Listed["env"]): ShownLogin {
     description,
     kind,
     isAvailable: isKey || clientOf(login, env) !== null,
+    browser: isKey ? null : browserClientOf(login, env),
     ways: isKey
       ? login.ways.map((way) => ({
           id: way.id,
