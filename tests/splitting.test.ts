@@ -105,9 +105,26 @@ test("200 items go on as 200 runs, and one that fails holds up nobody", async ()
   expect(await usedRuns(workspaceId)).toBe(1);
 
   expect(
-    await runAgain(t.db(), { workspaceId, runId: ended[76]?.id ?? "" }),
+    await runAgain(t.db(), { workspaceId, runId: ended[76]?.id ?? "", nodes }),
   ).toEqual({ result: "part-of-a-split" });
 }, 60_000);
+
+test("the split of a test run counts as test runs", async () => {
+  const workspaceId = await t.workspace();
+  const w = await publishReal(
+    t.db(),
+    workspaceId,
+    [split, ["note", "format-text", { text: number }]],
+    ["order > split", "split > note"],
+    { isPrivate: true },
+  );
+  const runId = await t.start(w, orders(250));
+  t.work(undefined, { settings: { lookEveryMs: 50 } });
+  await t.ended(runId);
+  // Three for 250 items, without the one of the start.
+  const usage = await t.db().usage.findFirst({ where: { workspaceId } });
+  expect(usage).toMatchObject({ runs: 0, testRuns: 2 });
+});
 
 test("a split inside a split goes on with the values of its own items", async () => {
   const { sent, answer } = outside();

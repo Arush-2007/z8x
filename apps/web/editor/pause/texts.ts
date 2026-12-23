@@ -1,5 +1,6 @@
 import type { HeldRuns, ResumePlan } from "@z8x/adapters/postgres";
 import { limits } from "@z8x/core/limits";
+import { dayAndTime } from "../../plan/texts";
 import type { Pause } from "../session";
 import type { Cancelled } from "./actions";
 
@@ -44,7 +45,7 @@ export function pauseNotice({
   }
   if (planEnd) {
     return {
-      title: `Your plan ended on ${dayOf(planEnd)}`,
+      title: `Your plan ended on ${dayAndTime(planEnd.at, planEnd.timeZone)}`,
       text: `Published workflows do not run until it is renewed. Runs that wait go on then. ${KEPT}`,
     };
   }
@@ -118,12 +119,3 @@ export function movedText(group: HeldRuns & { canMove: true }): string {
       : []),
   ].join(" ");
 }
-
-/** Written the same way on the server and in every browser. */
-const dayOf = (date: Date) =>
-  date.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });

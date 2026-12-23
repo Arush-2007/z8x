@@ -7,8 +7,8 @@ export type StoppedBecause = "person" | "failures" | "unpaid";
 
 /**
  * Why a workflow `w` of a workspace `s` is stopped, as `StoppedBecause`. Null
- * while it goes on. A pause comes first, because a person can end it. A workspace
- * that has never paid has no date that could pass.
+ * while it goes on. A pause comes first, because a person can end it. A plan without
+ * an end has no date that could pass.
  */
 export const stoppedBecause = sql`(CASE
   WHEN w.paused_at IS NOT NULL THEN
