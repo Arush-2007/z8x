@@ -171,6 +171,8 @@ test("many visitors together cannot guess one person's password", async ({
 
   // The person need not wait.
   await page.getByRole("link", { name: "Forgot password?" }).click();
+  // Until then, the login page is there, and it asks for an address too.
+  await expect(page).toHaveURL("/forgot-password");
   await page.getByLabel("Email").fill(emailOf("guessed"));
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("reset link is on its way")).toBeVisible();
