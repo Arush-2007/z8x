@@ -58,7 +58,7 @@ export default defineNode({
         ),
     })
     .describe(
-      "Pause the run until you have read a text and approved or rejected it. You get an email with a link, and find the question in the bell and on the page of the run. If several items arrive, they are one question with a text for each.",
+      "Pause the run until you have read a text and approved or rejected it. You get an email with a link, and find the question in the bell and on the page of the run. Other paths of the run that are not done yet wait too. If several items arrive, they are one question with a text for each.",
     ),
   output: z.object({
     text: z.string().meta(shown({ title: "Text, as you approved it" })),

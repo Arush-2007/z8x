@@ -91,7 +91,7 @@ const input = z
     { path: ["amount"], error: `A step can wait at most ${most} days` },
   )
   .describe(
-    "Pause the run here, and go on later. Nothing is used up while it waits. If several items arrive, all of them go on together at the latest of their times. To let each one wait on its own, put Split into Runs before this step.",
+    "Pause the run here, and go on later. Nothing is used up while it waits. Other paths of the run that are not done yet wait too. If several items arrive, all of them go on together at the latest of their times. To let each one wait on its own, put Split into Runs before this step.",
   );
 
 /** Sleeps for some time, or until a date. */
