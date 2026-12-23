@@ -242,10 +242,13 @@ model Check {
   lookedAt       DateTime? @map("looked_at") @db.Timestamptz(3)
   /// How many looks have failed in a row, and why the last one did: `SavedError`
   /// in `packages/core/contracts`. Customers see it, and later looks wait longer.
+  /// An error without failures is a problem that did not stop the look.
   failures       Int       @default(0)
   error          Json?
-  /// When these failures were put into an email. A look that works clears it.
+  /// When this error was put into an email. A look without one clears it.
   toldAt         DateTime? @map("told_at") @db.Timestamptz(3)
+  /// How many calls to the app the last look took.
+  callsPerLook   Int       @default(1) @map("calls_per_look")
   claimedBy      String?   @map("claimed_by")
   claimExpiresAt DateTime? @map("claim_expires_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

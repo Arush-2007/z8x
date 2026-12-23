@@ -30,6 +30,16 @@ export function depthOfStart(
   return depths.length === 0 ? 0 : Math.max(...depths) + 1;
 }
 
+/** Whether some workflow is known to have made each of these changes. */
+export function isExplained(
+  changes: ResourceChange[],
+  recent: ReadonlyMap<string, OwnChange[]>,
+): boolean {
+  return changes.every(({ place, value }) =>
+    recent.get(place)?.some((made) => sameJson(made.value, value)),
+  );
+}
+
 /** Postgres keeps an object's keys in its own order, so order does not count. */
 export function sameJson(a: Json, b: Json): boolean {
   if (a === b) return true;

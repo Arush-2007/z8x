@@ -47,6 +47,7 @@ type SheetOutput = { row: string; cells: JsonObject };
 /** Watches tabs of the sheets, and starts once for each row that changed. */
 export function sheetNode(
   look: (args: CheckArgs<SheetInput>) => Sheets | Promise<Sheets>,
+  problem?: () => string | undefined,
 ): AnyNode {
   return defineNode({
     type: "test-sheet",
@@ -91,7 +92,7 @@ export function sheetNode(
             });
           }
         }
-        return { snapshot: seen, found };
+        return { snapshot: seen, found, problem: problem?.() };
       },
     },
   });

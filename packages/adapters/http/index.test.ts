@@ -378,6 +378,50 @@ describe("calls per connected account", () => {
     );
   });
 
+  test("counts reads and writes apart, and all accounts of the app together", () => {
+    const count = callLimit(() => 0);
+    const google = (id: string) => ({ ...connection, id, app: "google" });
+    const times = (many: number, call: () => void) => {
+      for (let n = 0; n < many; n++) call();
+    };
+    times(60, () => count(google("a"), { isRead: true }));
+    expect(() => count(google("a"), { isRead: true })).toThrow("60 reads");
+    times(60, () => count(google("a")));
+    expect(() => count(google("a"))).toThrow("60 writes");
+
+    for (const id of ["b", "c", "d", "e"]) {
+      times(60, () => count(google(id), { isRead: true }));
+    }
+    expect(() => count(google("f"), { isRead: true })).toThrow("300 reads");
+    count(google("f"));
+    count({ ...connection, id: "g", app: "telegram" }, { isRead: true });
+  });
+
+  test("looks at watched resources use half of an account's reads", () => {
+    let now = 0;
+    const count = callLimit(() => now);
+    const google = { ...connection, id: "a", app: "google" };
+    const look = () => count(google, { isRead: true, isCheck: true });
+    for (let call = 0; call < 30; call++) look();
+    expect(look).toThrow(BusyError);
+    // A refused look took no place of the steps.
+    for (let call = 0; call < 30; call++) count(google, { isRead: true });
+    expect(() => count(google, { isRead: true })).toThrow(BusyError);
+    now = 60_000;
+    look();
+  });
+
+  test("a POST that only reads counts as a read", async () => {
+    const url = await serve((_request, response) => {
+      response.end();
+    });
+    const google = { ...connection, id: "mixed", app: "google" };
+    const read = { method: "POST", url, onlyReads: true } as const;
+    for (let call = 0; call < 60; call++) await send({ url }, google);
+    await expect(send(read, google)).rejects.toThrow("60 reads");
+    await send({ ...read, onlyReads: false }, google);
+  });
+
   test("a call over the limit is not sent", async () => {
     let received = 0;
     const url = await serve((_request, response) => {

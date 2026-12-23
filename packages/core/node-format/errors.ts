@@ -31,6 +31,9 @@ export class TemporaryError extends NodeError {}
 /** Trying again cannot help, such as a wrong setting. The step fails at once. */
 export class PermanentError extends NodeError {}
 
+/** The answer is larger than we take in. Asking for less at a time may help. */
+export class AnswerTooLargeError extends PermanentError {}
+
 /** The request may have arrived, but no answer came back, such as a timeout. */
 export class NoAnswerError extends NodeError {}
 
