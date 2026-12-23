@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Adapters, EmailSender } from "@z8x/core/contracts";
+import type { Adapters, EmailSender, FileStore } from "@z8x/core/contracts";
+import { s3FileStore, s3Settings } from "./aws";
 import { createHttpClient } from "./http";
 import { keyVaultFor } from "./keys/vault";
 import { keepingEmailSender, localFileStore } from "./local";
@@ -15,6 +16,10 @@ import { postgresMemory } from "./postgres/memory";
 import { postgresRunStore } from "./postgres/runs";
 import { areEmailsShown, resendEmailSender, resendSettings } from "./resend";
 import { createCodeRunner } from "./sandbox";
+import { isOnThisComputer } from "./this-computer";
+
+/** Small databases allow about 20 connections, and the web app needs some too. */
+const CONNECTIONS = 8;
 
 export interface ConnectedAdapters {
   adapters: Adapters;
@@ -33,7 +38,8 @@ export function connectAdapters(
   const url = databaseUrl(env);
   if (!url) throw new Error("DATABASE_URL is not set");
   const emailSender = chooseEmailSender(env);
-  const database = connectDatabase(url);
+  const files = chooseFileStore(env);
+  const database = connectDatabase(url, CONNECTIONS);
   const http = createHttpClient();
   const keys = keyVaultFor(env);
 
@@ -43,7 +49,7 @@ export function connectAdapters(
       triggers: triggerStore(database),
       connections: postgresConnectionStore(database, { keys, http, env }),
       keys,
-      files: localFileStore(env.FILES_FOLDER ?? join(tmpdir(), "z8x")),
+      files,
       http,
       code: createCodeRunner(),
       memory: postgresMemory(database),
@@ -62,5 +68,16 @@ function chooseEmailSender(
   if (areEmailsShown(env)) return keepingEmailSender(console.log);
   throw new Error(
     "RESEND_API_KEY and EMAIL_FROM are not set. Emails are shown here instead only while BETTER_AUTH_URL is on localhost",
+  );
+}
+
+function chooseFileStore(env: Record<string, string | undefined>): FileStore {
+  const settings = s3Settings(env);
+  if (settings) return s3FileStore(settings);
+  if (env.FILES_FOLDER) return localFileStore(env.FILES_FOLDER);
+  // A restart may empty this folder, and runs that wait would lose their data.
+  if (isOnThisComputer(env)) return localFileStore(join(tmpdir(), "z8x"));
+  throw new Error(
+    "FILES_BUCKET is not set. Large results are kept in a temporary folder only while BETTER_AUTH_URL is on localhost",
   );
 }
