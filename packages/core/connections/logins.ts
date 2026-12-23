@@ -98,6 +98,31 @@ const inHeader = {
 
 export const logins: readonly Login[] = [
   {
+    kind: "app",
+    app: "google",
+    name: "Google",
+    icon: "google.svg",
+    description: "Google Sheets",
+    authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    tokenUrl: "https://oauth2.googleapis.com/token",
+    // Only files that the person has chosen. Reading the account's name needs one
+    // permission of Drive, and this is the smallest.
+    scopes: ["https://www.googleapis.com/auth/drive.file"],
+    // Without these two, Google gives no refresh token, or only the first time.
+    authorizeWith: { access_type: "offline", prompt: "consent" },
+    clientAuth: "body",
+    settings: {
+      clientId: "GOOGLE_CLIENT_ID",
+      clientSecret: "GOOGLE_CLIENT_SECRET",
+    },
+    account: {
+      url: "https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)",
+      headers: { Authorization: "Bearer @<access_token>@" },
+      id: "user.permissionId",
+      name: "user.emailAddress",
+    },
+  },
+  {
     kind: "key",
     app: WEB_LOGIN,
     name: "Web login",
