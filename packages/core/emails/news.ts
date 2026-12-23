@@ -21,6 +21,8 @@ export function newsEmail(news: News, appUrl: string): EmailContent {
       return checkEmail(news, link);
     case "usage":
       return usageEmail(news, link);
+    case "approval":
+      return approvalEmail(news, link);
     default:
       return planEmail(news, link);
   }
@@ -144,18 +146,44 @@ function usageEmail(
   });
 }
 
+const QUESTIONS_SHOWN = 10;
+
+function approvalEmail(
+  { workflowName: name, questions, expiresAt, timeZone }: NewsOf<"approval">,
+  link: Link,
+): EmailContent {
+  const [first] = questions;
+  const isOne = questions.length === 1;
+  const subject = isOne
+    ? `“${name}” asks: ${first?.title}`
+    : `“${name}” asks you ${questions.length} questions`;
+  const more = questions.length - QUESTIONS_SHOWN;
+  return emailContent({
+    subject,
+    heading: subject,
+    lines: [
+      ...(isOne
+        ? []
+        : questions.slice(0, QUESTIONS_SHOWN).map(({ title }) => title)),
+      ...(more > 0 ? [`And ${more} more.`] : []),
+      `${isOne ? "The run waits" : "Each run waits"} until you say yes or no, and you can change the text first. Without an answer by ${dayAndTime(expiresAt, timeZone)}, ${isOne ? "it" : "the first one"} goes on as if you had said no.`,
+    ],
+    button:
+      isOne && first
+        ? { label: "Read and answer", url: link(first.path) }
+        : {
+            label: "See the runs that wait",
+            url: link("/executions?status=waiting"),
+          },
+    footer: "Opening this link does not approve anything.",
+  });
+}
+
 function planEmail(
   { kind, at, timeZone }: NewsOf<"plan-ends" | "plan-ended">,
   link: Link,
 ): EmailContent {
-  const day = at.toLocaleString("en-GB", {
-    timeZone,
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const day = dayAndTime(at, timeZone);
   const isOver = kind === "plan-ended";
   const subject = isOver
     ? "Your plan has ended, and your workflows have stopped"
@@ -181,6 +209,15 @@ function planEmail(
   });
 }
 
+const dayAndTime = (at: Date, timeZone: string) =>
+  at.toLocaleString("en-GB", {
+    timeZone,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const number = (count: number) => count.toLocaleString("en-US");
 const runs = (count: number) =>

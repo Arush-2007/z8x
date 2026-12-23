@@ -64,12 +64,17 @@ export interface SavedStep {
   startedAt: Date | null;
   /** Null for a skipped step, and while a step waits. */
   finishedAt: Date | null;
+  /** What the step last asked to wait for. It stays when the step goes on. */
+  waitedFor?: "time" | "person" | null;
 }
 
 export interface LoadedRun {
   /** Null when the caller said it already holds this version. */
   workflow: PublishedWorkflow | null;
+  /** The items the run starts with. After a split, the one item it continues. */
   triggerData: JsonObject[];
+  /** The workspace's own, such as `Asia/Kolkata`. */
+  timeZone: string;
   parentRunId: string | null;
   /** The trigger that started the run, or the split step it continues from. */
   startStepId: string;
@@ -78,8 +83,9 @@ export interface LoadedRun {
     /** Which item of the split step this run continues. */
     itemIndex: number;
     /**
-     * The split step and the ones before it, from the parent run and its own
-     * parents. References to them follow origins from `[startStepId, itemIndex]`.
+     * The steps of the parent run and its own parents, with the split step and
+     * the trigger among them. References to them follow origins from
+     * `[startStepId, itemIndex]`. An output that no step refers to is left out.
      */
     earlierSteps: SavedStep[];
   } | null;
@@ -98,7 +104,7 @@ export interface LoadedRun {
 export interface ApprovalAnswer {
   stepId: string;
   answer: "approved" | "rejected" | "expired";
-  /** The content as the person changed it, or null if they changed nothing. */
+  /** What the person approved, with their changes. Null if they did not. */
   edits: Json;
 }
 

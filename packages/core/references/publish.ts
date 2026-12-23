@@ -99,6 +99,7 @@ function problemsIn(
 ): DraftProblem[] {
   const problems = [
     ...graph.brokenLines(),
+    ...graph.linesAroundSplits(),
     ...wrongNames(draft),
     ...draft.steps.flatMap((step) => [
       ...connectionProblems(step, graph.nodeOf(step.id), connections),
@@ -290,6 +291,35 @@ class Graph {
       );
     }
     return problems;
+  }
+
+  /**
+   * What comes after a split happens in runs of their own. They know nothing of
+   * other paths, so an item from one could never arrive. Another trigger may lead
+   * there, because its runs never come past the split.
+   */
+  linesAroundSplits(): DraftProblem[] {
+    return this.draft.steps.flatMap(({ id: splitId, name }) => {
+      if (!this.nodeOf(splitId)?.splits) return [];
+      const after = reach(splitId, this.after);
+      const starts = this.startsOf(splitId);
+      return this.draft.lines
+        .filter(
+          ({ from, to }) =>
+            after.has(to) &&
+            from !== splitId &&
+            !after.has(from) &&
+            [...this.startsOf(from)].some((id) => starts.has(id)),
+        )
+        .map(
+          ({ from, to }): DraftProblem => ({
+            stepId: to,
+            setting: null,
+            kind: "line",
+            message: `“${this.nameOf(to)}” comes after “${name}”, which goes on in a run of its own for each item. So nothing can arrive there from “${this.nameOf(from)}”. Remove that line, or put “${this.nameOf(from)}” before “${name}”.`,
+          }),
+        );
+    });
   }
 
   /** The steps that no trigger leads to. */

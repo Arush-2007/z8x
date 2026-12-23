@@ -1,3 +1,4 @@
+import { XIcon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
@@ -46,6 +47,18 @@ export function RunFilters({
           );
         })}
       </nav>
+      {filter.parentRunId ? (
+        <Button asChild size="sm" variant="secondary" className="rounded-full">
+          <Link
+            href={addressOf({ ...filter, parentRunId: null })}
+            aria-label="Show the runs of other splits too"
+            scroll={false}
+          >
+            The runs of one split
+            <XIcon className="size-4" />
+          </Link>
+        </Button>
+      ) : null}
       <WorkflowFilter filter={filter} workflows={workflows} />
     </div>
   );

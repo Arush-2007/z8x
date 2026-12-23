@@ -1,6 +1,7 @@
 import type { RunProgress, StepProgress } from "@z8x/adapters/postgres";
 import type { PublishedWorkflow } from "@z8x/core/contracts";
-import { planRun } from "@z8x/core/engine";
+import { divideAtSplits, planRun } from "@z8x/core/engine";
+import { nodes } from "@z8x/nodes";
 import type { StepState } from "../editor/step-states";
 import { isOver } from "./words";
 
@@ -8,16 +9,27 @@ import { isOver } from "./words";
  * The state of each step that this run can reach, in the order they run. No row
  * says that a step is running now, so that is worked out: it is the one that is
  * being sent, or else the first that is not done, because the engine takes one
- * step at a time in this same order.
+ * step at a time in this same order. The steps after a split are left out, because
+ * the runs that it makes do them.
  */
 export function stepStates(
   document: PublishedWorkflow,
-  run: Pick<RunProgress, "status" | "startStepId" | "inFlight" | "steps">,
+  run: Pick<
+    RunProgress,
+    "status" | "startStepId" | "inFlight" | "steps" | "parts"
+  >,
 ): Map<string, StepState> {
   const isRunOver = isOver(run.status);
   const progress = new Map(run.steps.map((step) => [step.stepId, step]));
+  const plan = planRun(document, run.startStepId);
+  const { own } = divideAtSplits(
+    plan,
+    ({ type, version }) => nodes.find(type, version)?.splits === true,
+  );
+  // Without any runs, nothing has reached those steps.
+  const reachable = isRunOver && run.parts.all === 0 ? plan : own;
   const states = new Map(
-    planRun(document, run.startStepId).map(({ step }): [string, StepState] => [
+    reachable.map(({ step }): [string, StepState] => [
       step.id,
       // The trigger has no row. It is done as soon as there is a run.
       step.id === run.startStepId

@@ -32,6 +32,7 @@ A workflow automation platform. Read the rules before changing anything.
 apps/web                      Next.js: the website, the editor and incoming webhooks
 apps/worker                   Starts startRunLoop, startTriggerLoop and startEmailLoop. Needs no change to fill them in
 apps/web/account              The Settings and Profile pages
+apps/web/approvals            The page where a person answers what a run asks
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
@@ -46,6 +47,7 @@ packages/core/references      @<step.field>@: filling them in, and checking them
 packages/adapters/index.ts    Chooses which version of each contract the programs use. One line each
 packages/adapters/postgres    Prisma schema, migrations, client, queries and the NOTIFY channel name
 packages/adapters/postgres/runs         The queue and the step results, in single statements
+packages/adapters/postgres/memory       What a workflow has seen before
 packages/adapters/postgres/connections  Saved logins. The web app's part never returns a secret
 packages/adapters/keys        Seals logins. The part that opens them is only for the worker
 packages/adapters/local       Files on disk, and the key for logins on a developer's computer
@@ -86,5 +88,5 @@ Add one entry to `packages/core/connections/logins.ts`. The Credentials page, th
 1. Make the folder `packages/nodes/<type>` with an `index.ts` that exports `defineNode({...})` by default. `format-text` is an example.
 2. Import only from `@z8x/core`, including `z`, and from `../shared/<app>`. The build fails otherwise.
 3. Name every setting that is a formula or code in `neverFilled`, and take the values it uses in separate settings.
-4. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, or what a trigger that watches something sees when it `looks`.
+4. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, what a trigger that watches something sees when it `looks`, or the `outcome` of a node that waits.
 5. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.

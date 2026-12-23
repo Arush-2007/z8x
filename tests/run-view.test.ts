@@ -1,4 +1,9 @@
-import { answerUnsure, stopRun } from "@z8x/adapters/postgres";
+import {
+  answerUnsure,
+  listNotices,
+  listRuns,
+  stopRun,
+} from "@z8x/adapters/postgres";
 import type { JsonObject } from "@z8x/core/contracts";
 import { NoAnswerError } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
@@ -6,7 +11,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { database } from "../apps/web/database";
 import { readRunView } from "../apps/web/runs/run-view";
 import { type Items, readStepData } from "../apps/web/runs/step-data";
-import { type Answer, engineTest } from "./engine/setup";
+import { type Answer, engineTest, until } from "./engine/setup";
 import {
   numberIn,
   orders,
@@ -326,4 +331,183 @@ test("nobody reads a run or a step of another workspace", async () => {
   expect(await readStepData(other, "bank")).toBeNull();
   expect(await readRunView({ ...other, runId: "no id" })).toBeNull();
   expect(await readStepData(r, "no step")).toBeNull();
+});
+
+test("a run that was split and its runs lead to each other", async () => {
+  const r = await runOf(
+    [
+      ["list", "separate-items", { list: "@<order.body.lines>@" }],
+      ["split", "split-into-runs"],
+      [
+        "bank",
+        "http-request",
+        {
+          method: "POST",
+          url: "https://bank.test",
+          body: { line: "@<list.item>@", order: "@<order.body.number>@" },
+        },
+      ],
+      post("beside"),
+    ],
+    ["order > list", "list > split", "split > bank", "order > beside"],
+    ({ url, body }) => ({
+      status:
+        url.includes("bank") && (body as { line: string }).line === "b"
+          ? 400
+          : 200,
+    }),
+    [
+      { body: { number: 1, lines: ["a"] } },
+      { body: { number: 2, lines: ["b", "c"] } },
+    ],
+  );
+  const scope = { workspaceId: r.workspaceId };
+  const readParts = () =>
+    t.database().run.findMany({
+      where: { parentRunId: r.runId },
+      orderBy: { splitItem: "asc" },
+    });
+  await until(async () =>
+    (await readParts()).every(({ finishedAt }) => finishedAt !== null),
+  );
+  const parent = await r.view();
+  expect(parent).toMatchObject({
+    statusName: "Success",
+    isAllOver: true,
+    canRunAgain: true,
+    part: null,
+    parts: { all: 3, open: 0, failed: 1 },
+    skipped: [],
+  });
+  expect(parent.steps.map(({ id }) => id).sort()).toEqual([
+    "beside",
+    "list",
+    "order",
+    "split",
+  ]);
+
+  const parts = await readParts();
+  const second = { ...scope, runId: parts[1]?.id ?? "" };
+  const read = await readRunView(second);
+  expect(read?.view).toMatchObject({
+    statusName: "Failed",
+    canRunAgain: false,
+    part: { of: r.runId, number: 2 },
+    parts: null,
+    states: { order: "success", list: "success", bank: "error" },
+  });
+  expect(read?.view.steps.map(({ id }) => id)).toEqual(["split", "bank"]);
+  expect(await readStepData(second, "split")).toMatchObject({
+    input: { kind: "start", isPart: true },
+    output: { rows: [[2, 3]] },
+  });
+  // Its own item, from two steps before the split, and what each item shares.
+  const bank = await readStepData(second, "bank");
+  expect(bank?.failed[0]?.settings?.raw).toMatchObject([
+    { body: { line: "b", order: "2" } },
+  ]);
+  const third = { ...scope, runId: parts[2]?.id ?? "" };
+  expect(await readStepData(third, "bank")).toMatchObject({
+    input: {
+      sources: [
+        { name: "Order", rows: [[2]], count: 1 },
+        { name: "Step_list", rows: [["c"]], count: 1 },
+      ],
+    },
+  });
+
+  const list = async (workspaceId: string) =>
+    (
+      await listRuns(t.database(), {
+        workspaceId,
+        status: null,
+        workflowId: null,
+        parentRunId: r.runId,
+        page: 1,
+        pageSize: 10,
+      })
+    ).runs.map(({ splitItem }) => splitItem);
+  expect(await list(r.workspaceId)).toEqual([0, 1, 2]);
+  expect(await list(await t.workspace())).toEqual([]);
+  // The canvas follows the run that started last.
+  const { workflowId } = await t.run(r.runId);
+  expect((await readRunView({ ...scope, workflowId }))?.view.id).toBe(
+    parts[2]?.id,
+  );
+});
+
+test("a person can answer for an item in doubt in a run of a split", async () => {
+  const r = await runOf(
+    [["split", "split-into-runs"], post("bank"), post("later")],
+    ["order > split", "split > bank", "bank > later"],
+    (request) => {
+      if (request.url.includes("bank") && numberIn(request) === 2) {
+        throw new NoAnswerError("No answer came");
+      }
+      return {};
+    },
+    orders(2),
+  );
+  const where = { parentRunId: r.runId, splitItem: 1 };
+  await until(
+    async () =>
+      (await t.database().run.findFirst({ where }))?.status === "paused",
+  );
+  const { id } = await t.database().run.findFirstOrThrow({ where });
+  const scope = { workspaceId: r.workspaceId, runId: id };
+  expect(await readStepData(scope, "bank")).toMatchObject({
+    unsure: [{ itemIndex: 0 }],
+  });
+  expect(
+    await answerUnsure(t.database(), {
+      ...scope,
+      stepId: "bank",
+      itemIndex: 0,
+      answer: "arrived",
+    }),
+  ).toBe("goes-on");
+  await until(async () => (await t.run(id)).status === "succeeded");
+  expect((await readStepData(scope, "later"))?.output).toMatchObject({
+    count: 1,
+  });
+});
+
+test("a run that waits says for how long, or where to answer", async () => {
+  const asleep = await runOf(
+    [["sleep", "wait", { amount: 5 }]],
+    ["order > sleep"],
+    () => ({}),
+    orders(1),
+  );
+  expect(await asleep.view()).toMatchObject({
+    statusName: "Waiting",
+    isAllOver: false,
+    note: "This run waits, and goes on in 5 days.",
+    question: null,
+    states: { sleep: "waiting" },
+  });
+
+  const asking = await runOf(
+    [["check", "approval", { question: "Send it?", text: "Hello" }]],
+    ["order > check"],
+    () => ({}),
+    orders(1),
+  );
+  const { workspaceId, runId } = asking;
+  const { id } = await t
+    .database()
+    .approval.findFirstOrThrow({ where: { runId } });
+  expect(await asking.view()).toMatchObject({
+    note: null,
+    question: `/approvals/${id}`,
+  });
+  expect(await listNotices(t.database(), { workspaceId })).toMatchObject([
+    { kind: "approval", approvalId: id, title: "Send it?" },
+  ]);
+  expect(
+    await listNotices(t.database(), { workspaceId: await t.workspace() }),
+  ).toEqual([]);
+  await stopRun(t.database(), { workspaceId, runId });
+  expect(await asking.view()).toMatchObject({ question: null });
+  expect(await listNotices(t.database(), { workspaceId })).toEqual([]);
 });

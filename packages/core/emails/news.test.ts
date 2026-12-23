@@ -129,3 +129,26 @@ test("a name that looks like HTML is only text, and a subject is one line", () =
   });
   expect(long.subject).toHaveLength(150);
 });
+
+test("a question leads to its page, and says when it is too late", () => {
+  const question = (title: string) => ({ title, path: `/approvals/${title}` });
+  const asked: News = {
+    kind: "approval",
+    workflowName: "Offers",
+    questions: [question("a")],
+    expiresAt: new Date("2027-01-31T04:00:00Z"),
+    timeZone: "Asia/Kolkata",
+  };
+  const one = write(asked);
+  expect(one.subject).toBe("“Offers” asks: a");
+  expect(one.text).toContain("https://app.example.com/approvals/a");
+  expect(one.text).toContain("by 31 January 2027 at 09:30, it goes on");
+
+  const questions = Array.from({ length: 12 }, (_, n) => question(`q${n}`));
+  const many = write({ ...asked, questions });
+  expect(many.subject).toBe("“Offers” asks you 12 questions");
+  expect(many.text).toContain("And 2 more.");
+  expect(many.text).toContain(
+    "https://app.example.com/executions?status=waiting",
+  );
+});

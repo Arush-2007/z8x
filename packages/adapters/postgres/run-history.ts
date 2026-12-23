@@ -5,6 +5,7 @@ import {
   type SavedError,
   type SavedStep,
 } from "@z8x/core/contracts";
+import { isOpenApproval } from "./approvals";
 import type { Database } from "./client";
 import { Prisma, type RunStatus } from "./generated/client";
 import { canStart } from "./kept-events";
@@ -30,6 +31,8 @@ export interface RunSummary {
   held: StoppedBecause | null;
   /** Started to try a draft. */
   isTest: boolean;
+  /** Which item it goes on with, counted from 0. Null unless a split made it. */
+  splitItem: number | null;
   createdAt: Date;
   startedAt: Date | null;
   finishedAt: Date | null;
@@ -67,8 +70,14 @@ export interface RunProgress extends RunSummary {
   keptBecause: KeptBecause | null;
   /** An event that was kept, but the step that it started no longer exists. */
   isLost: boolean;
-  /** A run made by a split cannot be run again alone. */
-  isPart: boolean;
+  /** The run that was split to make this one, which cannot be run again alone. */
+  parentRunId: string | null;
+  /** The steps that the runs before the split have done. */
+  doneBefore: string[];
+  /** The runs that a split has made of this one. */
+  parts: { all: number; open: number; failed: number };
+  /** The question that somebody can answer now. */
+  openApprovalId: string | null;
   stopRequested: boolean;
   /** When a run in the queue goes on, such as after a failed try. */
   wakeAt: Date;
@@ -91,7 +100,12 @@ const held = sql`CASE
 const summary = sql`r.id::text, r.workflow_id::text AS "workflowId",
   w.name AS "workflowName", r.status::text AS status, ${held} AS held,
   v.is_private AS "isTest", r.created_at AS "createdAt",
-  r.started_at AS "startedAt", r.finished_at AS "finishedAt"`;
+  r.started_at AS "startedAt", r.finished_at AS "finishedAt",
+  r.split_item AS "splitItem"`;
+
+const openParts = sql`(SELECT count(*)::int FROM runs p
+  WHERE p.parent_run_id = r.id AND p.workspace_id = r.workspace_id
+    AND p.finished_at IS NULL)`;
 
 const joined = sql`
   JOIN workflows w ON w.id = r.workflow_id
@@ -101,9 +115,14 @@ const joined = sql`
 const latestOf = (workflowId: Prisma.Sql) => sql`(
   SELECT r.id FROM runs r
   WHERE r.workflow_id = ${workflowId} AND NOT ${isUnusedEvent}
-  ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`;
+  -- The runs of a split are as old as each other. The latest is at work.
+  ORDER BY r.created_at DESC, r.started_at DESC NULLS LAST, r.split_item, r.id DESC
+  LIMIT 1)`;
 
 // ------------------------------------------------------------------ The list
+
+/** The runs of a split are as old as each other, and follow its items. */
+const newestFirst = sql`r.created_at DESC, r.split_item, r.id DESC`;
 
 /** The newest runs come first. A page after the last gives the last. */
 export async function listRuns(
@@ -112,19 +131,23 @@ export async function listRuns(
     workspaceId,
     status,
     workflowId,
+    parentRunId = null,
     page,
     pageSize,
   }: {
     workspaceId: string;
     status: RunStatus | null;
     workflowId: string | null;
+    /** Only the runs that a split has made of this one. */
+    parentRunId?: string | null;
     page: number;
     pageSize: number;
   },
 ): Promise<{ runs: RunSummary[]; page: number; pages: number }> {
   const where = sql`r.workspace_id = ${workspaceId}::uuid
     ${status === null ? Prisma.empty : sql`AND r.status = ${status}::run_status`}
-    ${workflowId === null ? Prisma.empty : sql`AND r.workflow_id = ${idOf(workflowId)}::uuid`}`;
+    ${workflowId === null ? Prisma.empty : sql`AND r.workflow_id = ${idOf(workflowId)}::uuid`}
+    ${parentRunId === null ? Prisma.empty : sql`AND r.parent_run_id = ${idOf(parentRunId)}::uuid`}`;
   const [counted] = await database.$queryRaw<{ runs: number }[]>`
     SELECT count(*)::int AS runs FROM runs r WHERE ${where}`;
   const pages = Math.max(1, Math.ceil((counted?.runs ?? 0) / pageSize));
@@ -133,10 +156,10 @@ export async function listRuns(
   const runs = await database.$queryRaw<RunSummary[]>`
     SELECT ${summary} FROM (
       SELECT * FROM runs r WHERE ${where}
-      ORDER BY r.created_at DESC, r.id DESC
+      ORDER BY ${newestFirst}
       LIMIT ${pageSize} OFFSET ${(shown - 1) * pageSize}
     ) r ${joined}
-    ORDER BY r.created_at DESC, r.id DESC`;
+    ORDER BY ${newestFirst}`;
   return { runs, page: shown, pages };
 }
 
@@ -216,6 +239,23 @@ export async function listWorkflowNames(
 export const isUnsure = sql`(
   f.item_index >= 0 AND f.status = 'waiting' AND f.error ->> 'kind' = 'unknown')`;
 
+/** The steps that went well in the runs before a split, and what started them. */
+const doneBefore = sql`coalesce((
+  WITH RECURSIVE before AS (
+    SELECT p.id, p.parent_run_id, p.start_node FROM runs p
+    WHERE p.id = r.parent_run_id AND p.workspace_id = r.workspace_id
+    UNION ALL
+    SELECT p.id, p.parent_run_id, p.start_node FROM before JOIN runs p
+      ON p.id = before.parent_run_id AND p.workspace_id = r.workspace_id
+  )
+  SELECT jsonb_agg(DISTINCT done.step_id) FROM (
+    SELECT start_node AS step_id FROM before
+    UNION ALL
+    SELECT f.node_id FROM before JOIN run_steps f
+      ON f.run_id = before.id AND f.workspace_id = r.workspace_id
+    WHERE f.item_index = -1 AND f.status = 'succeeded' AND f.error IS NULL
+  ) done), '[]')`;
+
 /**
  * How far a run is, without the data of its steps, so that it can be read again
  * and again while the run goes on. Null if the workspace has no such run.
@@ -243,7 +283,17 @@ export async function readRunProgress(
       r.status = 'kept' AND NOT ${canStart(sql`r`)} AS "isLost",
       CASE WHEN v.id IS DISTINCT FROM ${knownVersionId}::uuid
         THEN v.document END AS document,
-      r.start_node AS "startStepId", r.parent_run_id IS NOT NULL AS "isPart",
+      r.start_node AS "startStepId", r.parent_run_id::text AS "parentRunId",
+      ${doneBefore} AS "doneBefore",
+      (SELECT jsonb_build_object('all', count(*), 'open',
+          count(*) FILTER (WHERE p.finished_at IS NULL),
+          'failed', count(*) FILTER (
+            WHERE p.status IN ('failed', 'done_with_errors')))
+        FROM runs p WHERE p.parent_run_id = r.id
+          AND p.workspace_id = r.workspace_id) AS parts,
+      (SELECT a.id::text FROM approvals a
+        WHERE a.run_id = r.id AND a.workspace_id = r.workspace_id
+          AND ${isOpenApproval} LIMIT 1) AS "openApprovalId",
       r.stop_requested AS "stopRequested", r.wake_at AS "wakeAt",
       r.in_flight AS "inFlight",
       coalesce((SELECT jsonb_agg(step) FROM (
@@ -326,7 +376,7 @@ const asDate = (text: string | null) => (text === null ? null : new Date(text));
 export type RunGlance = Pick<
   RunProgress,
   "id" | "status" | "held" | "stopRequested"
->;
+> & { openParts: number };
 
 /**
  * Looks at many runs at once, for the changes that nobody is told about. The
@@ -344,7 +394,7 @@ export async function glanceAtRuns(
   }));
   const found = await database.$queryRaw<(RunGlance & { at: number })[]>`
     SELECT x.at, r.id::text, r.status::text AS status, ${held} AS held,
-      r.stop_requested AS "stopRequested"
+      r.stop_requested AS "stopRequested", ${openParts} AS "openParts"
     FROM jsonb_to_recordset(${JSON.stringify(asked)}::jsonb)
       AS x(at int, "workspaceId" uuid, "runId" uuid, "workflowId" uuid)
     JOIN runs r ON r.workspace_id = x."workspaceId"

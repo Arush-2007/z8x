@@ -11,6 +11,7 @@ import {
   triggerStore,
 } from "./postgres";
 import { postgresConnectionStore } from "./postgres/connections";
+import { postgresMemory } from "./postgres/memory";
 import { postgresRunStore } from "./postgres/runs";
 import { areEmailsShown, resendEmailSender, resendSettings } from "./resend";
 import { createCodeRunner } from "./sandbox";
@@ -45,7 +46,7 @@ export function connectAdapters(
       files: localFileStore(env.FILES_FOLDER ?? join(tmpdir(), "z8x")),
       http,
       code: createCodeRunner(),
-      memory: notBuilt("Memory"),
+      memory: postgresMemory(database),
       emails: emailStore(database),
       emailSender,
     },
@@ -62,13 +63,4 @@ function chooseEmailSender(
   throw new Error(
     "RESEND_API_KEY and EMAIL_FROM are not set. Emails are shown here instead only while BETTER_AUTH_URL is on localhost",
   );
-}
-
-/** Stands in for an adapter that does not exist yet. Using it says so. */
-function notBuilt<Contract extends object>(name: string): Contract {
-  return new Proxy({} as Contract, {
-    get(_target, method) {
-      throw new Error(`${name}.${String(method)} is not built yet`);
-    },
-  });
 }

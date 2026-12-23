@@ -100,6 +100,12 @@ function wordsOf(notice: Notice): {
         text: notice.error ?? "This run is paused.",
         isError: true,
       };
+    case "approval":
+      return {
+        href: `/approvals/${notice.approvalId}`,
+        title: `${notice.workflowName} asks you`,
+        text: notice.title,
+      };
     case "workflow-paused":
       return {
         href: `/workflows/${notice.workflowId}`,

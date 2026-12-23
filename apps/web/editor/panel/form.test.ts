@@ -51,6 +51,7 @@ const condition = {
 };
 
 const fullSettings: Record<string, JsonObject> = {
+  approval: { question: "Send it?", text: "Hi @<id-1.name>@", days: 2 },
   calculator: {
     formula: "price * 1.18",
     values: { price: "@<id-1.body.price>@", fixed: 2 },
@@ -83,7 +84,10 @@ const fullSettings: Record<string, JsonObject> = {
     headers: { "X-Shop": "@<id-1.shop>@" },
     numberFields: ["amount", "items.0.price"],
   },
+  remember: { key: "@<id-1.id>@" },
   "schedule-trigger": { cron: "0 9 * * 1", timeZone: "Asia/Kolkata" },
+  "separate-items": { list: "@<id-1.orders>@" },
+  "split-into-runs": {},
   switch: {
     cases: [
       {
@@ -97,6 +101,11 @@ const fullSettings: Record<string, JsonObject> = {
         ignoreCharacters: "",
       },
     ],
+  },
+  wait: {
+    mode: "until",
+    date: "@<id-1.date>@ 09:30",
+    timeZone: "Asia/Dubai",
   },
   "webhook-trigger": { checkSignature: true },
   "google-form": {},

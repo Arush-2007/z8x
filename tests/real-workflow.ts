@@ -53,6 +53,12 @@ export async function publishReal(
       isPrivate,
     },
   });
+  if (!isPrivate) {
+    await database.workflow.update({
+      where: { id: workflowId },
+      data: { activeVersionId: workflowVersionId },
+    });
+  }
   return { workspaceId, workflowId, workflowVersionId, startNode: "order" };
 }
 

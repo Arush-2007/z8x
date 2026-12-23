@@ -51,6 +51,20 @@ const filled: Record<
   string,
   { fill: (panel: Locator) => Promise<void>; settings: JsonObject }
 > = {
+  approval: {
+    async fill(panel) {
+      await panel.getByLabel("Question", { exact: true }).fill("Send it?");
+      await panel
+        .getByLabel("Text to approve")
+        .fill("Dear @<WEBHOOK_TRIGGER_1.body.name>@");
+      await panel.getByLabel("Days to answer").fill("2");
+    },
+    settings: {
+      question: "Send it?",
+      text: "Dear @<hook.body.name>@",
+      days: 2,
+    },
+  },
   calculator: {
     async fill(panel) {
       const formula = panel.getByRole("textbox", { name: "Expression" });
@@ -209,6 +223,13 @@ const filled: Record<
     },
   },
   "manual-trigger": { fill: async () => {}, settings: {} },
+  remember: {
+    fill: (panel) =>
+      panel
+        .getByLabel("What makes an item the same")
+        .fill("@<WEBHOOK_TRIGGER_1.body.id>@"),
+    settings: { key: "@<hook.body.id>@" },
+  },
   "schedule-trigger": {
     async fill(panel) {
       await panel.getByRole("radio", { name: "Every week" }).click();
@@ -221,6 +242,14 @@ const filled: Record<
     },
     settings: { cron: "30 17 * * 5", timeZone: "Asia/Dubai" },
   },
+  "separate-items": {
+    fill: (panel) =>
+      panel
+        .getByLabel("List", { exact: true })
+        .fill("@<WEBHOOK_TRIGGER_1.body.orders>@"),
+    settings: { list: "@<hook.body.orders>@" },
+  },
+  "split-into-runs": { fill: async () => {}, settings: {} },
   switch: {
     async fill(panel) {
       await panel.getByRole("button", { name: "Add case" }).click();
@@ -241,6 +270,21 @@ const filled: Record<
         compareTo: "ab"[index],
       })),
     } as unknown as JsonObject,
+  },
+  wait: {
+    async fill(panel) {
+      await panel.getByLabel("How long").fill("3");
+      await choose(panel, "Unit", "Hours");
+      await choose(panel, "Wait", "Until a date");
+      await expect(panel.getByLabel("How long")).toBeHidden();
+      await panel.getByLabel("Date and time").fill("2027-01-31 09:30");
+      await choose(panel, "Timezone", "Asia/Dubai");
+    },
+    settings: {
+      mode: "until",
+      date: "2027-01-31 09:30",
+      timeZone: "Asia/Dubai",
+    },
   },
   "webhook-trigger": {
     fill: (panel) =>

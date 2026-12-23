@@ -25,6 +25,9 @@ export default async function Page({ searchParams }: PageProps<"/executions">) {
       ? asked.workflow
       : null;
 
+  const parentRunId =
+    typeof asked.split === "string" && asked.split ? asked.split : null;
+
   const scope = { workspaceId: workspace.id };
   const [stats, kept, workflows, { runs, page, pages }] = await Promise.all([
     runStats(database(), { ...scope, days: DAYS }),
@@ -37,11 +40,12 @@ export default async function Page({ searchParams }: PageProps<"/executions">) {
       ...scope,
       status,
       workflowId,
+      parentRunId,
       page: Math.trunc(Number(asked.page)) || 1,
       pageSize: PAGE_SIZE,
     }),
   ]);
-  const filter = { status, workflowId };
+  const filter = { status, workflowId, parentRunId };
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-y-6">
       <div className="rounded-3xl border border-border/70 bg-card/90 px-6 py-5 shadow-sm">
@@ -57,7 +61,10 @@ export default async function Page({ searchParams }: PageProps<"/executions">) {
         workflows={workflows}
         hasKept={kept.length > 0}
       />
-      <RunList runs={runs} isFiltered={Boolean(status || workflowId)} />
+      <RunList
+        runs={runs}
+        isFiltered={Boolean(status || workflowId || parentRunId)}
+      />
       <RunPages filter={filter} page={page} pages={pages} />
       <KeepFresh isBusy={runs.some(({ status }) => isGoingOn(status))} />
     </div>

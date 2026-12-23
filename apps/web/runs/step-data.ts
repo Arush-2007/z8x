@@ -17,6 +17,7 @@ import {
   WHOLE_STEP,
   type WorkflowStep,
 } from "@z8x/core/contracts";
+import { planRun } from "@z8x/core/engine";
 import {
   type DescribedSchema,
   describeNodes,
@@ -60,8 +61,9 @@ export interface SentItem {
 
 /** What a step got and gave, for the page of a run. */
 export interface StepData {
+  /** `isPart`: a split made the run, and `output` is the item it goes on with. */
   input:
-    | { kind: "start" }
+    | { kind: "start"; isPart: boolean }
     /** The exact settings of a failed step. */
     | { kind: "settings"; settings: Items }
     | { kind: "sources"; sources: Source[] };
@@ -101,7 +103,7 @@ export async function readStepData(
   if (stepId === trail.startStepId) {
     const items = await readTriggerData(database(), scope, MOST_BYTES);
     return {
-      input: { kind: "start" },
+      input: { kind: "start", isPart: stepId !== trail.triggerStepId },
       output:
         items === null
           ? "too-large"
@@ -113,7 +115,8 @@ export async function readStepData(
   }
   return stepDataOf(trail, step, {
     rows: (places) => readRowData(database(), scope, places),
-    trigger: () => readTriggerData(database(), scope, MOST_BYTES),
+    trigger: () =>
+      readTriggerData(database(), scope, MOST_BYTES, { ofTrigger: true }),
   });
 }
 
@@ -246,7 +249,12 @@ class EarlierValues {
       reference,
     ]);
     // In the order the steps ran. The saved settings have no order of their own.
-    const order = [...trail.plan.map(({ step }) => step.id), INPUTS];
+    const order = [
+      ...planRun(trail.document, trail.triggerStepId).map(
+        ({ step }) => step.id,
+      ),
+      INPUTS,
+    ];
     this.references = [...new Map(all).values()].sort(
       (a, b) => order.indexOf(a.stepId) - order.indexOf(b.stepId),
     );
@@ -254,8 +262,8 @@ class EarlierValues {
 
   /** Whether any of them comes from what started the run. */
   get useTrigger() {
-    const { startStepId } = this.trail;
-    return this.references.some(({ stepId }) => stepId === startStepId);
+    const { triggerStepId } = this.trail;
+    return this.references.some(({ stepId }) => stepId === triggerStepId);
   }
 
   /** The rows that hold them. */
@@ -329,7 +337,7 @@ class EarlierValues {
     stepId: string,
     item: ItemOrigin,
   ): { row: RowPlace | null; at: number } | null {
-    const { outputs, rows, startStepId } = this.trail;
+    const { outputs, rows, triggerStepId } = this.trail;
     if (stepId === INPUTS || !outputs.has(stepId)) return null;
     let index: number;
     try {
@@ -338,7 +346,7 @@ class EarlierValues {
       // Then the step itself failed with the reason.
       return null;
     }
-    if (stepId === startStepId) return { row: null, at: index };
+    if (stepId === triggerStepId) return { row: null, at: index };
     let before = 0;
     for (const { itemIndex, status, origins } of rows.get(stepId) ?? []) {
       if (itemIndex === WHOLE_STEP || status !== "succeeded") continue;

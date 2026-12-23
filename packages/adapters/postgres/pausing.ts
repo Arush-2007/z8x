@@ -1,12 +1,18 @@
 import { createHash } from "node:crypto";
 import { type PublishedWorkflow, publishedWorkflow } from "@z8x/core/contracts";
-import { checkMove, type MoveAnswer, type StepTrace } from "@z8x/core/engine";
+import {
+  checkMove,
+  type MoveAnswer,
+  type RunTrace,
+  type StepTrace,
+} from "@z8x/core/engine";
+import { isOpenApproval } from "./approvals";
 import { WORK_CHANNEL } from "./channels";
 import type { Database } from "./client";
 import type { WorkflowScope } from "./drafts";
 import { Prisma } from "./generated/client";
 import { RUN_CHANNEL } from "./runs/channel";
-import { idOf, isOpen, stopNow } from "./runs-by-hand";
+import { idOf, isOpen, stopAll, stopNow } from "./runs-by-hand";
 import { hasWorker } from "./stopped";
 
 const { sql } = Prisma;
@@ -54,24 +60,11 @@ export async function cancelRuns(
   database: Database,
   scope: WorkflowScope,
 ): Promise<{ stopped: number; stopping: number }> {
-  const [answer] = await database.$queryRaw<
-    { stopped: number; stopping: number }[]
-  >`
-    WITH open AS (
-      SELECT r.id FROM runs r WHERE ${isOfWorkflow(scope)}
-      ORDER BY r.id FOR UPDATE
-    ),
-    asked AS (
-      UPDATE runs r SET ${stopNow} FROM open
-      WHERE r.id = open.id AND ${isOpen}
-      RETURNING r.id, r.status
-    ),
-    told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text) FROM asked)
-    SELECT count(*) FILTER (WHERE status = 'stopped')::int AS stopped,
-      count(*) FILTER (WHERE status = 'running')::int AS stopping,
-      (SELECT count(*)::int FROM told) AS told
-    FROM asked`;
-  return { stopped: answer?.stopped ?? 0, stopping: answer?.stopping ?? 0 };
+  const { stopped, stopping } = await stopAll(
+    database,
+    sql`SELECT r.id FROM runs r WHERE ${isOfWorkflow(scope)}`,
+  );
+  return { stopped, stopping };
 }
 
 // ----------------------------------------------------------------- Resuming
@@ -232,6 +225,8 @@ interface GroupRow {
   /** What a worker was sending when it died. */
   sending: string | null;
   steps: StepTrace[];
+  /** What was done before the split, for a run that a split made. */
+  earlier: RunTrace["earlier"];
   ids: string[];
   overdue: number;
   needAnswer: number;
@@ -260,33 +255,38 @@ async function readPlan(
   const { liveId, busy } = workflow;
 
   const rows = await database.$queryRaw<GroupRow[]>`
-    SELECT "versionId", "startStepId", sending, steps,
+    WITH RECURSIVE held AS (
+      SELECT r.* FROM runs r WHERE ${isOfWorkflow(scope)} AND NOT ${hasWorker}
+    ),
+    -- The runs of one split have the same runs before them, so these are read once.
+    before AS (
+      SELECT DISTINCT parent_run_id AS parent, parent_run_id AS id FROM held
+      WHERE parent_run_id IS NOT NULL
+      UNION ALL
+      SELECT before.parent, r.parent_run_id FROM before
+      JOIN runs r ON r.id = before.id WHERE r.parent_run_id IS NOT NULL
+    ),
+    earlier AS (
+      SELECT before.parent, jsonb_build_object('startStepId', r.start_node,
+        'steps', ${tracesOf(sql`f.run_id IN (
+          SELECT b.id FROM before b WHERE b.parent = before.parent)`)}) AS trace
+      FROM before JOIN runs r ON r.id = before.id AND r.parent_run_id IS NULL
+    )
+    SELECT "versionId", "startStepId", sending, steps, earlier,
       array_agg(id::text ORDER BY id) AS ids,
       count(*) FILTER (WHERE is_overdue)::int AS overdue,
-      count(*) FILTER (WHERE status = 'paused')::int AS "needAnswer"
+      count(*) FILTER (WHERE needs_answer)::int AS "needAnswer"
     FROM (
-      SELECT r.id, r.status, r.workflow_version_id::text AS "versionId",
+      SELECT r.id, r.workflow_version_id::text AS "versionId",
         r.start_node AS "startStepId", r.in_flight ->> 'stepId' AS sending,
         r.status = 'running'
           OR (r.status <> 'paused' AND r.wake_at <= now()) AS is_overdue,
-        coalesce((
-          SELECT jsonb_agg(${stepTrace} ORDER BY step.node_id) FROM (
-            SELECT f.node_id,
-              max(f.status::text) FILTER (WHERE f.item_index = -1) AS status,
-              -- Each item that was sent has its own row, which holds all of it.
-              coalesce(bool_or(f.item_index >= 0 AND f.status = 'succeeded'),
-                false) OR coalesce(bool_and(
-                  f.output ->> 'kind' IS DISTINCT FROM 'sample'
-                  OR jsonb_array_length(f.output -> 'items')
-                    = (f.output -> 'count')::int
-                ) FILTER (WHERE f.item_index = -1), true) AS is_whole
-            FROM run_steps f
-            WHERE f.run_id = r.id AND f.workspace_id = r.workspace_id
-            GROUP BY f.node_id
-          ) step), '[]') AS steps
-      FROM runs r WHERE ${isOfWorkflow(scope)} AND NOT ${hasWorker}
+        r.status = 'paused' OR EXISTS (SELECT 1 FROM approvals a
+          WHERE a.run_id = r.id AND ${isOpenApproval}) AS needs_answer,
+        ${tracesOf(sql`f.run_id = r.id`)} AS steps, earlier.trace AS earlier
+      FROM held r LEFT JOIN earlier ON earlier.parent = r.parent_run_id
     ) held
-    GROUP BY "versionId", "startStepId", sending, steps
+    GROUP BY "versionId", "startStepId", sending, steps, earlier
     ORDER BY min(id::text)`;
 
   const documents = await readDocuments(database, [
@@ -300,10 +300,10 @@ async function readPlan(
   };
   const live = documentOf(liveId);
   const groups = rows.map(
-    ({ versionId, startStepId, sending, steps, ids }): Group => ({
+    ({ versionId, startStepId, sending, steps, earlier, ids }): Group => ({
       ids,
       answer: checkMove(
-        { startStepId, steps: withSending(steps, sending) },
+        { startStepId, steps: withSending(steps, sending), earlier },
         documentOf(versionId).document,
         live.document,
       ),
@@ -315,10 +315,11 @@ async function readPlan(
     .update(
       JSON.stringify([
         liveId,
-        rows.map(({ versionId, sending, steps, ids }) => [
+        rows.map(({ versionId, sending, steps, earlier, ids }) => [
           versionId,
           sending,
           steps,
+          earlier,
           ids,
         ]),
       ]),
@@ -345,6 +346,23 @@ const stepTrace = sql`jsonb_build_object('stepId', step.node_id,
   'state', CASE WHEN step.status IS NULL OR step.status = 'waiting' THEN 'begun'
     WHEN step.status = 'skipped' THEN 'skipped' ELSE 'done' END,
   'isWhole', step.is_whole)`;
+
+/** How far the steps are whose rows `f` are chosen. The run `r` is in reach. */
+const tracesOf = (areTheirs: Prisma.Sql) => sql`coalesce((
+  SELECT jsonb_agg(${stepTrace} ORDER BY step.node_id) FROM (
+    SELECT f.node_id,
+      max(f.status::text) FILTER (WHERE f.item_index = -1) AS status,
+      -- Each item that was sent has its own row, which holds all of it.
+      coalesce(bool_or(f.item_index >= 0 AND f.status = 'succeeded'),
+        false) OR coalesce(bool_and(
+          f.output ->> 'kind' IS DISTINCT FROM 'sample'
+          OR jsonb_array_length(f.output -> 'items')
+            = (f.output -> 'count')::int
+        ) FILTER (WHERE f.item_index = -1), true) AS is_whole
+    FROM run_steps f
+    WHERE ${areTheirs} AND f.workspace_id = r.workspace_id
+    GROUP BY f.node_id
+  ) step), '[]')`;
 
 /** Nothing else may say that a step has begun when its worker died. */
 const withSending = (steps: StepTrace[], stepId: string | null) =>

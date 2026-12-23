@@ -585,3 +585,54 @@ test("an email is never tried again once the service may have forgotten it", asy
   await store().removeOld();
   expect(await emails()).toEqual([]);
 });
+
+// ------------------------------------------------------------- Questions
+
+test("every question is told once, also in a quiet hour and without failure emails", async () => {
+  const workspaceId = await makeOwner("asha", {}, { failureEmails: false });
+  const { end } = await makeWorkflow(workspaceId, "Offers");
+  const ask = async (
+    status: RunStatus,
+    { end: endOne = end, title = "Send it?", days = 7 } = {},
+  ) => {
+    const runId = await endOne(status, undefined, {
+      finishedAt: status === "waiting" ? null : new Date(),
+    });
+    const { id } = await t.database().approval.create({
+      data: {
+        workspaceId,
+        runId,
+        nodeId: "send",
+        content: { title, texts: [{ key: "a", text: "Dear Asha" }] },
+        expiresAt: new Date(Date.now() + days * 86_400_000),
+      },
+    });
+    return id;
+  };
+  const first = await ask("waiting");
+  await Promise.all([lookForNews(), lookForNews()]);
+  await lookForNews();
+  const [email] = await emails();
+  expect(email).toMatchObject({
+    subject: "“Offers” asks: Send it?",
+    toAddress: "asha@example.com",
+  });
+  expect(email?.text).toContain(`${appUrl}/approvals/${first}`);
+
+  // Those that nobody can answer any more, and a person's own test, need none.
+  await ask("stopped");
+  await ask("waiting", { days: -1 });
+  const draft = await makeWorkflow(workspaceId, "Draft", { isPrivate: true });
+  await ask("waiting", { end: draft.end });
+  await lookForNews();
+  expect(await subjects()).toHaveLength(1);
+
+  await ask("waiting", { title: "And this?" });
+  await ask("waiting", { title: "Or that?" });
+  await lookForNews();
+  const [, both] = await emails();
+  expect(both?.subject).toBe("“Offers” asks you 2 questions");
+  expect(both?.text).toContain("And this?");
+  expect(both?.text).toContain("Or that?");
+  expect(await emails()).toHaveLength(2);
+});
