@@ -272,6 +272,23 @@ test("an old change of its own does not hide a person's later one", async () => 
   expect(await started(writer)).toMatchObject([{ depth: 0 }]);
 });
 
+test("a write that is being sent is known only in its own workspace", async () => {
+  const [ours, theirs] = [await makeSheet(), await makeSheet()];
+  await ours.publish();
+  await sending(await theirs.publish());
+  const { sendsUnderWay } = triggerStore(database());
+  expect(await sendsUnderWay(theirs)).toHaveLength(1);
+  expect(await sendsUnderWay(ours)).toEqual([]);
+  // Nor by naming the account of the other one.
+  const [a, b] = [ours, theirs];
+  expect(await sendsUnderWay({ ...a, connectionId: b.connectionId })).toEqual(
+    [],
+  );
+  expect(await sendsUnderWay({ ...b, connectionId: a.connectionId })).toEqual(
+    [],
+  );
+});
+
 /** A run whose step is sending something, as the engine saves it. */
 const sending = (
   { workspaceId, workflowId, versionId }: Scope & { versionId: string },
