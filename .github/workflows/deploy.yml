@@ -37,7 +37,8 @@ jobs:
       - name: Bring the images and the scripts to the server
         run: |
           docker save z8x-{web,worker,migrate,backup}:"$VERSION" | zstd -T0 | ssh server 'zstd -d | docker load'
-          tar --create --directory deploy compose.yaml manage.sh settings.example caddy |
-            ssh server 'tar --extract --directory /opt/z8x'
+          tar --create --directory deploy compose.yaml manage.sh settings.example caddy backup |
+            ssh server "mkdir -p /opt/z8x/versions/$VERSION && tar --extract --directory /opt/z8x/versions/$VERSION"
+      # Everybody can read what this prints. The details stay on the server.
       - name: Start the new version
-        run: ssh server "/opt/z8x/manage.sh release $VERSION"
+        run: ssh server "/opt/z8x/versions/$VERSION/manage.sh release $VERSION"

@@ -115,10 +115,10 @@ jobs:
 
   deploy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck deploy/*.sh deploy/backup/backup.sh
+      - run: shellcheck deploy/*.sh deploy/backup/backup.sh packages/adapters/postgres/update-tables.sh
       - run: deploy/build.sh test
       - name: Deploys, the way back and backups work
         run: deploy/test.sh
