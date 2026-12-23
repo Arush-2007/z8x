@@ -86,20 +86,29 @@ function workflowEmail(
 }
 
 function checkEmail(
-  { workflows, error }: NewsOf<"check">,
+  { workflows, hasFailed, error }: NewsOf<"check">,
   link: Link,
 ): EmailContent {
   const names = workflows.map(({ name }) => `“${name}”`).join(", ");
   const [first] = workflows;
   const isOne = workflows.length === 1;
-  const subject = `${names} cannot see new changes`;
+  const subject = hasFailed
+    ? `${names} cannot see new changes`
+    : `Something that ${names} ${isOne ? "watches" : "watch"} needs correcting`;
   return emailContent({
     subject,
     heading: subject,
-    lines: [
-      `What ${isOne ? "this workflow watches" : "these workflows watch"} cannot be read, so ${isOne ? "it does" : "they do"} not start: ${error}`,
-      "We keep trying. Nothing is lost: what changes meanwhile is found once it can be read again.",
-    ],
+    lines: hasFailed
+      ? [
+          `What ${isOne ? "this workflow watches" : "these workflows watch"} cannot be read, so ${isOne ? "it does" : "they do"} not start: ${error}`,
+          "We keep trying. Nothing is lost: what changes meanwhile is found once it can be read again.",
+        ]
+      : [
+          error,
+          isOne
+            ? "The workflow still runs, but it may not see every change until this is corrected."
+            : "A workflow that needs this may not see every change until it is corrected. The others start as usual.",
+        ],
     button: {
       label: "Open the workflow",
       url: link(first ? `/workflows/${first.id}` : "/workflows"),

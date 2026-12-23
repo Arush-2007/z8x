@@ -155,8 +155,10 @@ export function checkQueries(
             looked_at = ${claim.claimedAt},
             next_check_at = ${nextCheck(claim, nextCheckInMs)},
             failures = 0, error = ${problem && jsonFor(problem)}::jsonb,
+            told_at = NULL,
             -- One email is enough for as long as the problem lasts.
-            told_at = CASE WHEN ${problem !== null} THEN told_at END,
+            problem_told_at = CASE WHEN ${problem !== null}
+              THEN problem_told_at END,
             calls_per_look = ${calls}::int,
             claimed_by = NULL, claim_expires_at = NULL
           WHERE ${isHeld(claim)}

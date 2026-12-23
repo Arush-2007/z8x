@@ -140,6 +140,8 @@ export default defineNode({
           : `The tab with number ${sheetId}`;
         if (reading.missing.includes(sheetId)) {
           problems.push(`${tab} no longer exists. Choose another one.`);
+          // For its name, and for when somebody brings it back.
+          if (before) tabs.set(sheetId, before);
           continue;
         }
         const table = read && tableOf(read.values);

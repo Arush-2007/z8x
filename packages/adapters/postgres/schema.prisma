@@ -245,8 +245,10 @@ model Check {
   /// An error without failures is a problem that did not stop the look.
   failures       Int       @default(0)
   error          Json?
-  /// When this error was put into an email. A look without one clears it.
+  /// When the failures were put into an email. A look that works clears it.
   toldAt         DateTime? @map("told_at") @db.Timestamptz(3)
+  /// The same for a problem. A look that works and has none clears it.
+  problemToldAt  DateTime? @map("problem_told_at") @db.Timestamptz(3)
   /// How many calls to the app the last look took.
   callsPerLook   Int       @default(1) @map("calls_per_look")
   claimedBy      String?   @map("claimed_by")

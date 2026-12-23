@@ -405,19 +405,19 @@ test("a problem that does not stop the look is shown until it is gone", async ()
   });
 
   // An email about it was sent, and the next looks do not ask for another one.
-  const toldAt = new Date();
+  const problemToldAt = new Date();
   await database().check.updateMany({
     where: { resource: sheet.resource },
-    data: { toldAt },
+    data: { problemToldAt },
   });
   await sheet.look();
-  expect(await sheet.row()).toMatchObject({ toldAt });
+  expect(await sheet.row()).toMatchObject({ problemToldAt });
   problem = undefined;
   await sheet.look();
   expect(await sheet.row()).toMatchObject({
     failures: 0,
     error: null,
-    toldAt: null,
+    problemToldAt: null,
   });
 });
 

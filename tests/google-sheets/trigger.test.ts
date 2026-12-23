@@ -227,6 +227,23 @@ describe("problems of one tab do not stop the others", () => {
     );
   });
 
+  test("a tab that was deleted keeps its name, and can be brought back", async () => {
+    const both = { all: {}, bills: { sheetId: 7 } };
+    const bills = { sheetId: 7, title: "Bills", rows: [["No"], ["1"]] };
+    google.put(SHEET, { rows }, bills);
+    let { snapshot } = await look(google, both);
+    google.put(SHEET, { rows });
+    for (let n = 0; n < 2; n++) {
+      const later = await look(google, both, snapshot);
+      expect(later.problem).toContain("“Bills” no longer exists");
+      snapshot = later.snapshot;
+    }
+    google.put(SHEET, { rows }, { ...bills, rows: [["No"], ["1"], ["2"]] });
+    const { found, problem } = await look(google, both, snapshot);
+    expect(problem).toBeUndefined();
+    expect(found).toEqual({ bills: ["added 3"] });
+  });
+
   test("a watched column that was renamed", async () => {
     const { found, problem } = await between(
       () => {

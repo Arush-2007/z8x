@@ -228,6 +228,7 @@ test("the bell has what needs attention, once each", async () => {
       workspaceId,
       connectionId: connection.id,
       resource: "example:sheet",
+      failures: 1,
       error: { kind: "permanent", message: "The sheet is gone" },
     },
   });
@@ -266,6 +267,13 @@ test("the bell has what needs attention, once each", async () => {
   // Another workspace hears of none of it.
   const other = await t.workspace();
   expect(await listNotices(t.database(), { workspaceId: other })).toEqual([]);
+
+  // An error without failures is a problem of a look that worked.
+  await t.database().check.update({
+    where: { id: check.id },
+    data: { failures: 0 },
+  });
+  expect((await notices())[3]).toMatchObject({ kind: "check-problem" });
 });
 
 test("neither newer failures nor its age hide a run that waits", async () => {

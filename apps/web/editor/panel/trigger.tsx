@@ -109,7 +109,9 @@ function WhySilent({
       className="space-y-1 rounded-md border border-destructive/50 p-3 text-sm"
     >
       <p className="font-medium text-destructive">
-        This trigger cannot start the workflow right now
+        {failures > 0
+          ? "This trigger cannot start the workflow right now"
+          : "Something in what is watched needs correcting"}
       </p>
       <p className="break-words text-muted-foreground">
         {error ?? "It could not look for changes."}
