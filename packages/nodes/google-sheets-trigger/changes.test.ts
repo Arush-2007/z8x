@@ -126,6 +126,37 @@ test("a row typed where another one was deleted is new, also when it was the onl
   }
 });
 
+/** People who share a few names, and only a phone number tells them apart. */
+const customer = (n: number) => [`name ${(n * 7) % 60}`, `98${n}`, "New"];
+
+test("a corrected phone number does not make a customer new", () => {
+  const names = ["Name", "Phone", "Status"];
+  const before = Array.from({ length: 300 }, (_, n) => customer(n));
+  for (const at of [0, 120, 299]) {
+    const now = before.map((row) => [...row]);
+    (now[at] as string[])[1] = "8000";
+    now.push(customer(5_000));
+    expect(added(between(names, before, now)), `row ${at}`).toEqual([300]);
+  }
+});
+
+test("a tab of common names that is filled in and sorted has no more new rows than it grew", () => {
+  const names = ["Name", "Source", "Status"];
+  for (const count of [40, 499, 700, 2_500]) {
+    const before = Array.from({ length: count }, (_, n) => [
+      `name ${(n * 7) % 60}`,
+      ["Web", "Ad", "Call"][n % 3] ?? "",
+      "New",
+    ]);
+    const now = before
+      .map(([name = "", source = ""]) => [name, source, "Sent"])
+      .toSorted(([a = ""], [b = ""]) => a.localeCompare(b));
+    expect(added(between(names, before, now)), `${count} rows`).toEqual([]);
+    now.push(["name 7", "Web", "New"]);
+    expect(added(between(names, before, now)), `${count} rows`).toHaveLength(1);
+  }
+});
+
 test("without a column that tells rows apart, a tab that changes everywhere is not new", () => {
   for (const count of [11, 499, 501, 5_000]) {
     const before = Array.from({ length: count }, (_, n) => [

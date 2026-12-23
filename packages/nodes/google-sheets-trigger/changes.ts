@@ -173,6 +173,15 @@ class Rows {
   }
 }
 
+/** What the cells of two rows say. An empty one does not count. */
+interface Compared {
+  shared: number;
+  before: number;
+  after: number;
+  /** The columns where the old row had something else. */
+  differing: number[];
+}
+
 interface ColumnRoles {
   /** Where a value that only one row has tells which row it is. */
   telling: number[];
@@ -243,6 +252,11 @@ class Pairs {
     this.names = columns.names;
     this.oldOf = new Int32Array(now.count).fill(-1);
     this.used = new Uint8Array(old.count);
+  }
+
+  /** The old rows that are not paired. */
+  private missing(): number[] {
+    return [...this.used.keys()].filter((was) => !this.used[was]);
   }
 
   unmatched(): number[] {
@@ -354,26 +368,41 @@ class Pairs {
     // Somebody changed a row and then sorted the tab.
     this.matchAlike(
       this.unmatched(),
-      [...this.used.keys()].filter((was) => !this.used[was]),
-      (shared, was, now) => shared >= Math.max(was, now) * NEARLY_ALL,
+      this.missing(),
+      ({ shared, before, after }, was, place) =>
+        this.haveSameName(was, place) ||
+        (shared >= Math.max(before, after) * NEARLY_ALL &&
+          this.canBeSame(was, place)),
     );
+    // Nothing tells the others apart. A few may have been replaced by hand, but of
+    // many only as many are new as there are more rows now.
+    if (this.names.length === 0 && this.missing().length > FEW_ROWS) {
+      this.matchAlike(this.unmatched(), this.missing(), () => true);
+    }
   }
 
   /** Rows next to each other now, and those that are missing in the same place. */
   private matchInPlace(places: number[]) {
     const missing = this.missingAt(places);
-    if (missing.length !== places.length) {
-      // Cells that were empty may have been filled in, and say nothing.
-      return this.matchAlike(
-        places,
-        missing,
-        (shared, was) => shared >= was / 2,
-      );
-    }
+    const isEven = missing.length === places.length;
     for (const [index, place] of places.entries()) {
-      const was = missing[index] as number;
-      if (this.canBeSame(was, place)) this.pair(was, place);
+      const was = missing[index];
+      if (was === undefined) break;
+      // Somebody corrected one cell, also when it is the one that tells rows apart.
+      const { shared, differing } = this.compared(was, place);
+      const isCorrected = shared > 1 && differing.length === 1;
+      if (isCorrected || (isEven && this.canBeSame(was, place))) {
+        this.pair(was, place);
+      }
     }
+    if (isEven) return;
+    this.matchAlike(
+      places.filter((place) => this.isNew(place)),
+      missing.filter((was) => !this.used[was]),
+      // Cells that were empty may have been filled in, and say nothing.
+      ({ shared, before }, was, place) =>
+        shared >= before / 2 && this.canBeSame(was, place),
+    );
   }
 
   private missingAt(places: number[]): number[] {
@@ -386,22 +415,21 @@ class Pairs {
   }
 
   /**
-   * Pairs rows that are alike, the most alike first. `isAlike` gets how many cells
-   * they share, and how many each of them has.
+   * Pairs rows that are alike, the most alike first.
    */
   private matchAlike(
     places: number[],
     missing: number[],
-    isAlike: (shared: number, was: number, now: number) => boolean,
+    isAlike: (cells: Compared, was: number, place: number) => boolean,
   ) {
     if (places.length * missing.length > MOST_PAIRS) {
       return this.matchFromBothEnds(places, missing);
     }
     const alike = places.flatMap((place) =>
       missing.flatMap((was) => {
-        const { shared, before, after } = this.compared(was, place);
-        return isAlike(shared, before, after) && this.canBeSame(was, place)
-          ? [{ was, place, shared }]
+        const cells = this.compared(was, place);
+        return isAlike(cells, was, place)
+          ? [{ was, place, shared: cells.shared }]
           : [];
       }),
     );
@@ -450,20 +478,33 @@ class Pairs {
     );
   }
 
+  /** Whether they agree in what tells rows apart, or else in the first column. */
+  private haveSameName(was: number, place: number): boolean {
+    const [first] = this.columns.steady;
+    if (this.names.length > 0) return this.agreement(was, place) > 0;
+    if (first === undefined) return false;
+    const cell = this.old.cell(was, first);
+    return cell !== 0 && cell === this.now.cell(place, first);
+  }
+
   /** Whether most of their names, numbers and so on say that they are two rows. */
   private areDifferent(was: number, place: number): boolean {
-    let difference = 0;
+    return this.agreement(was, place) < 0;
+  }
+
+  /** How many more names and numbers agree than do not. An empty one is neither. */
+  private agreement(was: number, place: number): number {
+    let agreement = 0;
     for (const column of this.names) {
       const old = this.old.cell(was, column);
       const now = this.now.cell(place, column);
-      // A cell that is empty says nothing.
-      if (old !== 0 && now !== 0) difference += old === now ? -1 : 1;
+      if (old !== 0 && now !== 0) agreement += old === now ? 1 : -1;
     }
-    return difference > 0;
+    return agreement;
   }
 
   /** Compares only cells that say something about which row it is. */
-  private compared(was: number, place: number) {
+  private compared(was: number, place: number): Compared {
     let shared = 0;
     let before = 0;
     let after = 0;
