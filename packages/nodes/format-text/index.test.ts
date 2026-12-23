@@ -58,6 +58,7 @@ test.each([
   ["email", "'a@b.com' or a@b.com's", "a@b.com"],
   ["email", "mailto:a@b.com?subject=Hi", "a@b.com"],
   ["email", "a@b..com", ""],
+  ["email", "https://medium.com/@ravi.kumar/post, me@x.com", "me@x.com"],
   ["link", "See (https://a.b/c?d=1&e=(2)). Bye", "https://a.b/c?d=1&e=(2"],
   ["link", "HTTP://A.b, then https://c.d", "HTTP://A.b"],
   ["link", "a.b/c", ""],

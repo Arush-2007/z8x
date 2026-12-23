@@ -74,8 +74,10 @@ export function firstEmail(text: string): string {
     const [host = ""] = after.match(/^[\p{L}\p{M}\p{N}.-]+/u) ?? [];
     const site = withoutEnd(host, ".-");
     const parts = site.split(".");
-    const isAddress = name && parts.length > 1 && !parts.includes("");
-    if (isAddress && more.length === 0) return `${name}@${site}`;
+    // With a slash it is a link to a profile, such as medium.com/@ravi.kumar.
+    const isName = name !== "" && !name.includes("/") && more.length === 0;
+    if (isName && parts.length > 1 && !parts.includes(""))
+      return `${name}@${site}`;
   }
   return "";
 }
