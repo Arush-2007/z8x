@@ -4,8 +4,10 @@ import { eachItem, tablesOf } from "../shared/google-sheets/items";
 import { rowsThatFit } from "../shared/google-sheets/rows";
 import {
   conditions,
+  inConditions,
   maybeRowFields,
   noRow,
+  reportMissing,
   tabSettings,
 } from "../shared/google-sheets/settings";
 import { asRecord, FIRST_ROW } from "../shared/google-sheets/table";
@@ -39,6 +41,9 @@ export default defineNode({
           }),
         ),
     })
+    .superRefine(({ seen, conditions }, problems) =>
+      reportMissing(seen, inConditions(conditions), problems),
+    )
     .describe(
       "Continues by Found once for each row that fits, and by Not found when there is none. The first row of the tab must name the columns.",
     ),

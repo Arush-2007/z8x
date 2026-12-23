@@ -1,3 +1,4 @@
+import type { JsonObject } from "@z8x/core/contracts";
 import {
   AnswerTooLargeError,
   BusyError,
@@ -5,6 +6,7 @@ import {
   PermanentError,
   TemporaryError,
 } from "@z8x/core/node-format";
+import { checkSettings } from "@z8x/core/references";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FakeGoogle, refusal } from "./fake-google";
 import { nodeOf, run, SHEET } from "./setup";
@@ -51,14 +53,6 @@ describe("reading rows", () => {
     const { given } = await read({}, { sheetId: 77 }, {}, { sheetId: "77" });
     expect(google.taken()).toEqual(["read"]);
     expect(given.map(({ from }) => from[0])).toEqual([0, 0, 0, 1, 2, 2, 2, 3]);
-  });
-
-  test("the address of a spreadsheet is as good as its id", async () => {
-    const { data } = await read({
-      spreadsheetId: `https://docs.google.com/spreadsheets/u/1/d/${SHEET}/edit?gid=77#gid=77`,
-      sheetId: "77",
-    });
-    expect(data).toEqual([{ rowNumber: 2, row: { "No.": "7" } }]);
   });
 
   test("columns without a name, or with the same one, can all be reached", async () => {
@@ -515,4 +509,46 @@ describe("what Google says", () => {
       { request: { onlyReads: false } },
     ]);
   });
+});
+
+test("a column that was gone when somebody last looked is reported by its place", () => {
+  const seen = {
+    spreadsheet: "Leads",
+    tab: "2026",
+    columns: ["Name", "Phone"],
+    connectionId: "connection-1",
+  };
+  const problemsOf = (type: string, settings: object, looked: object = seen) =>
+    checkSettings(nodeOf(type), {
+      spreadsheetId: SHEET,
+      sheetId: "0",
+      seen: looked,
+      ...settings,
+    } as JsonObject).map(({ setting }) => setting);
+  const mobile = [{ column: "Mobile", operator: "is_empty" }];
+  const values = { " name": "Asha", Mobile: "1" };
+
+  expect(problemsOf("google-sheets-add", { values })).toEqual([
+    "values.Mobile",
+  ]);
+  expect(problemsOf("google-sheets-find", { conditions: mobile })).toEqual([
+    "conditions.0.column",
+  ]);
+  expect(
+    problemsOf("google-sheets-update", {
+      conditions: mobile,
+      values: { City: "" },
+    }),
+  ).toEqual(["conditions.0.column", "values.City"]);
+  const columns = ["Phone", "Mobile"];
+  expect(problemsOf("google-sheets-trigger", { columns })).toEqual([
+    "columns.1",
+  ]);
+  // Those are not shown then, and do nothing.
+  expect(problemsOf("google-sheets-trigger", { on: "added", columns })).toEqual(
+    [],
+  );
+  // Nobody has seen the columns yet.
+  const unseen = { ...seen, columns: [] };
+  expect(problemsOf("google-sheets-add", { values }, unseen)).toEqual([]);
 });

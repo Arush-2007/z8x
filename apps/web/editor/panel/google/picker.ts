@@ -1,0 +1,71 @@
+import type { BrowserClient } from "@z8x/core/connections";
+import { GoogleProblem } from "./problem";
+import { loadPicker, type PickerAnswer } from "./scripts";
+
+/**
+ * Opens Google's own window for choosing a file. Choosing one there is also what
+ * lets us open it: we ask for no other file. Null if the person chose none.
+ */
+export async function pickSpreadsheet(
+  { clientId, key }: BrowserClient,
+  token: string,
+): Promise<{ id: string; name: string } | null> {
+  const library = await loadPicker();
+  const { DocsView, Feature, PickerBuilder, ViewId } = library;
+  const view = () =>
+    new DocsView(ViewId.SPREADSHEETS).setMimeTypes(
+      "application/vnd.google-apps.spreadsheet",
+    );
+  const letGo = letGoOfPage();
+  let dispose = () => {};
+  try {
+    const answer = await new Promise<PickerAnswer>((resolve) => {
+      const picker = new PickerBuilder()
+        // The project's number, which every client id begins with. Without it,
+        // the file is not opened for us.
+        .setAppId(clientId.split("-")[0] ?? "")
+        .setOAuthToken(token)
+        .setDeveloperKey(key)
+        .setTitle("Choose a spreadsheet")
+        .addView(view())
+        .addView(view().setIncludeFolders(true).setEnableDrives(true))
+        .enableFeature(Feature.SUPPORT_DRIVES)
+        .setCallback((answer) => {
+          if (answer.action !== "loaded") resolve(answer);
+        })
+        .build();
+      dispose = () => picker.dispose();
+      picker.setVisible(true);
+    });
+    if (answer.action === "error") {
+      throw new GoogleProblem("Google's file picker did not work. Try again.");
+    }
+    const [file] = answer.docs ?? [];
+    return file ? { id: file.id, name: file.name } : null;
+  } finally {
+    dispose();
+    letGo();
+  }
+}
+
+/**
+ * The panel is a dialog: it takes the focus back from everything outside of it,
+ * lets nothing there be clicked, and closes when somebody tries. Google's window
+ * is outside of it. Returns what gives the page back to the panel.
+ */
+function letGoOfPage(): () => void {
+  const { style } = document.body;
+  const before = style.pointerEvents;
+  style.pointerEvents = "auto";
+  const keep = (event: Event) => {
+    const isEscape = event instanceof KeyboardEvent && event.key === "Escape";
+    if (!(event instanceof KeyboardEvent) || isEscape) event.stopPropagation();
+  };
+  const events = ["focusin", "focusout", "pointerdown", "keydown"];
+  // On the window and before anything else, so the dialog never hears of them.
+  for (const name of events) window.addEventListener(name, keep, true);
+  return () => {
+    for (const name of events) window.removeEventListener(name, keep, true);
+    style.pointerEvents = before;
+  };
+}

@@ -42,6 +42,12 @@ import {
 } from "./form";
 import { Messages } from "./message";
 import { usePanel, useProblems } from "./panel-context";
+import { SheetColumnsField } from "./sheet/sheet-columns-field";
+import {
+  GoogleSheetField,
+  SheetColumnField,
+  SheetTabField,
+} from "./sheet/sheet-fields";
 
 type Kind = Setting["field"]["kind"];
 
@@ -62,6 +68,11 @@ const FIELDS = {
   list: ListField,
   code: CodeField,
   formula: FormulaField,
+  "google-sheet": GoogleSheetField,
+  "sheet-tab": SheetTabField,
+  "sheet-column": SheetColumnField,
+  "sheet-columns": SheetColumnsField,
+  "row-match": RowMatchField,
   // Each takes the kind of value that `form.ts` makes for it.
 } satisfies Record<Kind, unknown> as unknown as Record<
   Kind,
@@ -83,12 +94,15 @@ export function SettingsForm({
   form,
   onChange,
   place = "",
+  isQuestion = false,
 }: {
   schema: DescribedSchema;
   form: Form;
   onChange: (form: Form, changed: string) => void;
   /** Where these settings are, such as `cases.0`. */
   place?: string;
+  /** Shows them beside each other and without labels, as one question. */
+  isQuestion?: boolean;
 }) {
   const shown = shownSettings(schema, form);
   const program = shown.find(({ field }) => isProgram(field.kind));
@@ -114,6 +128,7 @@ export function SettingsForm({
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
       isSmall={isSmall}
+      isLabelHidden={isQuestion && !isSmall}
       values={
         setting === program && valuesSetting
           ? {
@@ -131,7 +146,7 @@ export function SettingsForm({
     />
   );
 
-  return shown.map((setting) => {
+  const parts = shown.map((setting) => {
     if (setting === valuesSetting) return null;
     const { group } = setting.field;
     if (!group) return show(setting, false);
@@ -153,6 +168,24 @@ export function SettingsForm({
       </Group>
     );
   });
+  if (!isQuestion) return parts;
+  const isInGroup = (index: number) => shown[index]?.field.group !== undefined;
+  const question = parts.filter((_, index) => !isInGroup(index));
+  return (
+    <>
+      <div
+        className={cn(
+          "grid items-start gap-2",
+          question.length > 2
+            ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
+            : "grid-cols-2",
+        )}
+      >
+        {question}
+      </div>
+      {parts.filter((_, index) => isInGroup(index))}
+    </>
+  );
 }
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
@@ -172,8 +205,10 @@ function SettingField({
   value,
   onChange,
   isSmall,
+  isLabelHidden,
   values,
 }: Omit<FieldProps, "control"> & {
+  isLabelHidden: boolean;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
   const id = useId();
@@ -191,7 +226,8 @@ function SettingField({
   const help = WITH_OWN_HELP.includes(kind) ? undefined : description;
 
   // The items of such a list say what they are: “Case 1”.
-  const isGroupList = setting.schema.items?.properties !== undefined;
+  const isGroupList =
+    kind === "list" && setting.schema.items?.properties !== undefined;
   const label =
     WITHOUT_LABEL.includes(kind) || isGroupList ? null : (
       <Label
@@ -200,6 +236,7 @@ function SettingField({
         className={cn(
           "data-[error=true]:text-destructive",
           isSmall && "font-normal text-xs",
+          isLabelHidden && "sr-only",
         )}
       >
         {title}
@@ -408,6 +445,72 @@ function ListField({
       >
         <Plus className={cn("size-4", isGroups && "mr-2")} />
         Add {itemName}
+      </Button>
+    </div>
+  );
+}
+
+/** Conditions about a row. Each one is a column and a question about it. */
+function RowMatchField({
+  setting: { schema, field },
+  value,
+  onChange,
+  place,
+  control,
+}: FieldProps<ListItem[]>) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+    <div
+      role="group"
+      {...control}
+      aria-label={schema.title}
+      className="space-y-3"
+    >
+      {value.map((item, index) => (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+        <div
+          key={item.key}
+          role="group"
+          aria-label={`Condition ${index + 1}`}
+          className="space-y-3 rounded-lg border p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground text-xs">
+              Condition {index + 1}
+            </span>
+            {value.length > Number(schema.minItems ?? 0) ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onChange(value.filter((one) => one !== item))}
+                aria-label={`Remove condition ${index + 1}`}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            ) : null}
+          </div>
+          <SettingsForm
+            schema={schema.items ?? {}}
+            form={item.form}
+            onChange={(form) =>
+              onChange(
+                value.map((one) => (one === item ? { ...item, form } : one)),
+              )
+            }
+            place={placeIn(place, index)}
+            isQuestion
+          />
+        </div>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => onChange([...value, newItem(schema, field)])}
+      >
+        <Plus className="mr-1.5 size-3.5" />
+        Add condition
       </Button>
     </div>
   );

@@ -11,7 +11,11 @@ import {
 import { connection } from "../shared/google-sheets/connection";
 import { cellChange, resourceOf } from "../shared/google-sheets/places";
 import { readTabs } from "../shared/google-sheets/read-tabs";
-import { rowFields, tabSettings } from "../shared/google-sheets/settings";
+import {
+  reportMissing,
+  rowFields,
+  tabSettings,
+} from "../shared/google-sheets/settings";
 import { Spreadsheet } from "../shared/google-sheets/spreadsheet";
 import {
   asRecord,
@@ -45,15 +49,10 @@ const input = z
     columns: z
       .array(
         z
-          .string("Write the name of a column")
+          .string("Choose a column")
           .trim()
-          .min(1, "Write the name of a column")
-          .meta(
-            shown({
-              title: "Column",
-              field: { kind: "text", placeholder: "Status" },
-            }),
-          ),
+          .min(1, "Choose a column")
+          .meta(shown({ title: "Column", field: { kind: "sheet-column" } })),
         "List the columns by name",
       )
       .default([])
@@ -73,8 +72,16 @@ const input = z
         }),
       ),
   })
+  .superRefine(({ seen, on, columns }, problems) => {
+    if (on === "added") return;
+    const named = columns.map((name, index) => ({
+      name,
+      path: ["columns", index],
+    }));
+    reportMissing(seen, named, problems);
+  })
   .describe(
-    "Looks at the tab every few minutes, and starts with every row that is new or changed since. The first row of the tab must name the columns. Rows that are there already start nothing.",
+    "Looks at the tab every few minutes, and starts with every row that is new or changed since. Rows that are there now do not start the workflow.",
   );
 const output = z.object({
   ...rowFields,

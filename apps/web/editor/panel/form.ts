@@ -48,6 +48,13 @@ export interface FormProblem {
 
 type Translate = (text: string) => string;
 
+/** Its value is a list of items with a form each. */
+const isList = ({ kind }: Field) => kind === "list" || kind === "row-match";
+
+/** Its value is a record, shown as names with a value each. */
+const isRecordOfTexts = ({ kind }: Field) =>
+  kind === "name-and-value" || kind === "sheet-columns";
+
 /** The setting of a list whose items are single fields. */
 export const ITSELF = "";
 
@@ -115,10 +122,12 @@ function startValue(
     case "choice":
       return asText(saved ?? (schema.enum as Json[] | undefined)?.[0]);
     case "name-and-value":
+    case "sheet-columns":
       return rowsOf(saved, toNames);
     case "json":
       return jsonValueOf(saved, toNames);
-    case "list": {
+    case "list":
+    case "row-match": {
       const items = Array.isArray(saved) ? saved : [];
       const least = Number(schema.minItems ?? 0);
       return items.length === 0 && least > 0
@@ -262,7 +271,7 @@ export function placesOf(
   return shownSettings(schema, form).flatMap((setting) => {
     const own = placeIn(place, setting.name);
     const value = form.values[setting.name];
-    if (setting.field.kind !== "list") return [own];
+    if (!isList(setting.field)) return [own];
     return [
       own,
       ...(value as ListItem[]).flatMap((item, index) =>
@@ -343,9 +352,16 @@ function savedValue(
     }
     case "name-and-value":
       return recordOf(value as Row[], toIds);
+    case "sheet-columns":
+      // A column without a value is one that the step leaves alone.
+      return recordOf(
+        (value as Row[]).filter(({ value }) => value.trim() !== ""),
+        toIds,
+      );
     case "json":
       return jsonFrom(value as JsonValue, toIds);
     case "list":
+    case "row-match":
       return (value as ListItem[]).map(({ form }) => {
         const saved = settingsFrom(schema.items ?? {}, form, toIds);
         return schema.items?.properties ? saved : (saved[ITSELF] ?? "");
@@ -392,7 +408,7 @@ export function problemsInForm(
     ({ name, schema: inner, field }): FormProblem[] => {
       const setting = placeIn(place, name);
       const value = form.values[name];
-      if (field.kind === "name-and-value") {
+      if (isRecordOfTexts(field)) {
         return problemsInRows(setting, value as Row[]);
       }
       if (field.kind === "json") {
@@ -412,7 +428,7 @@ export function problemsInForm(
             ]
           : [];
       }
-      if (field.kind === "list") {
+      if (isList(field)) {
         return (value as ListItem[]).flatMap((item, index) =>
           problemsInForm(inner.items ?? {}, item.form, placeIn(setting, index)),
         );

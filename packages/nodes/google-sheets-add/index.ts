@@ -17,7 +17,9 @@ import {
 } from "../shared/google-sheets/items";
 import { cellChange, startOf } from "../shared/google-sheets/places";
 import {
+  inValues,
   newValues,
+  reportMissing,
   rowFields,
   tabSettings,
 } from "../shared/google-sheets/settings";
@@ -35,6 +37,9 @@ import { asTyped } from "../shared/google-sheets/typed";
 
 const input = z
   .object({ ...tabSettings, values: newValues })
+  .superRefine(({ seen, values }, problems) =>
+    reportMissing(seen, inValues(values), problems),
+  )
   .describe(
     "Adds a row below the last one. The first row of the tab must name the columns, beginning in column A. A column that you leave out stays empty.",
   );
