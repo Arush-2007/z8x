@@ -1,0 +1,52 @@
+# Caddy gets and renews the certificates by itself. It replaces `X-Forwarded-For`
+# with the visitor's real address, whatever the visitor sent. The limits on signing
+# in need that, so do not set `trusted_proxies` without another proxy in front.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 60s
+		}
+	}
+}
+
+(web) {
+	request_body {
+		max_size 5MB
+	}
+	# In a deploy two web apps run for a moment. A new connection that one of them
+	# no longer takes goes to the other.
+	reverse_proxy {
+		dynamic a {
+			name web
+			port 3000
+			refresh 1s
+		}
+		lb_try_duration 15s
+		lb_try_interval 250ms
+	}
+}
+
+app.{$DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	import web
+}
+
+# Only webhooks, so that nobody signs in at these addresses.
+hooks.{$DOMAIN}, inbox.{$DOMAIN} {
+	handle /webhooks/* {
+		import web
+	}
+	handle {
+		respond 404
+	}
+}
+
+{$DOMAIN}, www.{$DOMAIN} {
+	redir https://app.{$DOMAIN}{uri}
+}

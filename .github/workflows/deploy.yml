@@ -1,0 +1,43 @@
+name: Deploy
+
+# Only by hand: Actions > Deploy > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    # As the processor of the server.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Holds SERVER_ADDRESS, SERVER_KEY and SERVER_KNOWN_HOSTS.
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - name: Name the version after its commit
+        run: echo "VERSION=$(date -u +%Y%m%d-%H%M)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+      - run: deploy/build.sh "$VERSION"
+      - name: Find the server
+        env:
+          SERVER_KEY: ${{ secrets.SERVER_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          SERVER_ADDRESS: ${{ secrets.SERVER_ADDRESS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077 && echo "$SERVER_KEY" > ~/.ssh/server)
+          echo "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host server\n  HostName %s\n  User deploy\n  IdentityFile ~/.ssh/server\n  ServerAliveInterval 15\n' \
+            "$SERVER_ADDRESS" > ~/.ssh/config
+      - name: Bring the images and the scripts to the server
+        run: |
+          docker save z8x-{web,worker,migrate,backup}:"$VERSION" | zstd -T0 | ssh server 'zstd -d | docker load'
+          tar --create --directory deploy compose.yaml manage.sh settings.example caddy |
+            ssh server 'tar --extract --directory /opt/z8x'
+      - name: Start the new version
+        run: ssh server "/opt/z8x/manage.sh release $VERSION"
