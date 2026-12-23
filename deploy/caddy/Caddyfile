@@ -22,6 +22,11 @@
 			port 3000
 			refresh 1s
 		}
+		# A web app that stops would cut the visits on connections that Caddy keeps,
+		# and Caddy cannot send a webhook a second time.
+		transport http {
+			keepalive off
+		}
 		lb_try_duration 15s
 		lb_try_interval 250ms
 	}
