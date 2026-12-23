@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { caretIn, focusAt } from "../insert";
+import { caretIn, writeAndFocus } from "../insert";
 import {
   applyPicked,
   type TriggerRange,
@@ -77,9 +77,11 @@ export function useVariableField<T extends Control>({
     insert: (text: string, save = onChange) => {
       const control = controlRef.current;
       const result = applyPicked(value, text, caretIn(control, value), trigger);
-      setTrigger(null);
-      save(result.value);
-      if (control) focusAt(control, result.caret);
+      const write = () => {
+        setTrigger(null);
+        save(result.value);
+      };
+      writeAndFocus(control, write, result.caret);
     },
   };
 }

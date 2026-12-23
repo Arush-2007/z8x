@@ -171,11 +171,17 @@ const watching = sql`
   JOIN workspaces s ON s.id = t.workspace_id
   WHERE t.check_id = c.id AND ${isListening}`;
 
-/** An expired sign-in or a wrong setting does not pass by itself. */
+/**
+ * An error without failures is a problem that did not stop the look. It is told
+ * by itself, so that it never hides that the looks began to fail, or the reverse.
+ * An expired sign-in or a wrong setting does not pass by itself.
+ */
 const isUntoldCheck = sql`(
-  c.told_at IS NULL AND c.error IS NOT NULL
-  AND (c.failures >= ${limits.failedLooksBeforeEmail}
-    OR c.error ->> 'kind' IN ('permanent', 'sign-in-expired'))
+  c.error IS NOT NULL
+  AND CASE WHEN c.failures = 0 THEN c.problem_told_at IS NULL
+    ELSE c.told_at IS NULL
+      AND (c.failures >= ${limits.failedLooksBeforeEmail}
+        OR c.error ->> 'kind' IN ('permanent', 'sign-in-expired')) END
   AND ${isQuiet(sql`'check ' || c.id::text`)}
   AND EXISTS (SELECT 1 ${watching}))`;
 
@@ -307,22 +313,28 @@ async function checkNews(tx: Transaction): Promise<Found[]> {
       id: string;
       workspaceId: string;
       error: SavedError;
+      hasFailed: boolean;
       workflows: { id: string; name: string }[];
     }[]
   >`
     WITH told AS (
-      UPDATE checks c SET told_at = now() WHERE ${isUntoldCheck}
-      RETURNING c.id, c.workspace_id, c.error
+      UPDATE checks c SET
+        told_at = CASE WHEN c.failures > 0 THEN now() ELSE c.told_at END,
+        problem_told_at = CASE WHEN c.failures = 0 THEN now()
+          ELSE c.problem_told_at END
+      WHERE ${isUntoldCheck}
+      RETURNING c.id, c.workspace_id, c.error, c.failures > 0 AS has_failed
     )
     SELECT c.id::text, c.workspace_id::text AS "workspaceId", c.error,
+      c.has_failed AS "hasFailed",
       (SELECT jsonb_agg(DISTINCT jsonb_build_object('id', w.id, 'name', w.name))
         ${watching}) AS workflows
     FROM told c`;
-  return checks.map(({ id, workspaceId, error, workflows }) => ({
+  return checks.map(({ id, workspaceId, error, hasFailed, workflows }) => ({
     workspaceId,
     about: `check ${id}`,
     isAboutFailure: true,
-    news: { kind: "check", workflows, error: error.message },
+    news: { kind: "check", workflows, hasFailed, error: error.message },
   }));
 }
 

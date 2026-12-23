@@ -4,9 +4,11 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const nodesDir = join(import.meta.dirname, "../packages/nodes");
+// Code that several nodes of one app use. It is no node itself.
+const notNodes = ["node_modules", "shared"];
 
 const folders = readdirSync(nodesDir, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && entry.name !== "node_modules")
+  .filter((entry) => entry.isDirectory() && !notNodes.includes(entry.name))
   .map((entry) => entry.name)
   .sort();
 

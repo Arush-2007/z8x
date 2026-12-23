@@ -1,6 +1,4 @@
-// Condition and Switch each have a copy of this file, because a node may import
-// only `core` and its own folder. A test keeps the copies the same.
-import { shown, z } from "@z8x/core/node-format";
+import { shown, z } from "../node-format";
 
 /** The restraints do nothing for the operators that are left out. */
 const restraint = (...values: string[]) => ({
@@ -8,7 +6,10 @@ const restraint = (...values: string[]) => ({
   showWhen: { setting: "operator", values },
 });
 
-/** One question about a value. References in it are already filled in. */
+/**
+ * One question about a value. References in it are already filled in. Every node
+ * that compares uses this, so they all give the same answer.
+ */
 export const comparison = z.object({
   value: z.string("Choose the value to look at").meta(
     shown({

@@ -89,6 +89,29 @@ test("nobody is told that events are lost while a workflow is stopped", () => {
   expect(write(failed).text).not.toContain(kept);
 });
 
+test("a problem that stopped no look does not say that the workflows have stopped", () => {
+  const news: Extract<News, { kind: "check" }> = {
+    kind: "check",
+    workflows: [
+      { id: "w1", name: "Bills" },
+      { id: "w2", name: "Leads" },
+    ],
+    hasFailed: false,
+    error: "The tab “Bills” no longer exists.",
+  };
+  const problem = write(news);
+  expect(problem.subject).toBe(
+    "Something that “Bills”, “Leads” watch needs correcting",
+  );
+  expect(problem.text).toContain(news.error);
+  expect(problem.text).toContain("The others start as usual.");
+  expect(problem.text).not.toMatch(/cannot|not start|lost/);
+
+  const failure = write({ ...news, hasFailed: true });
+  expect(failure.subject).toBe("“Bills”, “Leads” cannot see new changes");
+  expect(failure.text).toContain("so they do not start");
+});
+
 test("a name that looks like HTML is only text, and a subject is one line", () => {
   const { subject, html } = write({
     ...failed,

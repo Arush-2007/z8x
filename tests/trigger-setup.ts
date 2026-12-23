@@ -47,6 +47,7 @@ type SheetOutput = { row: string; cells: JsonObject };
 /** Watches tabs of the sheets, and starts once for each row that changed. */
 export function sheetNode(
   look: (args: CheckArgs<SheetInput>) => Sheets | Promise<Sheets>,
+  problem?: () => string | undefined,
 ): AnyNode {
   return defineNode({
     type: "test-sheet",
@@ -91,7 +92,7 @@ export function sheetNode(
             });
           }
         }
-        return { snapshot: seen, found };
+        return { snapshot: seen, found, problem: problem?.() };
       },
     },
   });
@@ -146,13 +147,14 @@ export async function publish(
   options: {
     isPrivate?: boolean;
     inputs?: JsonObject[];
+    lines?: { from: string; to: string; branch?: string }[];
     nodes?: NodeList;
   } = {},
 ): Promise<Scope & { versionId: string }> {
   const nodes = options.nodes ?? testNodes();
   const draft = workflowDraft.parse({
     inputs: options.inputs ?? [],
-    lines: [],
+    lines: options.lines ?? [],
     steps: Object.entries(steps).map(([id, step]) => ({
       settings: {},
       ...step,

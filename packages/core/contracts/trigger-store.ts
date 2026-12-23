@@ -60,6 +60,7 @@ export interface CheckClaim {
 
 export interface ClaimedCheck extends CheckClaim {
   connectionId: string;
+  app: string;
   resource: string;
   /** What was last seen, or null before the first look. */
   snapshot: Json;
@@ -69,6 +70,8 @@ export interface ClaimedCheck extends CheckClaim {
   failures: number;
   /** The plan of the workspace, which decides how often to look. */
   plan: string;
+  /** Calls it takes to look once at everything the connection watches. */
+  callsPerRound: number;
   /** Every trigger watching the resource whose events are started or kept. */
   watchers: SavedTrigger[];
 }
@@ -152,6 +155,16 @@ export interface TriggerStore {
   }): Promise<OwnChange[]>;
 
   /**
+   * The writes that runs of the workspace are sending right now to the app of
+   * this connection. A text names each of them, and stays the same until its
+   * outcome is saved. What it changed is in `ownChanges` from then on.
+   */
+  sendsUnderWay(query: {
+    workspaceId: string;
+    connectionId: string;
+  }): Promise<string[]>;
+
+  /**
    * Ends a check: saves what was seen and adds or keeps the runs in one statement.
    * Returns false when another worker holds the check now. Nothing was saved then.
    *
@@ -164,6 +177,10 @@ export interface TriggerStore {
     result: {
       /** Undefined when nothing changed, so a large snapshot is not written again. */
       snapshot: Json | undefined;
+      /** What a person should know although the look worked, or null. */
+      problem: SavedError | null;
+      /** How many calls to the app this look took. */
+      calls: number;
       nextCheckInMs: number;
       runs: WantedRun[];
       /** Triggers that did not start, because workflows kept starting each other. */

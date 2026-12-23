@@ -215,6 +215,71 @@ describe("renewing", () => {
     });
   });
 
+  test("Google is asked once by two workers, and keeps its refresh token", async () => {
+    const workspaceId = await t.workspace();
+    const id = await save(workspaceId, { app: "google" });
+    const asked: HttpRequest[] = [];
+    const stores = [1, 2].map(
+      () =>
+        t.adapters(
+          async (request) => {
+            asked.push(request);
+            await pause(50);
+            // As Google documents it: no new refresh token.
+            return {
+              body: {
+                access_token: "new",
+                expires_in: 3599,
+                scope: "https://www.googleapis.com/auth/drive.file",
+                token_type: "Bearer",
+              },
+            };
+          },
+          {
+            env: { GOOGLE_CLIENT_ID: "us", GOOGLE_CLIENT_SECRET: "our-secret" },
+          },
+        ).connections,
+    );
+    const refused = (await stores[0]?.read(workspaceId, [id]))?.get(id);
+    if (!refused) throw new Error("It was not saved");
+    await Promise.all(
+      stores.map((store) => store.refresh(workspaceId, refused)),
+    );
+    expect(asked).toMatchObject([
+      { method: "POST", url: "https://oauth2.googleapis.com/token" },
+    ]);
+    expect(await textOf(id)).toMatchObject({
+      access_token: "new",
+      refresh_token: "old-r",
+    });
+  });
+
+  test("many renewals at a slow app leave database connections for the rest", async () => {
+    const workspaceId = await t.workspace();
+    let atOnce = 0;
+    let most = 0;
+    const { connections } = t.adapters(
+      async () => {
+        most = Math.max(most, ++atOnce);
+        await pause(30);
+        atOnce--;
+        return { body: { access_token: "new" } };
+      },
+      { env, logins: [madeUp] },
+    );
+    const ids: string[] = [];
+    for (let n = 0; n < 8; n++) {
+      const account = { id: `a${n}`, name: `a${n}@example.test` };
+      ids.push(await save(workspaceId, { account }));
+    }
+    const refused = [...(await connections.read(workspaceId, ids)).values()];
+    const renewed = await Promise.all(
+      refused.map((one) => connections.refresh(workspaceId, one)),
+    );
+    expect(renewed).toHaveLength(8);
+    expect(most).toBe(3);
+  });
+
   test("a refusal is remembered until the person logs in again", async () => {
     const { workspaceId, one, refused, row } = await workers(() => ({
       status: 400,

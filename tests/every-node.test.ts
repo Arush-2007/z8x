@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createCodeRunner } from "@z8x/adapters/sandbox";
 import { findLogin } from "@z8x/core/connections";
-import type { JsonObject } from "@z8x/core/contracts";
+import type { Json, JsonObject } from "@z8x/core/contracts";
 import {
   type AnyNode,
   BusyError,
@@ -27,6 +27,11 @@ import { describe, expect, test } from "vitest";
  * `packages/nodes` has an `example.ts` that exports this by default. Settings are
  * written as the node receives them, with references already filled in as text.
  */
+const answer = z.strictObject({
+  status: z.number(),
+  headers: z.record(z.string(), z.string()),
+  body: z.json(),
+});
 const example = z.strictObject({
   /** Settings that work. */
   settings: z.record(z.string(), z.unknown()),
@@ -34,14 +39,18 @@ const example = z.strictObject({
   output: z.record(z.string(), z.unknown()).optional(),
   /** Settings that are refused. Needed unless the node has no settings. */
   badSettings: z.record(z.string(), z.unknown()).optional(),
-  /** What the app answers, for a node that calls one. */
-  answer: z
-    .strictObject({
-      status: z.number(),
-      headers: z.record(z.string(), z.string()),
-      body: z.json(),
-    })
+  /**
+   * What the app answers, for a node that calls one. A list, for a node that sends
+   * several requests: the last one is then the one that counts.
+   */
+  answer: answer
+    .or(z.array(answer).min(1))
     .default({ status: 200, headers: {}, body: {} }),
+  /**
+   * For a trigger that looks: what the app answers the first time, and once the
+   * thing has happened that gives `output`.
+   */
+  looks: z.strictObject({ first: answer, later: answer }).optional(),
   /** Settings that are accepted, and then fail with this kind of error. */
   fails: z
     .strictObject({
@@ -138,6 +147,23 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
 
 const code = createCodeRunner();
 type Send = NodeTools["http"]["send"];
+type Answer = z.infer<typeof answer>;
+
+/** Gives the answers one after the other. The last one can be something else. */
+function answering(
+  answers: Answer | Answer[],
+  last: (answer: Answer) => Answer = (answer) => answer,
+): Send {
+  const left = [answers].flat();
+  return async () => {
+    const next = left.shift();
+    if (!next) throw new Error("It sent more requests than `answer` has");
+    return left.length > 0 ? next : last(next);
+  };
+}
+
+const connectionOf = ({ connection }: AnyNode) =>
+  connection ? { id: "connection-1", app: connection.app, secrets: {} } : null;
 
 /** Runs an action on one item, as the engine does. */
 async function run(node: AnyNode, settings: unknown, send: Send) {
@@ -147,9 +173,7 @@ async function run(node: AnyNode, settings: unknown, send: Send) {
   };
   const result: NodeResult<unknown> = await node.run({
     items: inputItems([{ input: node.input.parse(settings), key: "key-1" }]),
-    connection: node.connection
-      ? { id: "connection-1", app: node.connection.app, secrets: {} }
-      : null,
+    connection: connectionOf(node),
     tools: {
       http: { send },
       code,
@@ -240,6 +264,39 @@ describe.each(newest.map((node) => [node.type, node] as const))(
         if (start.kind === "schedule") {
           expect(start.schedule(input).cron).toMatch(/^\S+( \S+){4}$/);
         }
+        if (start.kind === "check") {
+          const { looks } = await exampleOf(node);
+          if (!looks) throw new Error("Add `looks` to example.ts");
+          const resource = start.resource(input);
+          expect(resource, "begin with the app").toMatch(/^[a-z][a-z0-9-]*:./);
+          const look = (snapshot: Json, answer: Answer) =>
+            start.check({
+              resource,
+              watchers: [{ id: "trigger-1", input }],
+              snapshot,
+              connection: connectionOf(node),
+              tools: { http: { send: answering(answer) } },
+            });
+          const first = await look(null, looks.first);
+          expect(first.found, "the first look starts nothing").toEqual([]);
+          // Postgres must be able to keep it.
+          const saved = JSON.parse(JSON.stringify(first.snapshot));
+          expect(saved).toEqual(first.snapshot);
+
+          const quiet = await look(saved, looks.first);
+          expect(quiet.found, "nothing happened").toEqual([]);
+          expect(quiet.snapshot, "it must not be saved again").toEqual(saved);
+
+          const { found } = await look(saved, looks.later);
+          expect(found).toMatchObject([
+            { watcherId: "trigger-1", items: [output] },
+          ]);
+          expect(found[0]?.key).toBeTruthy();
+          expect(node.output.parse(output)).toEqual(output);
+          for (const change of found[0]?.changes ?? []) {
+            expect(change.resource).toBe(resource);
+          }
+        }
         if (start.kind === "webhook") {
           if (!request) throw new Error("Add `request` to example.ts");
           const started = start.read({ request, input });
@@ -253,7 +310,7 @@ describe.each(newest.map((node) => [node.type, node] as const))(
     if (node.run) {
       test("the example gives the item it promises", async () => {
         const { settings, output, answer } = await exampleOf(node);
-        const result = await run(node, settings, async () => answer);
+        const result = await run(node, settings, answering(answer));
         if (result.outcome) return;
 
         const [item] = result.items;
@@ -274,16 +331,20 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           failureOf(await errorOf(running), node.sideEffect).kind;
 
         if (fails) {
-          const failing = run(node, fails.settings, async () => answer);
+          const failing = run(node, fails.settings, answering(answer));
           expect(await kindOf(failing)).toBe(fails.kind);
         }
 
         let calls = 0;
         const throwing = (error: NodeError) =>
-          run(node, settings, async () => {
-            calls++;
-            throw error;
-          });
+          run(
+            node,
+            settings,
+            answering(answer, () => {
+              calls++;
+              throw error;
+            }),
+          );
         const busy = await kindOf(throwing(new BusyError("busy", 1000)));
         if (calls === 0) return; // It calls no app.
         expect(busy).toBe("busy");
@@ -323,9 +384,3 @@ describe.each(newest.map((node) => [node.type, node] as const))(
     }
   },
 );
-
-test("Condition and Switch compare in the same way", () => {
-  const copyIn = (type: string) =>
-    readFileSync(`packages/nodes/${type}/compare.ts`, "utf8");
-  expect(copyIn("switch")).toBe(copyIn("condition"));
-});

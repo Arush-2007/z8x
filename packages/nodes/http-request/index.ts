@@ -1,5 +1,6 @@
 import { limits } from "@z8x/core/limits";
 import {
+  AnswerTooLargeError,
   defineNode,
   NoAnswerError,
   NodeError,
@@ -196,13 +197,18 @@ async function send(settings: Input, http: NodeTools["http"]) {
     })
     .catch((error) => {
       // Reading twice is harmless, so there is no need to ask a person.
-      throw onlyReads && error instanceof NoAnswerError
-        ? new TemporaryError(error.message)
-        : error;
+      if (onlyReads && error instanceof NoAnswerError) {
+        throw new TemporaryError(error.message);
+      }
+      if (onlyReads && error instanceof AnswerTooLargeError) {
+        throw new PermanentError(error.message);
+      }
+      throw error;
     });
 
   const { status, body } = answer;
-  if (status >= 500) {
+  // A 408 says that it took too long, and not that nothing was done.
+  if (status >= 500 || (status === 408 && !onlyReads)) {
     const message = `The app answered with the error ${status}${quote(body)}`;
     throw onlyReads
       ? new TemporaryError(message)

@@ -9,6 +9,7 @@ import type {
 } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import {
+  AnswerTooLargeError,
   BusyError,
   NoAnswerError,
   NodeError,
@@ -92,10 +93,13 @@ export function createHttpClient({
   }
 
   return {
-    async send(request, connection) {
+    async send(request, connection, { isCheck = false } = {}) {
       const login = connection && loginHeader(connection);
       let sending = prepare(request, login);
-      if (connection) countCall(connection);
+      if (connection) {
+        const isRead = request.method === "GET" || request.onlyReads === true;
+        countCall(connection, { isRead, isCheck });
+      }
 
       const signal = AbortSignal.timeout(
         request.timeoutMs ?? limits.secondsPerWebRequest * 1000,
@@ -314,7 +318,7 @@ async function readText(
     for await (const chunk of response.body ?? []) {
       size += chunk.byteLength;
       if (size > MOST_BYTES) {
-        throw new PermanentError(
+        throw new AnswerTooLargeError(
           `${url.host} answered with more than ${limits.megabytesPerWebAnswer} MB`,
         );
       }

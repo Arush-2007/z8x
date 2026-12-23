@@ -6,7 +6,7 @@ import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
 import { newRow, type Row, type Setting } from "../form";
-import { caretIn, focusAt } from "../insert";
+import { caretIn, writeAndFocus } from "../insert";
 import { Messages } from "../message";
 import { useProblems } from "../panel-context";
 import { written } from "../picker/picker-sources";
@@ -139,8 +139,7 @@ export function FormulaField(props: ProgramProps) {
     const names = props.values?.rows.map(({ name }) => name) ?? [];
     const result = applyBackspace(value, caretIn(display, value), names);
     if (result.value === value) return;
-    onChange(result.value);
-    if (display) focusAt(display, result.caret);
+    writeAndFocus(display, () => onChange(result.value), result.caret);
   };
   const insertBracket = () =>
     field.insert(
