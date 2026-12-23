@@ -1,5 +1,5 @@
 type Sonner = typeof import("sonner");
-type Kind = "success" | "error" | "info";
+type Kind = "success" | "warning" | "error" | "info";
 
 interface ToastOptions {
   id?: string;
@@ -37,6 +37,7 @@ const send =
 /** Pop-up messages. The code that shows them is loaded with the first one. */
 export const toast = {
   success: send("success"),
+  warning: send("warning"),
   error: send("error"),
   info: send("info"),
 };

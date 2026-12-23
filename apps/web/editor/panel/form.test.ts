@@ -115,6 +115,11 @@ const fullSettings: Record<string, JsonObject> = {
     timeZone: "Asia/Dubai",
   },
   "webhook-trigger": { checkSignature: true },
+  "gmail-send": {
+    to: ["asha@example.com", "hr@example.com"],
+    subject: "New: @<id-1.title>@",
+    body: "Hi,\n@<id-1.link>@",
+  },
   "google-form": {},
   "google-sheets-add": { ...tab, values: { "Phone no.": "@<id-1.phone>@" } },
   "google-sheets-find": { ...tab, conditions: [condition], take: "first" },

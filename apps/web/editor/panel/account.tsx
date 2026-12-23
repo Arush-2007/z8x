@@ -210,7 +210,7 @@ function Repair({
           <p>This step needs more than you have allowed:</p>
           <ul className="list-disc break-words pl-5 text-muted-foreground">
             {missing.map((scope) => (
-              <li key={scope}>{scope}</li>
+              <li key={scope}>{login.scopeNames[scope] ?? scope}</li>
             ))}
           </ul>
         </>

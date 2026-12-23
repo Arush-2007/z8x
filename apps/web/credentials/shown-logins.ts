@@ -18,6 +18,8 @@ export interface ShownLogin {
   kind: "app" | "key";
   /** False while the platform is not set up for this app. */
   isAvailable: boolean;
+  /** What each permission allows, for people. */
+  scopeNames: Record<string, string>;
   /** For choosing a file in the app's own window. None of it is a secret. */
   browser: BrowserClient | null;
   /** The kinds of keys. Empty for an app. */
@@ -75,6 +77,7 @@ function describe(login: Login, env: Listed["env"]): ShownLogin {
     description,
     kind,
     isAvailable: isKey || clientOf(login, env) !== null,
+    scopeNames: (!isKey && login.scopeNames) || {},
     browser: isKey ? null : browserClientOf(login, env),
     ways: isKey
       ? login.ways.map((way) => ({
