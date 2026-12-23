@@ -67,6 +67,18 @@ export const limits = {
   codeMemoryMb: 64,
   /** What the code may return, as JSON. */
   megabytesPerCodeResult: 5,
+  /** What finding and replacing in Format text may make of one text. */
+  charactersPerFormattedText: 5_000_000,
+  /**
+   * For one answer of an AI. The tokens include what it thinks before it writes,
+   * and three quarters of a word are about one token.
+   */
+  tokensPerAiAnswer: 16_000,
+  secondsPerAiAnswer: 240,
+  /** What an AI is asked, such as a whole web page by mistake. The customer pays. */
+  charactersPerAiQuestion: 400_000,
+  /** Items of one step that an AI answers at the same time. */
+  aiAnswersAtOncePerStep: 5,
   /** For one field of a saved login. A web server takes headers of about 8,000. */
   charactersPerSecret: 8_000,
   /** A larger draft is not saved. Checking it takes longer with the square of its steps. */
@@ -136,6 +148,11 @@ interface Limits {
   codeTimeoutMs: number;
   codeMemoryMb: number;
   megabytesPerCodeResult: number;
+  charactersPerFormattedText: number;
+  tokensPerAiAnswer: number;
+  secondsPerAiAnswer: number;
+  charactersPerAiQuestion: number;
+  aiAnswersAtOncePerStep: number;
   charactersPerSecret: number;
   draft: { steps: number; bytes: number };
   minutesBetweenEmails: number;

@@ -8,6 +8,7 @@ import {
 import {
   type AppLogin,
   askForTokens,
+  askWith,
   clientOf,
   findLogin,
   type KeyWay,
@@ -177,6 +178,27 @@ describe("whose account it is", () => {
       readAccount(answering({}, 503).http, source, {}),
     ).rejects.toThrow(TemporaryError);
   });
+});
+
+describe("a key for an AI", () => {
+  const login = findLogin("ai");
+  const ways = login?.kind === "key" ? login.ways : [];
+
+  test.each(ways.map((way) => [way.name, way] as const))(
+    "%s: is tried with a header, and never in the address",
+    async (_, { check, page }) => {
+      if (!check) throw new Error("Nothing tries this key");
+      const { http, asked } = answering({ data: [] });
+      await askWith(http, check, { key: "s3cret" });
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.url).not.toContain("s3cret");
+      expect(JSON.stringify(asked[0]?.headers)).toContain("s3cret");
+      expect(page?.url).toMatch(/^https:/);
+      await expect(
+        askWith(answering({}, 401).http, check, { key: "wrong" }),
+      ).rejects.toThrow(PermanentError);
+    },
+  );
 });
 
 describe("tokens", () => {
