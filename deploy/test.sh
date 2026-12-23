@@ -299,6 +299,38 @@ for _ in $(seq 30); do
 done
 runs "The worker comes back by itself" v1
 
+# As a deploy leaves it that was cut off while it exchanged the worker.
+docker stop --timeout 1 z8x-worker-1 >/dev/null
+docker create --name cut-off_z8x-worker-1 --label com.docker.compose.project=z8x \
+  --label com.docker.compose.service=worker --label com.docker.compose.oneoff=False \
+  --label com.docker.compose.container-number=1 --label com.docker.compose.config-hash=none \
+  z8x-worker:v1 >/dev/null
+./manage.sh restart >log 2>&1 || wrong "$(details)"
+runs "After a deploy that was cut off too" v1
+
+echo "The key for saved logins"
+key_name() { grep ^LOGIN_LOCKING_KEY settings.env | cut -d "'" -f 2 | base64 -d | sha256sum | cut -c 1-16; }
+query z8x "WITH place AS (INSERT INTO workspaces (name) VALUES ('Test') RETURNING id)
+  INSERT INTO connections (workspace_id, app, name, encrypted_data, locked_key, master_key_version)
+  SELECT id, 'google', 'One', '', '', 'pair:$(key_name)' FROM place" >/dev/null
+./manage.sh restart >log 2>&1 || wrong "$(details)"
+ok "The same key goes on"
+cp settings.env right.env
+mkdir -p other/versions
+cp -R versions/v1 other/versions/
+other/versions/v1/manage.sh settings >/dev/null
+for name in LOGIN_LOCKING_KEY LOGIN_OPENING_KEY; do
+  fill "$name" "$(grep "^$name=" other/settings.env | cut -d "'" -f 2)"
+done
+./manage.sh restart >log 2>&1 && wrong "It started with a key that opens no saved login"
+says "The saved logins need another key" "$(cat log)"
+bring v13
+release_fails "Another key" v13 "The saved logins need another key" v1
+fill LOGINS_ARE_LOST yes
+./manage.sh restart >log 2>&1 || wrong "$(details)"
+ok "It goes on when somebody says that the logins are lost"
+mv right.env settings.env
+
 echo "What everybody can read on GitHub"
 bring v12
 instead worker v12 'CMD ["node", "-e", "console.log(\"secret-host.example.com\"); process.exit(1)"]'
@@ -313,7 +345,7 @@ query z8x "WITH workshop AS (INSERT INTO workspaces (name) VALUES ('Workshop') R
 printf '%s\n' one@ 1 basic 2099-01-31 yes | ./manage.sh plan:set >log 2>&1 || wrong "$(cat log)"
 says "Then: Basic, until 1 February 2099" "$(cat log)"
 printf '%s\n' one@ 1 basic 2000 1 UPI-1 "" yes | ./manage.sh payment:add >log 2>&1 || wrong "$(cat log)"
-same "Both are saved" "$(query z8x "SELECT plan, paid_until > '2099-02-01', (SELECT count(*) FROM payments) FROM workspaces")" "basic|t|1"
+same "Both are saved" "$(query z8x "SELECT plan, paid_until > '2099-02-01', (SELECT count(*) FROM payments) FROM workspaces WHERE name = 'Workshop'")" "basic|t|1"
 
 echo "Backups"
 fill BACKUP_BUCKET backups

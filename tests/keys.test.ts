@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { sealerFor } from "@z8x/adapters/keys";
 import type { KeyVault, SealedSecret } from "@z8x/core/contracts";
 import { PermanentError, TemporaryError } from "@z8x/core/node-format";
@@ -147,6 +147,14 @@ test("what the web app knows opens nothing, and neither does another pair", asyn
   await expect(
     other.open("one", { ...sealed, masterKeyVersion }),
   ).rejects.toThrow(PermanentError);
+});
+
+test("a deploy can tell from the locking half which pair saved a login", async () => {
+  // `deploy/manage.sh` compares this name with the ones in the database.
+  const der = Buffer.from(LOGIN_LOCKING_KEY, "base64");
+  const name = createHash("sha256").update(der).digest("hex").slice(0, 16);
+  const sealed = await sealerFor({ LOGIN_LOCKING_KEY })?.seal("one", SECRET);
+  expect(sealed?.masterKeyVersion).toBe(`pair:${name}`);
 });
 
 test("a key that is missing or wrong", async () => {

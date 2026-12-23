@@ -9,6 +9,7 @@
 # For a deploy, because this is the program that can ask the database:
 # time             the time now
 # new-worker <t>   waits until a worker that started after that time is at work
+# logins-fit <k>   whether the key with that name opens saved logins, if there are any
 set -eu
 umask 077
 
@@ -147,6 +148,18 @@ SQL
   exit 1
 }
 
+logins_fit() { # <name of the key>
+  tables=$(psql "$DATABASE_URL" -tA -c "SELECT to_regclass('public.connections')")
+  [ -n "$tables" ] || return 0
+  # Some that need an older key are no reason to stop. After a lost key, customers
+  # connect again one by one.
+  answer=$(psql "$DATABASE_URL" -tA -v ON_ERROR_STOP=1 -v "key=$1" <<'SQL'
+SELECT count(*) = 0 OR bool_or(master_key_version = :'key') FROM connections;
+SQL
+  )
+  [ "$answer" = t ]
+}
+
 try_bucket() { # <what for> <place>
   echo "It works" >"$work/try"
   if rclone copyto "$work/try" "$2try-$$" &&
@@ -179,6 +192,7 @@ nightly | now | latest | check) "$1" ;;
 list) rclone lsl "$BACKUPS" ;;
 time) psql "$DATABASE_URL" -tA -c 'SELECT now()' ;;
 new-worker) new_worker "$2" ;;
+logins-fit) logins_fit "$2" ;;
 restore) restore "${2:?Which one? \`list\` shows them}" ;;
 *)
   sed -n '2,7s/^# //p' "$0"

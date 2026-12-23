@@ -148,6 +148,15 @@ check() { # <version>
     with_version "$1" run --rm backup check
 }
 
+# With another key, everything would start, and each run that needs a login would
+# tell the customer to connect it again. The name is as in keys/key-pair.ts.
+logins_fit() { # <version>
+  local name
+  [ "$(setting LOGINS_ARE_LOST)" != yes ] || return 0
+  name=pair:$(setting LOGIN_LOCKING_KEY | base64 -d | sha256sum | cut -c 1-16)
+  with_version "$1" run --rm backup logins-fit "$name"
+}
+
 update_tables() { # <version>
   say "Updating the tables"
   with_version "$1" run --rm migrate
@@ -181,6 +190,8 @@ start_web() { # <version>
 start_worker() { # <version>
   say "Starting the worker"
   local worker before
+  # A deploy that was cut off can leave a stopped one behind, or a half-made one.
+  with_version "$1" rm --force worker || return 1
   before=$(with_version "$1" run --rm -T backup time) || return 1
   with_version "$1" up --detach --no-deps --force-recreate worker || return 1
   worker=$(with_version "$1" ps --all --quiet worker)
@@ -262,6 +273,8 @@ release() { # <version>
   [ -z "$wrong" ] || give_up "$wrong"
   # Until here nothing has changed, so there is nothing to go back from.
   check "$version" || give_up "The check of version $version found a mistake. Nothing was changed"
+  logins_fit "$version" ||
+    give_up "The saved logins need another key. Take LOGIN_LOCKING_KEY and LOGIN_OPENING_KEY from the settings.env that you saved in the password manager. Nothing was changed"
   if [ "$before" != "$version" ]; then
     update_tables "$version" ||
       give_up "The tables could not be updated for version $version, so it was not started"
