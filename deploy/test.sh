@@ -76,7 +76,7 @@ docker run --detach --name z8x-test-db --publish "$HOST:15433:5432" \
     exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/db.crt \
       -c ssl_key_file=/tmp/db.key -c max_connections=22 -c superuser_reserved_connections=3' >/dev/null
 docker run --detach --name z8x-test-s3 --publish "$HOST:15434:8080" --entrypoint sh rclone/rclone:1 -c '
-  mkdir -p /s3/files /s3/backups &&
+  mkdir -p /s3/files /s3/nights /s3/backups &&
   exec rclone serve s3 /s3 --addr :8080 --auth-key test-key-id,test-secret-key --vfs-cache-mode writes' >/dev/null
 
 ./manage.sh settings >/dev/null
@@ -94,7 +94,9 @@ for name in FILES BACKUP; do
   fill "${name}_SECRET_KEY" test-secret-key
 done
 fill FILES_BUCKET files
-fill BACKUP_BUCKET backups
+# Not the one that the backups below go to. The backup of the night would come in
+# between when it is 02:00 in India.
+fill BACKUP_BUCKET nights
 same "settings.env is only for its owner" "$(stat -c %a settings.env)" 600
 
 # A deploy removes the images of all other versions, and must not remove these.
@@ -305,6 +307,7 @@ printf '%s\n' one@ 1 basic 2000 1 UPI-1 "" yes | ./manage.sh payment:add >log 2>
 same "Both are saved" "$(query z8x "SELECT plan, paid_until > '2099-02-01', (SELECT count(*) FROM payments) FROM workspaces")" "basic|t|1"
 
 echo "Backups"
+fill BACKUP_BUCKET backups
 says "There is no backup yet" "$(./manage.sh status)"
 ./manage.sh backup now >log 2>&1 || wrong "$(cat log)"
 says "It holds 1 people" "$(cat log)"
