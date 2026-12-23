@@ -91,6 +91,10 @@ To put a backup back, on this server or on a new one:
 
 **What happens again then:** everything goes on from the moment of the backup. A run that was sending something at that moment pauses, and a person decides. A run that was waiting or in the queue goes on, also if it has ended since, so its emails and rows can go out a second time. Schedules and checks also start again from there. Whoever puts a backup back should tell the customers.
 
+## Plans and payments
+
+A new customer has a free trial of 14 days. On the server, `./manage.sh plan:set` gives them another plan or another last day, such as two free months, and `./manage.sh payment:add` enters a payment. Both ask one question after another and save only after `yes`. What customers read about paying is `HOW_TO_PAY` in `settings.env`.
+
 ## Before the first customer
 
 Each of these can only be tried on the real server:
