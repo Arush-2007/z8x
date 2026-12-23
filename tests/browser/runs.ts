@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type Database, WORK_CHANNEL } from "@z8x/adapters/postgres";
+import {
+  type Database,
+  type KeptBecause,
+  type RunStatus,
+  WORK_CHANNEL,
+} from "@z8x/adapters/postgres";
 import { postgresRunStore } from "@z8x/adapters/postgres/runs";
 import type {
   Adapters,
@@ -42,11 +47,14 @@ export const changeRun = (
   database: Database,
   id: string,
   data: {
-    status?: "queued" | "succeeded" | "failed" | "paused" | "running";
+    status?: RunStatus;
+    keptBecause?: KeptBecause;
     createdAt?: Date;
     startedAt?: Date;
     finishedAt?: Date;
     wakeAt?: Date;
+    claimedBy?: string | null;
+    claimExpiresAt?: Date | null;
   },
 ) => database.run.update({ where: { id }, data });
 

@@ -2,6 +2,7 @@ import type { SavedError } from "@z8x/core/contracts";
 import { limits, planOf } from "@z8x/core/limits";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
+import { type KeptEvents, listKeptEvents } from "./kept-events";
 import { withNames } from "./step-names";
 
 const { sql } = Prisma;
@@ -23,6 +24,11 @@ export type Notice = { id: string; at: Date | null } & (
       error: string | null;
     }
   | { kind: "limit-reached"; runsPerMonth: number }
+  /** Events wait for somebody to start or discard them. */
+  | ({ kind: "events-kept" } & Pick<
+      KeptEvents,
+      "workflowId" | "workflowName" | "count" | "isFull"
+    >)
 );
 
 const DAYS = 7;
@@ -36,7 +42,7 @@ export async function listNotices(
   database: Database,
   { workspaceId }: { workspaceId: string },
 ): Promise<Notice[]> {
-  const [paused, months, workflows, checks, failed] = await Promise.all([
+  const [paused, months, kept, workflows, checks, failed] = await Promise.all([
     listRunNotices(
       database,
       "run-paused",
@@ -48,6 +54,7 @@ export async function listNotices(
       FROM usage u JOIN workspaces s ON s.id = u.workspace_id
       WHERE u.workspace_id = ${workspaceId}::uuid
         AND u.month = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+    listKeptEvents(database, { workspaceId }),
     database.workflow.findMany({
       where: {
         workspaceId,
@@ -97,6 +104,18 @@ export async function listNotices(
           ]
         : [];
     }),
+    ...kept.slice(0, OTHERS_SHOWN).map(
+      ({ workflowId, workflowName, count, isFull, latestAt }): Notice => ({
+        // New ones are news, until the bell was opened again.
+        id: `events ${workflowId} ${latestAt.getTime()}`,
+        kind: "events-kept",
+        at: latestAt,
+        workflowId,
+        workflowName,
+        count,
+        isFull,
+      }),
+    ),
     ...workflows.map(
       ({ id, name, pausedAt }): Notice => ({
         id: `workflow ${id} ${pausedAt?.getTime()}`,

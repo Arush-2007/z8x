@@ -38,7 +38,7 @@ const DATABASE_TIMEOUT_MS = 10_000;
 
 /**
  * Takes one webhook in: finds its trigger, checks the signature, and adds the
- * run. The answer is 2xx only once the run is saved, or when there is nothing to
+ * run, or keeps it while the workflow is stopped. The answer is 2xx only once the run is saved, or when there is nothing to
  * start. After any 5xx the sender should try again.
  */
 export async function receiveWebhook(
@@ -132,6 +132,7 @@ const tryLater = { status: 503, message: "Try again", retryAfterSeconds: 60 };
 
 const answers: Record<WebhookAnswer, IntakeAnswer> = {
   started: { status: 200, message: "Received" },
+  kept: { status: 200, message: "Received" },
   duplicate: { status: 200, message: "Received before" },
   ignored,
   "too-many": {

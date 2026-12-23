@@ -132,11 +132,16 @@ test("a run in the queue says what holds it", async () => {
   expect(await heldBy()).toBe("person");
   await setWorkflow({ pauseReason: "failures" });
   expect(await heldBy()).toBe("failures");
-  // One that has begun goes on.
-  await t.database().run.updateMany({
-    where: { workspaceId },
-    data: { startedAt: new Date() },
-  });
+  const setRun = (data: Prisma.RunUpdateManyMutationInput) =>
+    t.database().run.updateMany({ where: { workspaceId }, data });
+  // One that has begun waits as well, but not while a worker is busy with it.
+  await setRun({ startedAt: new Date(), status: "waiting" });
+  expect(await heldBy()).toBe("failures");
+  await setRun({ status: "running", claimExpiresAt: minutesAgo(-1) });
+  expect(await heldBy()).toBeNull();
+  await setRun({ claimExpiresAt: minutesAgo(1) });
+  expect(await heldBy()).toBe("failures");
+  await setRun({ status: "paused" });
   expect(await heldBy()).toBeNull();
 });
 
@@ -163,6 +168,9 @@ test("the numbers count the last 30 days", async () => {
   const failed = await w.add({ status: "failed", ...took(9_000) });
   await w.add({ status: "running", startedAt: new Date() });
   await w.add({ status: "stopped" });
+  // Events that never ran are no runs.
+  await w.add({ status: "kept", keptBecause: "failures" });
+  await w.add({ status: "stopped", keptBecause: "failures" });
   const old = await w.add({
     status: "failed",
     createdAt: minutesAgo(31 * 24 * 60),

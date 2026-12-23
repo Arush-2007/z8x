@@ -1,11 +1,17 @@
-import { listRuns, listWorkflowNames, runStats } from "@z8x/adapters/postgres";
+import {
+  listKeptEvents,
+  listRuns,
+  listWorkflowNames,
+  runStats,
+} from "@z8x/adapters/postgres";
 import { requireWorkspace } from "../../../../auth/workspace";
 import { database } from "../../../../database";
+import { KeptEventsList } from "../../../../runs/events/kept-events";
 import { KeepFresh } from "../../../../runs/keep-fresh";
 import { RunFilters } from "../../../../runs/run-filters";
 import { RunList, RunPages } from "../../../../runs/run-list";
 import { RunStatsView } from "../../../../runs/run-stats";
-import { isOver, STATUSES } from "../../../../runs/words";
+import { isGoingOn, STATUSES } from "../../../../runs/words";
 
 const PAGE_SIZE = 5;
 const DAYS = 30;
@@ -20,8 +26,12 @@ export default async function Page({ searchParams }: PageProps<"/executions">) {
       : null;
 
   const scope = { workspaceId: workspace.id };
-  const [stats, workflows, { runs, page, pages }] = await Promise.all([
+  const [stats, kept, workflows, { runs, page, pages }] = await Promise.all([
     runStats(database(), { ...scope, days: DAYS }),
+    listKeptEvents(database(), {
+      ...scope,
+      ...(workflowId === null ? {} : { workflowId }),
+    }),
     listWorkflowNames(database(), scope),
     listRuns(database(), {
       ...scope,
@@ -41,10 +51,15 @@ export default async function Page({ searchParams }: PageProps<"/executions">) {
         </p>
       </div>
       <RunStatsView stats={stats} days={DAYS} />
-      <RunFilters filter={filter} workflows={workflows} />
+      <KeptEventsList kept={kept} />
+      <RunFilters
+        filter={filter}
+        workflows={workflows}
+        hasKept={kept.length > 0}
+      />
       <RunList runs={runs} isFiltered={Boolean(status || workflowId)} />
       <RunPages filter={filter} page={page} pages={pages} />
-      <KeepFresh isBusy={runs.some((run) => !isOver(run.status))} />
+      <KeepFresh isBusy={runs.some(({ status }) => isGoingOn(status))} />
     </div>
   );
 }

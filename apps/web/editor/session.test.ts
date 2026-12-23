@@ -30,6 +30,7 @@ const pageOf = (change: Partial<EditorPage> = {}): EditorPage => ({
   isPublished: true,
   hasChanges: false,
   pause: { pausedAt: null, pauseReason: null, planEnd: null },
+  events: null,
   check: nothingWrong,
   readAt: 100,
   ...change,

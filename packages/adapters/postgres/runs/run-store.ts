@@ -14,6 +14,7 @@ import { limits } from "@z8x/core/limits";
 import { WORK_CHANNEL } from "../channels";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
+import { mayGoOn } from "../stopped";
 import { listenForWork, RUN_CHANNEL } from "./channel";
 import { toPostgresJson } from "./json";
 
@@ -112,20 +113,16 @@ const isDue = sql`(
       AND (r.claim_expires_at IS NULL OR r.claim_expires_at < now())))`;
 
 /**
- * The runs that are due, without the ones that are held. Pausing a workflow, or
- * a payment that ran out, holds the runs that have not begun: they stay in the
- * queue and start by themselves afterwards. A run that has begun goes on to its
- * end, and a test run is never held. The triggers use the same two conditions.
+ * The runs that are due, without the ones that are held. A run is held only while
+ * no worker has it, so one that is running when its workflow is paused goes on
+ * until it ends or has to wait.
  */
 const dueRuns = sql`
   FROM runs r
   JOIN workflows w ON w.id = r.workflow_id
   JOIN workspaces s ON s.id = r.workspace_id
   JOIN workflow_versions v ON v.id = r.workflow_version_id
-  WHERE ${isDue} AND (
-    r.started_at IS NOT NULL OR v.is_private
-    OR (w.paused_at IS NULL
-        AND (s.paid_until IS NULL OR s.paid_until > now())))`;
+  WHERE ${isDue} AND ${mayGoOn}`;
 
 /**
  * Picks runs in three steps: what is due, what the limits leave room for, and
@@ -186,10 +183,15 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
       runs.workflow_version_id AS "workflowVersionId"`;
 }
 
-/** The claim, checked in the same statement as whatever it protects. */
-const isHeldBy = ({ runId, workspaceId, workerId }: RunClaim) => sql`
-  r.id = ${runId}::uuid AND r.workspace_id = ${workspaceId}::uuid
-  AND r.claimed_by = ${workerId} AND r.status = 'running'`;
+/**
+ * The claim, checked in the same statement as whatever it protects. A worker that
+ * froze can take its own run again while its first copy still goes on. If the run
+ * was moved in between, the version tells the two apart.
+ */
+const isHeldBy = (claim: RunClaim) => sql`
+  r.id = ${claim.runId}::uuid AND r.workspace_id = ${claim.workspaceId}::uuid
+  AND r.claimed_by = ${claim.workerId} AND r.status = 'running'
+  AND r.workflow_version_id = ${claim.workflowVersionId}::uuid`;
 
 type RunRow = Omit<LoadedRun, "workflow" | "steps" | "split" | "approval"> & {
   document: unknown;
@@ -330,7 +332,10 @@ const saveCost = (costUsd: number) => sql`, saved_cost AS (
     DO UPDATE SET cost_usd = usage.cost_usd + excluded.cost_usd
 )`;
 
-/** Pauses a workflow when this failure and the ones just before it add up. */
+/**
+ * Pauses a workflow when this failure and the ones that ended just before it add
+ * up. Those from before a person resumed it no longer count.
+ */
 const pauseAfterFailures = sql`, paused_workflow AS (
   UPDATE workflows w SET paused_at = now(), pause_reason = 'failures'
   FROM mine JOIN workflow_versions own ON own.id = mine.workflow_version_id
@@ -342,7 +347,8 @@ const pauseAfterFailures = sql`, paused_workflow AS (
         WHERE r.workflow_id = mine.workflow_id AND r.id <> mine.id
           AND NOT v.is_private
           AND r.status IN ('succeeded', 'done_with_errors', 'failed')
-        ORDER BY r.created_at DESC
+          AND r.finished_at > coalesce(w.resumed_at, '-infinity')
+        ORDER BY r.finished_at DESC
         LIMIT ${limits.failuresInARowBeforePause - 1}
       ) last)
 )`;

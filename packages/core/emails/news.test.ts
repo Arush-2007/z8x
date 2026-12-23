@@ -71,6 +71,24 @@ test("the end of a plan is told in the workspace's time zone", () => {
   expect(text).toContain("01:30");
 });
 
+test("nobody is told that events are lost while a workflow is stopped", () => {
+  const kept = "are kept for 30 days, up to 1,000 for each workflow";
+  const at = new Date("2027-01-04T20:00:00Z");
+  const usage = { kind: "usage", runs: 1_600, runsPerMonth: 2_000 } as const;
+  const stopped: News[] = [
+    { ...failed, isPaused: true },
+    { ...usage, percent: 80 },
+    { ...usage, percent: 100 },
+    { kind: "plan-ends", at, timeZone: "UTC" },
+    { kind: "plan-ended", at, timeZone: "UTC" },
+  ];
+  for (const { text } of stopped.map(write)) {
+    expect(text).toContain(kept);
+    expect(text).not.toContain("lost");
+  }
+  expect(write(failed).text).not.toContain(kept);
+});
+
 test("a name that looks like HTML is only text, and a subject is one line", () => {
   const { subject, html } = write({
     ...failed,

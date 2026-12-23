@@ -8,8 +8,10 @@ export * from "./client";
 export * from "./connections/saved";
 export * from "./drafts";
 export * from "./emails";
+export * from "./kept-events";
 export * from "./members";
 export * from "./notices";
+export * from "./pausing";
 export * from "./plans";
 export * from "./run-answers";
 export * from "./run-history";
@@ -18,6 +20,7 @@ export * from "./run-steps";
 export { runAgain, type StartAnswer, stopRun } from "./runs-by-hand";
 export { readSamples, type StepSample } from "./samples";
 export * from "./step-names";
+export type { StoppedBecause } from "./stopped";
 export { triggerStore } from "./triggers";
 export {
   readTimeZone,

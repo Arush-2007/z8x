@@ -9,14 +9,20 @@ import { WorkflowFilter } from "./workflow-filter";
 export function RunFilters({
   filter,
   workflows,
+  hasKept,
 }: {
   filter: RunFilter;
   workflows: { id: string; name: string }[];
+  /** Kept events are rare, so most of the time nobody needs their filter. */
+  hasKept: boolean;
 }) {
+  const statuses = STATUSES.filter(
+    (status) => status !== "kept" || hasKept || filter.status === "kept",
+  );
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-border/70 bg-card/85 px-4 py-3 shadow-sm">
       <nav aria-label="Status" className="flex flex-wrap items-center gap-1.5">
-        {[null, ...STATUSES].map((status) => {
+        {[null, ...statuses].map((status) => {
           const isActive = filter.status === status;
           return (
             <Button

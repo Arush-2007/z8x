@@ -20,6 +20,7 @@ import {
 } from "../components/ui/card";
 import { useChange } from "../lib/use-change";
 import { runAgainAction, stopRunAction, tryAgainAction } from "./actions";
+import { EventButtons } from "./events/event-buttons";
 import type { RunView } from "./run-view";
 import { RunStatusIcon } from "./status-icon";
 import { StepRow } from "./step-row";
@@ -66,7 +67,15 @@ export function RunPage({
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                {!run.isOver && <StopButton run={run} />}
+                {run.event && (
+                  <EventButtons
+                    workflowId={run.workflow.id}
+                    runId={run.id}
+                    count={1}
+                    canRun={run.event.canRun}
+                  />
+                )}
+                {!run.isOver && !run.event && <StopButton run={run} />}
                 {run.canRunAgain && <RunAgainButton runId={run.id} />}
               </div>
             </div>
@@ -91,11 +100,13 @@ export function RunPage({
                 </Link>
               </Detail>
               <Detail title="Status">{run.statusName}</Detail>
+              {run.arrived && <Detail title="Arrived">{run.arrived}</Detail>}
               {run.started && <Detail title="Started">{run.started}</Detail>}
               {run.finished && (
                 <Detail title="Completed">{run.finished}</Detail>
               )}
               {run.duration && <Detail title="Duration">{run.duration}</Detail>}
+              {run.versions && <Detail title="Version">{run.versions}</Detail>}
               <Detail title="Run ID">{run.id}</Detail>
             </div>
 

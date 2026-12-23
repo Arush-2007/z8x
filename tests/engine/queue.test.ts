@@ -265,7 +265,7 @@ test("connections that go silent are replaced", async () => {
   await database.$disconnect();
 }, 20_000);
 
-test("runs of a stopped workflow are held, unless they have begun", async () => {
+test("runs of a stopped workflow are held, also the ones that have begun", async () => {
   const { runs } = t.adapters();
   const paused = await t.workspace();
   const unpaid = await t.workspace();
@@ -279,14 +279,19 @@ test("runs of a stopped workflow are held, unless they have begun", async () => 
     await make(unpaid),
     await make(unpaid, true),
   ];
-  const begun: string[] = [];
   for (const w of [a, b]) {
-    const [id = ""] = await t.start(w, [], 3);
-    await t.database().run.update({
-      where: { id },
-      data: { startedAt: new Date() },
+    const [asleep = "", crashed = ""] = await t.start(w, [], 3);
+    const update = (id: string, data: object) =>
+      t.database().run.update({
+        where: { id },
+        data: { startedAt: new Date(), ...data },
+      });
+    await update(asleep, { status: "waiting" });
+    // Its worker is gone, so nobody has it.
+    await update(crashed, {
+      status: "running",
+      claimExpiresAt: new Date(Date.now() - 1_000),
     });
-    begun.push(id);
   }
   const tests = await t.start(tried, [], 2);
   await t.database().workflow.update({
@@ -300,18 +305,18 @@ test("runs of a stopped workflow are held, unless they have begun", async () => 
   await setPaid(new Date(Date.now() - 1_000));
 
   expect(ids(await runs.claimRuns(settings)).toSorted()).toEqual(
-    [...begun, ...tests].toSorted(),
+    tests.toSorted(),
   );
   // The held ones took no place, and wait where they were.
   expect(await runs.claimRuns(settings)).toEqual([]);
-  expect(await t.database().run.count({ where: { status: "queued" } })).toBe(4);
+  expect(await t.database().run.count({ where: { status: "queued" } })).toBe(2);
 
   await t.database().workflow.update({
     where: { id: a.workflowId },
     data: { pausedAt: null, pauseReason: null },
   });
   await setPaid(new Date(Date.now() + 60_000));
-  expect(await runs.claimRuns(settings)).toHaveLength(4);
+  expect(await runs.claimRuns(settings)).toHaveLength(6);
 });
 
 test("a send that takes longer than the claim keeps its run", async () => {

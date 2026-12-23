@@ -7,6 +7,10 @@ type NewsOf<Kind extends News["kind"]> = Extract<News, { kind: Kind }>;
 
 const SWITCH_FOOTER = `There is at most one such email an hour about the same workflow. You can turn these emails off in Settings.`;
 
+/** What happens to the events that arrive `when` the workflows are stopped. */
+const kept = (when: string) =>
+  `Form answers, webhooks and sheet rows that arrive ${when} are kept for ${limits.daysEventsAreKept} days, up to ${number(limits.keptEventsPerWorkflow)} for each workflow. You then choose whether to run them.`;
+
 /** Writes the email about something the owner should know. */
 export function newsEmail(news: News, appUrl: string): EmailContent {
   const link = (path: string) => new URL(path, appUrl).href;
@@ -50,6 +54,7 @@ function workflowEmail(
   if (isPaused) {
     lines.push(
       `The workflow is paused now, because ${limits.failuresInARowBeforePause} runs in a row failed. Correct it and then resume it, or it will not start again.`,
+      kept("in the meantime"),
     );
   }
   if (hasStoppedLoop) {
@@ -118,11 +123,12 @@ function usageEmail(
     lines: isOver
       ? [
           `Your plan has ${all} runs a month. Your workflows do not start again before next month, or before you change your plan.`,
-          "What arrives until then is lost.",
+          kept("until then"),
         ]
       : [
           `Your workflows ran ${number(used)} times this month. Your plan has ${all} runs a month.`,
-          "When all are used, your workflows stop starting until next month, and what arrives until then is lost.",
+          "When all are used, your workflows do not start again before next month.",
+          kept("until then"),
         ],
     button: { label: "See your runs", url: link("/executions") },
     footer: "You get this email because this workspace is yours.",
@@ -145,20 +151,21 @@ function planEmail(
   const subject = isOver
     ? "Your plan has ended, and your workflows have stopped"
     : "Your plan ends soon";
-  // Not true any more once events are kept while a workflow is stopped.
-  const meanwhile =
-    "What arrives while they are stopped is lost, such as forms and webhooks, and scheduled times are skipped. Runs that already wait in the queue start by themselves once you have paid.";
+  const meanwhile = [
+    kept("while they are stopped"),
+    "Scheduled times are skipped. Runs that wait go on by themselves once you have paid.",
+  ];
   return emailContent({
     subject,
     heading: subject,
     lines: isOver
       ? [
           `Your plan ended on ${day}. None of your workflows start now.`,
-          meanwhile,
+          ...meanwhile,
         ]
       : [
           `Your plan ends on ${day}. If it is not paid by then, none of your workflows start any more.`,
-          meanwhile,
+          ...meanwhile,
         ],
     button: { label: "Open your workflows", url: link("/workflows") },
     footer: "You get this email because this workspace is yours.",

@@ -1,8 +1,9 @@
-import { limits } from "@z8x/core/limits";
 import { WORK_CHANNEL } from "./channels";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
+import { runsPerMonth, thisMonth } from "./month";
 import { RUN_CHANNEL } from "./runs/channel";
+import { hasWorker } from "./stopped";
 
 const { sql } = Prisma;
 
@@ -30,13 +31,10 @@ export async function addRunByHand(
     triggerData: Prisma.Sql;
   },
 ): Promise<StartAnswer | null> {
-  const month = sql`date_trunc('month', now() AT TIME ZONE 'UTC')::date`;
   const adding = database.$queryRaw<{ runId: string | null }[]>`
     WITH wanted AS (
-      SELECT w.id AS workflow_id, s.id AS workspace_id, coalesce(
-        (${JSON.stringify(limits.runsPerMonth)}::jsonb ->> s.plan)::int,
-        ${limits.runsPerMonth.basic}::int
-      ) AS per_month
+      SELECT w.id AS workflow_id, s.id AS workspace_id,
+        ${runsPerMonth} AS per_month
       FROM workflows w JOIN workspaces s ON s.id = w.workspace_id
       WHERE w.id = ${idOf(run.workflowId)}::uuid
         AND w.workspace_id = ${run.workspaceId}::uuid
@@ -44,7 +42,7 @@ export async function addRunByHand(
     -- The lock makes runs that are added together count one after another.
     used AS (
       SELECT runs FROM usage
-      WHERE month = ${month} AND workspace_id = ${run.workspaceId}::uuid
+      WHERE month = ${thisMonth} AND workspace_id = ${run.workspaceId}::uuid
       FOR UPDATE
     ),
     added AS (
@@ -58,7 +56,7 @@ export async function addRunByHand(
     ),
     counted AS (
       INSERT INTO usage (workspace_id, month, runs)
-      SELECT workspace_id, ${month}, 1 FROM added
+      SELECT workspace_id, ${thisMonth}, 1 FROM added
       ON CONFLICT (workspace_id, month) DO UPDATE SET runs = usage.runs + 1
     ),
     woken AS (SELECT pg_notify(${WORK_CHANNEL}, '') FROM added)
@@ -87,7 +85,9 @@ const isDeletedMeanwhile = (error: unknown) =>
 export async function runAgain(
   database: Database,
   { workspaceId, runId }: { workspaceId: string; runId: string },
-): Promise<StartAnswer | { result: "part-of-a-split" } | null> {
+): Promise<
+  StartAnswer | { result: "part-of-a-split" } | { result: "kept" } | null
+> {
   const id = idOf(runId);
   const old =
     id &&
@@ -98,9 +98,12 @@ export async function runAgain(
         workflowVersionId: true,
         startNode: true,
         parentRunId: true,
+        status: true,
       },
     }));
   if (!old) return null;
+  // The event itself still waits to be started. Otherwise it would run twice.
+  if (old.status === "kept") return { result: "kept" };
   // It continues in the middle of its parent, whose results it needs.
   if (old.parentRunId) return { result: "part-of-a-split" };
   return addRunByHand(database, {
@@ -112,6 +115,18 @@ export async function runAgain(
       WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid)`,
   });
 }
+
+/** The run `r` has not ended. An event that was kept is no run yet. */
+export const isOpen = sql`(
+  r.status IN ('queued', 'running', 'waiting', 'paused'))`;
+
+/** What stopping changes in a run `r`: see `stopRun`. */
+export const stopNow = sql`
+  stop_requested = true,
+  status = CASE WHEN ${hasWorker} THEN r.status ELSE 'stopped' END,
+  finished_at = CASE WHEN ${hasWorker} THEN NULL ELSE now() END,
+  claimed_by = CASE WHEN ${hasWorker} THEN r.claimed_by END,
+  claim_expires_at = CASE WHEN ${hasWorker} THEN r.claim_expires_at END`;
 
 /**
  * Asks a run to stop. A worker that has the run stops it after the step it is
@@ -125,17 +140,12 @@ export async function stopRun(
 ): Promise<"stopping" | "stopped" | "over" | null> {
   const isThisRun = sql`(
     r.id = ${idOf(runId)}::uuid AND r.workspace_id = ${workspaceId}::uuid)`;
-  const isHeld = sql`(r.status = 'running' AND r.claim_expires_at >= now())`;
   // If a worker takes the run at this moment, Postgres looks at the row again.
   const [answer] = await database.$queryRaw<{ status: string | null }[]>`
     WITH asked AS (
       UPDATE runs r SET
-        stop_requested = true,
-        status = CASE WHEN ${isHeld} THEN r.status ELSE 'stopped' END,
-        finished_at = CASE WHEN ${isHeld} THEN NULL ELSE now() END,
-        claimed_by = CASE WHEN ${isHeld} THEN r.claimed_by END,
-        claim_expires_at = CASE WHEN ${isHeld} THEN r.claim_expires_at END
-      WHERE ${isThisRun} AND r.status IN ('queued', 'running', 'waiting', 'paused')
+        ${stopNow}
+      WHERE ${isThisRun} AND ${isOpen}
       RETURNING r.id, r.status
     ),
     told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text) FROM asked)

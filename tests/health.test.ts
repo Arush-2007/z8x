@@ -89,6 +89,29 @@ test("a run that is free to start and waits over 30 seconds is a problem", async
   expect(await problems()).toEqual(stuck);
 });
 
+test("a held run is not a problem, but a test run that waits is", async () => {
+  await alive();
+  const { addRun, workflowId, workspaceId } = await makeWorkflow();
+  await database().workflow.update({
+    where: { id: workflowId },
+    data: { pausedAt: new Date(), pauseReason: "person" },
+  });
+  await addRun(waiting);
+  await addRun({ ...waiting, startedAt: secondsAgo(600) });
+  await addRun({ status: "running", claimExpiresAt: secondsAgo(40) });
+  await addRun({ ...waiting, status: "kept" });
+  expect(await problems()).toEqual([]);
+
+  const { versionId } = await publish(
+    database(),
+    { workspaceId, workflowId },
+    { form: { type: "google-form" } },
+    { isPrivate: true },
+  );
+  await addRun({ ...waiting, workflowVersionId: versionId });
+  expect(await problems()).toEqual(stuck);
+});
+
 test("a run whose worker died is free to start", async () => {
   await alive();
   const { addRun } = await makeWorkflow();

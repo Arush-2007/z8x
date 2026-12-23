@@ -1,6 +1,7 @@
 "use client";
 
-import { Loader2Icon, PauseIcon, PlayIcon } from "lucide-react";
+import type { ResumeChoice, ResumePlan } from "@z8x/adapters/postgres";
+import { CircleStopIcon, Loader2Icon, PauseIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "../../components/toast";
 import {
@@ -17,51 +18,133 @@ import { Button } from "../../components/ui/button";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu";
 import type { MenuProps } from "../../components/use-menu";
 import { useChange } from "../../lib/use-change";
-import { pauseAction } from "../actions";
 import { useEditor } from "../editor-context";
 import { useValue } from "../lib/value";
 import { usePublish } from "../use-publish";
-import { PAUSE_TEXTS } from "./texts";
+import {
+  cancelRunsAction,
+  pauseAction,
+  planResumeAction,
+  resumeAction,
+} from "./actions";
+import { PauseDialog, type Waiting } from "./pause-dialog";
+import { ResumeDialog } from "./resume-dialog";
+import { cancelledText, PAUSE_TEXTS, runs } from "./texts";
+
+type Question =
+  | { kind: "pause" }
+  | { kind: "cancel-runs" }
+  /** Before anything else, or a correction that is not published is forgotten. */
+  | { kind: "publish" }
+  | { kind: "resume"; plan: ResumePlan; isChanged: boolean };
 
 /** Pause and Resume, with the questions they ask first. */
 export function PauseMenu(props: MenuProps) {
   const { session } = useEditor();
+  const { workflowId } = session;
   const { pausedAt } = useValue(session.pause);
   const { isPublished, hasChanges } = useValue(session.publication);
-  const [question, setQuestion] = useState<"pause" | "resume" | null>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
   const { isPending, run } = useChange();
   const { isPublishing, publish, whyNot } = usePublish();
   const isBusy = isPending || isPublishing;
   const close = () => setQuestion(null);
 
-  const setPaused = (paused: boolean) =>
+  const pause = (waiting: Waiting) =>
     run(
-      () => pauseAction(session.workflowId, paused),
-      (pause) => {
-        session.pause.set({ ...session.pause.get(), ...pause });
-        toast.success(paused ? "Workflow paused" : "Workflow resumed");
+      () => pauseAction(workflowId, waiting),
+      ({ cancelled, ...changed }) => {
+        session.showPause(changed);
+        toast.success(
+          [
+            "Workflow paused.",
+            ...(cancelled ? [cancelledText(cancelled)] : []),
+          ].join(" "),
+        );
         close();
       },
+    );
+
+  const cancelHeld = () =>
+    run(
+      () => cancelRunsAction(workflowId),
+      (cancelled) => {
+        toast.success(cancelledText(cancelled));
+        close();
+      },
+    );
+
+  const resumeWith = async (choice: ResumeChoice) => {
+    const answer = await resumeAction(workflowId, choice);
+    if ("problem" in answer) return answer;
+    if (answer.result === "changed") {
+      setQuestion({ kind: "resume", plan: answer.plan, isChanged: true });
+      return {};
+    }
+    session.showPause(answer);
+    if (answer.result === "not-paused") {
+      toast.info("Somebody else has already resumed this workflow.");
+    } else {
+      const { continued, cancelled } = answer;
+      toast.success(
+        [
+          "Workflow resumed.",
+          ...(continued > 0
+            ? [`${runs(continued)} ${continued === 1 ? "goes" : "go"} on.`]
+            : []),
+          ...(cancelled > 0 ? [`${runs(cancelled)} cancelled.`] : []),
+        ].join(" "),
+      );
+    }
+    close();
+    return {};
+  };
+
+  /** Resumes at once if there is nothing to decide. */
+  const askAboutRuns = () =>
+    run(
+      async () => {
+        const { plan } = await planResumeAction(workflowId);
+        if (plan && (plan.held > 0 || plan.busy > 0)) {
+          setQuestion({ kind: "resume", plan, isChanged: false });
+          return {};
+        }
+        return resumeWith({
+          seen: plan?.seen ?? "",
+          able: "continue",
+          unable: "cancel",
+          busy: "wait",
+        });
+      },
+      () => {},
     );
 
   return (
     <>
       <AnchoredMenu {...props} label="More actions" align="end">
         {pausedAt ? (
-          <DropdownMenuItem
-            onClick={() =>
-              isPublished && hasChanges
-                ? setQuestion("resume")
-                : setPaused(false)
-            }
-          >
-            <PlayIcon />
-            Resume
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem
+              onClick={() =>
+                isPublished && hasChanges
+                  ? setQuestion({ kind: "publish" })
+                  : askAboutRuns()
+              }
+            >
+              <PlayIcon />
+              Resume
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => setQuestion({ kind: "cancel-runs" })}
+            >
+              <CircleStopIcon />
+              Cancel waiting runs
+            </DropdownMenuItem>
+          </>
         ) : (
           <DropdownMenuItem
             disabled={!isPublished}
-            onClick={() => setQuestion("pause")}
+            onClick={() => setQuestion({ kind: "pause" })}
           >
             <PauseIcon />
             Pause
@@ -74,37 +157,62 @@ export function PauseMenu(props: MenuProps) {
         )}
       </AnchoredMenu>
 
+      {question?.kind === "pause" && (
+        <PauseDialog isBusy={isBusy} onClose={close} onPause={pause} />
+      )}
+
+      {question?.kind === "resume" && (
+        <ResumeDialog
+          {...question}
+          workflowId={workflowId}
+          onPlan={(plan) =>
+            setQuestion((now) =>
+              now?.kind === "resume" ? { ...now, plan } : now,
+            )
+          }
+          hasChanges={hasChanges}
+          isBusy={isBusy}
+          onClose={close}
+          onResume={(choice) =>
+            run(
+              () => resumeWith(choice),
+              () => {},
+            )
+          }
+        />
+      )}
+
       <AlertDialog
-        open={question === "pause"}
+        open={question?.kind === "cancel-runs"}
         onOpenChange={(open) => !open && close()}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Pause this workflow?</AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <ul className="list-disc space-y-1 pl-4 text-left">
-                {PAUSE_TEXTS.effects.map((text) => (
-                  <li key={text}>{text}</li>
-                ))}
-              </ul>
+            <AlertDialogTitle>Cancel the waiting runs?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {PAUSE_TEXTS.cancelling} The workflow stays paused.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
-            <Button disabled={isBusy} onClick={() => setPaused(true)}>
+            <AlertDialogCancel disabled={isBusy}>Keep them</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={isBusy}
+              onClick={cancelHeld}
+            >
               {isBusy ? (
                 <Loader2Icon className="animate-spin" />
               ) : (
-                <PauseIcon />
+                <CircleStopIcon />
               )}
-              Pause
+              Cancel runs
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
       <AlertDialog
-        open={question === "resume"}
+        open={question?.kind === "publish"}
         onOpenChange={(open) => !open && close()}
       >
         <AlertDialogContent>
@@ -117,20 +225,13 @@ export function PauseMenu(props: MenuProps) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
-            <Button
-              variant="outline"
-              disabled={isBusy}
-              onClick={() => setPaused(false)}
-            >
+            <Button variant="outline" disabled={isBusy} onClick={askAboutRuns}>
               Resume without them
             </Button>
             <Button
               disabled={isBusy || whyNot !== null}
               onClick={() =>
-                publish({
-                  onPublished: () => setPaused(false),
-                  onRefused: close,
-                })
+                publish({ onPublished: askAboutRuns, onRefused: close })
               }
             >
               {isBusy ? <Loader2Icon className="animate-spin" /> : <PlayIcon />}

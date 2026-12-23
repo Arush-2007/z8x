@@ -294,6 +294,11 @@ test("a run whose sign-in expired says where to go, and tries again", async ({
   await expect(status(page, "Success")).toBeVisible();
 });
 
+const stopIsAsked = (database: Database, id: string) =>
+  expect
+    .poll(() => database.run.findUniqueOrThrow({ where: { id } }))
+    .toMatchObject({ stopRequested: true });
+
 test("Stop ends a run after the step it is working on", async ({
   signedIn,
   database,
@@ -312,9 +317,50 @@ test("Stop ends a run after the step it is working on", async ({
   await expect(step(page, "Step_held")).toBeVisible();
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+  // The button says so at once, also before the server knows.
+  await stopIsAsked(database, id);
   mayAnswer.resolve();
   await expect(status(page, "Stopped")).toBeVisible();
   await expect(page.getByText("Skipped (1)")).toBeVisible();
+});
+
+test("an answer that arrives late never hides that the run has stopped", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("late");
+  mayAnswer = Promise.withResolvers();
+  const workflow = await publishReal(
+    database,
+    await workspaceOf(database, "late"),
+    [post("held"), post("after")],
+    ["order > held", "held > after"],
+  );
+  const id = await addRun(database, workflow, orders(1));
+  await page.goto(`/executions/${id}`);
+  await expect(step(page, "Step_held")).toBeVisible();
+
+  // The answer to Stop has the page as it was before the run stopped.
+  const isStopped = Promise.withResolvers<void>();
+  await page.route(`**/executions/${id}`, async (route) => {
+    const response = await route.fetch();
+    await isStopped.promise;
+    await route.fulfill({ response });
+  });
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await stopIsAsked(database, id);
+  // Until the server has read the page.
+  await pause(500);
+  mayAnswer.resolve();
+  await expect(status(page, "Stopped")).toBeVisible();
+  isStopped.resolve();
+  await answered;
+  await expect(page.getByText("The run stops after the step")).toBeVisible();
+  await expect(status(page, "Stopped")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stopping…" })).toHaveCount(0);
 });
 
 test("the list follows a run, and the latest run of a workflow has a stream", async ({

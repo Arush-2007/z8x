@@ -13,7 +13,7 @@ import { database } from "../database";
 import type { StepState } from "../editor/step-states";
 import { formatDuration } from "./format-duration";
 import { stepStates } from "./step-states";
-import { HELD_BECAUSE, isOver, STATUS_NAMES } from "./words";
+import { eventNote, isOver, STATUS_NAMES, whyHeld } from "./words";
 
 /** One run as the browser shows it. All of it is text, so it needs no code there. */
 export interface RunView {
@@ -30,7 +30,12 @@ export interface RunView {
   /** It paused because a sign-in expired, and nothing else is open. */
   needsSignIn: boolean;
   canRunAgain: boolean;
-  /** Such as “5 minutes ago”. */
+  /** An event that waits for a person. Null for everything that is a run. */
+  event: { canRun: boolean } | null;
+  /** Such as “Started with version 3, went on with version 4”. */
+  versions: string | null;
+  /** When a kept event arrived, such as “5 minutes ago”. */
+  arrived: string | null;
   started: string | null;
   finished: string | null;
   duration: string | null;
@@ -127,7 +132,13 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
     isStopping: status === "running" && run.stopRequested,
     note: noteOf(run),
     needsSignIn,
-    canRunAgain: !run.isPart,
+    canRunAgain: !run.isPart && status !== "kept",
+    event: status === "kept" ? { canRun: !run.held && !run.isLost } : null,
+    versions:
+      run.firstVersion === null
+        ? null
+        : `Started with version ${run.firstVersion}, went on with version ${run.version}`,
+    arrived: status === "kept" ? ago(run.createdAt) : null,
     started: startedAt && ago(startedAt),
     finished: finishedAt && ago(finishedAt),
     duration:
@@ -142,8 +153,10 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
 
 const ago = (date: Date) => formatDistanceToNow(date, { addSuffix: true });
 
-function noteOf({ status, held, startedAt, wakeAt }: RunProgress) {
-  if (held) return HELD_BECAUSE[held];
+function noteOf(run: RunProgress) {
+  const { status, startedAt, wakeAt } = run;
+  const note = eventNote(run) ?? whyHeld(run);
+  if (note) return note;
   if (status !== "queued" || !startedAt || wakeAt <= new Date()) return null;
   return `A step will be tried again ${ago(wakeAt)}.`;
 }

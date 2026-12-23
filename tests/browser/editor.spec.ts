@@ -344,7 +344,7 @@ test("pausing says what it does, and resuming offers to publish", async ({
   await pick("Pause");
   const question = page.getByRole("alertdialog");
   await expect(question).toContainText(
-    "Form answers and sheet rows that arrive while you have paused it are not kept.",
+    "Form answers, webhooks and sheet rows that arrive while you have paused it are not kept.",
   );
   await question.getByRole("button", { name: "Pause" }).click();
   await expect(page.getByText("This workflow is paused")).toBeVisible();
@@ -380,6 +380,7 @@ test("pausing says what it does, and resuming offers to publish", async ({
   });
   await page.reload();
   await expect(page.getByText("failures in a row")).toBeVisible();
+  await expect(page.getByText("are kept for 30 days")).toBeVisible();
 });
 
 test("says how to try a workflow that needs a real event", async ({

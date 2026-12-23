@@ -5,6 +5,7 @@ import {
   CirclePauseIcon,
   CircleStopIcon,
   ClockIcon,
+  InboxIcon,
   Loader2Icon,
   XCircleIcon,
 } from "lucide-react";
@@ -28,6 +29,8 @@ export function RunStatusIcon({ status }: { status: RunStatus }) {
       return (
         <CircleStopIcon className="size-5 shrink-0 text-muted-foreground" />
       );
+    case "kept":
+      return <InboxIcon className="size-5 shrink-0 text-amber-600" />;
     default:
       return <ClockIcon className="size-5 shrink-0 text-muted-foreground" />;
   }

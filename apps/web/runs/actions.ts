@@ -38,6 +38,10 @@ export async function runAgainAction(
         problem:
           "This month's runs are used up. New runs can start next month.",
       };
+    case "kept":
+      return {
+        problem: "This event has not run yet. Run it or discard it.",
+      };
     case "part-of-a-split":
       return {
         problem:

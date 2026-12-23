@@ -7,21 +7,27 @@ import {
 } from "@z8x/core/contracts";
 import type { Database } from "./client";
 import { Prisma, type RunStatus } from "./generated/client";
+import { canStart } from "./kept-events";
 import { idOf } from "./runs-by-hand";
+import {
+  hasWorker,
+  isUnusedEvent,
+  mayGoOn,
+  type StoppedBecause,
+  stoppedBecause,
+} from "./stopped";
 
 export type { RunStatus } from "./generated/client";
 
 const { sql } = Prisma;
-
-/** Why a run stays in the queue: a person or ten failures paused it, or the plan has ended. */
-export type Held = "person" | "failures" | "unpaid";
 
 export interface RunSummary {
   id: string;
   workflowId: string;
   workflowName: string;
   status: RunStatus;
-  held: Held | null;
+  /** Why it may not go on now, although no worker has it. */
+  held: StoppedBecause | null;
   /** Started to try a draft. */
   isTest: boolean;
   createdAt: Date;
@@ -45,11 +51,22 @@ export interface StepProgress {
   unsure: number;
 }
 
+/** Why an event was kept: its workflow was stopped, or the month was used up. */
+export type KeptBecause = "failures" | "unpaid" | "limit";
+
 export interface RunProgress extends RunSummary {
   versionId: string;
   /** Null when the caller said that it already has this version. */
   document: PublishedWorkflow | null;
   startStepId: string;
+  /** The number of its version. */
+  version: number;
+  /** The one it began with, if it went on with a newer version after a pause. */
+  firstVersion: number | null;
+  /** Why its event did not start it at once. It says so also after it ran. */
+  keptBecause: KeptBecause | null;
+  /** An event that was kept, but the step that it started no longer exists. */
+  isLost: boolean;
   /** A run made by a split cannot be run again alone. */
   isPart: boolean;
   stopRequested: boolean;
@@ -67,11 +84,9 @@ export type RunPlace = { workspaceId: string } & (
 
 /** Held in the same cases in which the queue leaves a run out: see `dueRuns`. */
 const held = sql`CASE
-  WHEN r.status <> 'queued' OR r.started_at IS NOT NULL OR v.is_private THEN NULL
-  WHEN w.paused_at IS NOT NULL THEN
-    CASE WHEN w.pause_reason IN ('failures', 'unpaid')
-      THEN w.pause_reason ELSE 'person' END
-  WHEN s.paid_until <= now() THEN 'unpaid' END`;
+  WHEN r.status IN ('queued', 'waiting', 'running', 'kept')
+    AND NOT ${hasWorker} AND NOT ${mayGoOn}
+  THEN ${stoppedBecause} END`;
 
 const summary = sql`r.id::text, r.workflow_id::text AS "workflowId",
   w.name AS "workflowName", r.status::text AS status, ${held} AS held,
@@ -84,8 +99,9 @@ const joined = sql`
   JOIN workflow_versions v ON v.id = r.workflow_version_id`;
 
 const latestOf = (workflowId: Prisma.Sql) => sql`(
-  SELECT last.id FROM runs last WHERE last.workflow_id = ${workflowId}
-  ORDER BY last.created_at DESC, last.id DESC LIMIT 1)`;
+  SELECT r.id FROM runs r
+  WHERE r.workflow_id = ${workflowId} AND NOT ${isUnusedEvent}
+  ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`;
 
 // ------------------------------------------------------------------ The list
 
@@ -155,7 +171,7 @@ export async function runStats(
         count(*) FILTER (WHERE r.status = 'running')::int AS running,
         (extract(epoch FROM avg(r.finished_at - r.started_at)
           FILTER (WHERE r.status = 'succeeded')) * 1000)::float8 AS "averageMs"
-      FROM runs r WHERE ${isRecent}`,
+      FROM runs r WHERE ${isRecent} AND NOT ${isUnusedEvent}`,
     // The name comes from the latest version in which the step failed.
     database.$queryRaw<RunStats["failing"]>`
       WITH failing AS (
@@ -222,7 +238,9 @@ export async function readRunProgress(
       })[];
     })[]
   >`
-    SELECT ${summary}, v.id::text AS "versionId",
+    SELECT ${summary}, v.id::text AS "versionId", v.number AS version,
+      r.first_version AS "firstVersion", r.kept_because AS "keptBecause",
+      r.status = 'kept' AND NOT ${canStart(sql`r`)} AS "isLost",
       CASE WHEN v.id IS DISTINCT FROM ${knownVersionId}::uuid
         THEN v.document END AS document,
       r.start_node AS "startStepId", r.parent_run_id IS NOT NULL AS "isPart",

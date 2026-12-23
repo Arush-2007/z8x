@@ -145,7 +145,9 @@ test("a cell that changes back and forth starts a run every time", async () => {
   expect(
     runs.map((run) => (run.triggerData as { cells: Json }[])[0]?.cells),
   ).toEqual(["New", "Called", "New", "Called"].map((B2) => ({ B2 })));
-});
+  // The loop looks once a second, so four looks take more than four of the usual
+  // five, and a busy computer may need one more.
+}, 15_000);
 
 test("ten triggers of several workflows share one check and one look", async () => {
   const sheet = await makeSheet();
@@ -302,7 +304,7 @@ test("another workspace's change to the same sheet does not count as one's own",
   expect(await started(scope)).toMatchObject([{ depth: 0 }]);
 });
 
-test("what changes while a workflow is paused starts nothing, also later", async () => {
+test("what changes while a person has paused a workflow starts nothing, also later", async () => {
   const sheet = await makeSheet();
   const scope = await sheet.publish();
   const pause = (pausedAt: Date | null) =>
@@ -327,12 +329,61 @@ test("what changes while a workflow is paused starts nothing, also later", async
   expect(await started(scope)).toMatchObject([{ triggerData: [{ row: "3" }] }]);
 });
 
-test("nothing is looked at for an expired workspace", async () => {
-  const sheet = await makeSheet({ paidUntil: new Date(Date.now() - 1) });
-  await sheet.publish();
+test("what changes after ten failures or without a plan is kept", async () => {
+  const sheet = await makeSheet();
+  const failing = await sheet.publish();
+  const going = await sheet.publish();
+  await database().workflow.update({
+    where: { id: failing.workflowId },
+    data: { pausedAt: new Date(), pauseReason: "failures" },
+  });
   startLoop(database(), nodes);
   await sheet.look();
-  expect(look).not.toHaveBeenCalled();
+  sheet.write({ B2: "one" });
+  await sheet.look();
+  expect(await started(failing)).toMatchObject([
+    { status: "kept", keptBecause: "failures", triggerData: [{ row: "2" }] },
+  ]);
+  expect(await started(going)).toMatchObject([{ status: "queued" }]);
+
+  await database().workspace.update({
+    where: { id: sheet.workspaceId },
+    data: { paidUntil: new Date(Date.now() - 1) },
+  });
+  sheet.write({ B3: "two" });
+  await sheet.look();
+  expect(await started(failing)).toHaveLength(2);
+  expect(await started(going)).toMatchObject([
+    { status: "queued" },
+    { status: "kept", keptBecause: "unpaid", triggerData: [{ row: "3" }] },
+  ]);
+});
+
+test("an expired workspace is looked at for as long as events are kept", async () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+  const sheet = await makeSheet({
+    paidUntil: daysAgo(limits.daysEventsAreKept - 1),
+  });
+  const scope = await sheet.publish();
+  startLoop(database(), nodes);
+  await sheet.look();
+  expect(look).toHaveBeenCalledTimes(1);
+
+  const setPaid = (paidUntil: Date) =>
+    database().workspace.update({
+      where: { id: sheet.workspaceId },
+      data: { paidUntil },
+    });
+  await setPaid(daysAgo(limits.daysEventsAreKept + 1));
+  sheet.write({ B2: "nobody looks" });
+  await sheet.look();
+  expect(look).toHaveBeenCalledTimes(1);
+  expect((await sheet.row()).snapshot).toBeNull();
+
+  // It begins anew, so a month of changes does not arrive at once.
+  await setPaid(daysAgo(-30));
+  await sheet.look();
+  expect(await started(scope)).toEqual([]);
 });
 
 test("two workers never take the same check, and at most two per connection", async () => {

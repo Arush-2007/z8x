@@ -3,7 +3,6 @@
 import {
   publishDraft,
   renameWorkflow,
-  setPaused,
   startTestRun,
 } from "@z8x/adapters/postgres";
 import type { DraftProblem } from "@z8x/core/references";
@@ -60,14 +59,6 @@ export async function testRunAction(
     default:
       return { problem: TEST_RUN_TEXTS[answer.result] };
   }
-}
-
-export async function pauseAction(
-  workflowId: string,
-  paused: boolean,
-): Promise<Outcome<{ pausedAt: Date | null; pauseReason: string | null }>> {
-  const scope = await scopeOf(workflowId);
-  return (await setPaused(database(), scope, paused === true)) ?? NOT_FOUND;
 }
 
 export async function renameAction(

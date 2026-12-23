@@ -13,8 +13,11 @@ export function useLiveRun(
   first: RunView,
 ): RunView | null {
   const [run, setRun] = useState<RunView | null>(first);
-  // The page was read again after a change, which may be the last there is.
-  useEffect(() => setRun(first), [first]);
+  // The page was read again after a change. While the run goes on, the stream
+  // tells of that too, and may already have told of something newer.
+  useEffect(() => {
+    if (first.isOver) setRun(first);
+  }, [first]);
   useEffect(
     () => (address === null ? undefined : watchRun(address, setRun)),
     [address],

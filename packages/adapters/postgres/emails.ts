@@ -10,7 +10,7 @@ import type { Database } from "./client";
 import { Prisma } from "./generated/client";
 import { toPostgresJson } from "./runs/json";
 import { withNames } from "./step-names";
-import { isActive } from "./triggers/add-runs";
+import { isListening } from "./triggers/add-runs";
 
 const { sql } = Prisma;
 
@@ -169,7 +169,7 @@ const watching = sql`
   FROM triggers t
   JOIN workflows w ON w.id = t.workflow_id
   JOIN workspaces s ON s.id = t.workspace_id
-  WHERE t.check_id = c.id AND ${isActive}`;
+  WHERE t.check_id = c.id AND ${isListening}`;
 
 /** An expired sign-in or a wrong setting does not pass by itself. */
 const isUntoldCheck = sql`(
@@ -198,7 +198,10 @@ async function workflowNews(tx: Transaction): Promise<Found[]> {
     }[]
   >`
     WITH told AS (
-      UPDATE runs r SET told_at = now() WHERE ${isUntoldRun}
+      UPDATE runs r SET told_at = now()
+      -- By id, as everything that changes several runs at once.
+      WHERE r.id IN (
+        SELECT r.id FROM runs r WHERE ${isUntoldRun} ORDER BY r.id FOR UPDATE)
       RETURNING r.id, r.workflow_id, r.workflow_version_id, r.status,
         coalesce(r.finished_at, r.started_at, r.created_at) AS at
     )
