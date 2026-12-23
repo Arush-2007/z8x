@@ -39,6 +39,7 @@ services:
       WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
       SIGN_UP_EMAILS: ${SIGN_UP_EMAILS:?}
+      HOW_TO_PAY: ${HOW_TO_PAY:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_PICKER_KEY: ${GOOGLE_PICKER_KEY:-}
@@ -61,10 +62,16 @@ services:
   worker:
     <<: [*every-program, *database-certificate]
     image: z8x-worker:${VERSION:?}
+    # Many heavy runs at once can need more memory than the server has. Then only
+    # the worker ends and starts again, and the website stays. For 4 GB, and 2 GB
+    # of swap: what goes over the first limit is swapped out.
+    mem_limit: 2500m
+    memswap_limit: 4g
     # It saves its runs and hands them over. A longer wait only delays a deploy.
     stop_grace_period: 60s
     environment:
       <<: *database
+      NODE_OPTIONS: --max-old-space-size=2000
       BETTER_AUTH_URL: https://app.${DOMAIN}
       RESEND_API_KEY: ${RESEND_API_KEY:?}
       EMAIL_FROM: ${EMAIL_FROM:?}
@@ -76,6 +83,14 @@ services:
       FILES_ENDPOINT: ${FILES_ENDPOINT:-}
       FILES_KEY_ID: ${FILES_KEY_ID:-}
       FILES_SECRET_KEY: ${FILES_SECRET_KEY:-}
+
+  # The owner's commands about plans and payments, which are in the worker's image.
+  owner:
+    <<: *database-certificate
+    image: z8x-worker:${VERSION:?}
+    profiles: [once]
+    networks: [inside]
+    environment: *database
 
   # Copies the database every night. `manage.sh` also uses it for single tasks.
   backup:

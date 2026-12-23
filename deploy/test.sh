@@ -278,6 +278,16 @@ docker tag z8x-test/worker z8x-worker:v1
 ./manage.sh restart >log 2>&1 || wrong "$(details)"
 runs "After that, a restart mends it" v1
 
+worker=$(docker ps --quiet --filter label=com.docker.compose.service=worker)
+# As the server does when the worker takes too much memory.
+sudo kill -9 "$(docker inspect --format '{{.State.Pid}}' "$worker")"
+same "Without the worker, the website answers" "$(ask app.localhost /login)" 200
+for _ in $(seq 30); do
+  [ "$(docker inspect --format '{{.RestartCount}} {{.State.Status}}' "$worker")" != "1 running" ] || break
+  sleep 1
+done
+runs "The worker comes back by itself" v1
+
 echo "What everybody can read on GitHub"
 bring v12
 instead worker v12 'CMD ["node", "-e", "console.log(\"secret-host.example.com\"); process.exit(1)"]'
@@ -285,9 +295,17 @@ release_fails "A worker that writes a name" v12 "did not start. Version v1 runs 
 says secret-host "$(details 300)"
 same "GitHub does not show it, nor the database" "$(grep -cE "secret-host|15433|$HOST|postgres" log || true)" 0
 
+echo "Plans and payments"
+query z8x "INSERT INTO users (id, name, email, updated_at) VALUES ('one', 'One', 'one@example.com', now())" >/dev/null
+query z8x "WITH workshop AS (INSERT INTO workspaces (name) VALUES ('Workshop') RETURNING id)
+  INSERT INTO members (workspace_id, user_id) SELECT id, 'one' FROM workshop" >/dev/null
+printf '%s\n' one@ 1 basic 2099-01-31 yes | ./manage.sh plan:set >log 2>&1 || wrong "$(cat log)"
+says "Then: Basic, until 1 February 2099" "$(cat log)"
+printf '%s\n' one@ 1 basic 2000 1 UPI-1 "" yes | ./manage.sh payment:add >log 2>&1 || wrong "$(cat log)"
+same "Both are saved" "$(query z8x "SELECT plan, paid_until > '2099-02-01', (SELECT count(*) FROM payments) FROM workspaces")" "basic|t|1"
+
 echo "Backups"
 says "There is no backup yet" "$(./manage.sh status)"
-query z8x "INSERT INTO users (id, name, email, updated_at) VALUES ('one', 'One', 'one@example.com', now())" >/dev/null
 ./manage.sh backup now >log 2>&1 || wrong "$(cat log)"
 says "It holds 1 people" "$(cat log)"
 ok "A backup is made and tried"

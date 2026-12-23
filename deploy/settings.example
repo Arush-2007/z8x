@@ -18,6 +18,11 @@ BETTER_AUTH_SECRET=''
 # Who may sign up: email addresses with commas between them, or * for everyone.
 SIGN_UP_EMAILS=''
 
+# What customers see at Settings > Plan under "How to pay", such as the prices and
+# your UPI address. It may have several lines, but no single quote. Without it, they are
+# told to ask you.
+HOW_TO_PAY=''
+
 # The database: postgresql://user:password@host:port/name, and nothing after the
 # name. The certificate that the host gives with it goes into database-ca.crt.
 DATABASE_URL=''
