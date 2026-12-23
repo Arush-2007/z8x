@@ -24,8 +24,11 @@ export async function readMark(
   const [id, signature] = mark?.split(".") ?? [];
   if (!id || !signature) return null;
   const right = await sign(id, email);
-  if (!right || signature.length !== right.length) return null;
-  const isRight = timingSafeEqual(Buffer.from(signature), Buffer.from(right));
+  if (!right) return null;
+  // Compared as bytes: a letter such as "é" has two, and the lengths must be equal.
+  const [given, wanted] = [Buffer.from(signature), Buffer.from(right)];
+  const isRight =
+    given.length === wanted.length && timingSafeEqual(given, wanted);
   return isRight ? id : null;
 }
 
