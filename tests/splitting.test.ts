@@ -424,3 +424,51 @@ test("held runs of a split move to a newer version, unless what is behind them c
     ),
   });
 });
+
+test("a split that led nowhere makes a run of every item once a newer version goes on after it", async () => {
+  const { sent, answer } = outside();
+  t.work(answer);
+  const w = await publishReal(
+    t.db(),
+    await t.workspace(),
+    [split, ["sleep", "wait", { amount: 1 }], send("ship", { n: number })],
+    ["order > split", "order > sleep", "sleep > ship"],
+  );
+  const runId = await t.start(w, orders(50));
+  await until(async () => (await t.run(runId)).status === "waiting");
+  await publishChanged(w, ({ lines }) => {
+    for (const line of lines) if (line.to === "ship") line.from = "split";
+  });
+  const plan = await planResume(t.db(), w);
+  expect(plan?.groups).toMatchObject([{ runs: 1, canMove: true }]);
+  await resumeWorkflow(t.db(), w, {
+    seen: plan?.seen ?? "",
+    able: "continue",
+    unable: "cancel",
+    busy: "wait",
+  });
+  await t.wakeNow(runId);
+  await allEnded(runId);
+  expect(await parts(runId)).toHaveLength(50);
+  expect(new Set(sent).size).toBe(50);
+});
+
+test("a worker that dies too often in a run of a split blames the step, not the split", async () => {
+  const w = await publishReal(
+    t.db(),
+    await t.workspace(),
+    [split, ["sleep", "wait", { amount: 1 }], send("ship", { n: number })],
+    ["order > split", "split > sleep", "sleep > ship"],
+  );
+  t.work();
+  const runId = await t.start(w, orders(1));
+  await until(async () => (await parts(runId))[0]?.status === "waiting");
+  const id = (await parts(runId))[0]?.id ?? "";
+  await t.db().run.update({ where: { id }, data: { attempts: 9 } });
+  await t.wakeNow(id);
+  await t.ended(id);
+  expect((await t.run(id)).status).toBe("failed");
+  expect(await t.db().runStep.findMany({ where: { runId: id } })).toMatchObject(
+    [{ nodeId: "sleep", status: "failed" }],
+  );
+});

@@ -1009,7 +1009,12 @@ test("a run that keeps breaking its worker fails in the end", async () => {
   work({ nodes: testNodes() });
   await t.settled([id]);
   expect((await t.run(id)).status).toBe("failed");
-  expect((await t.steps(id))[0]?.error).toMatchObject({
-    message: "The worker stopped 5 times while it was running this step",
-  });
+  expect(await t.steps(id)).toMatchObject([
+    {
+      nodeId: "pass",
+      error: {
+        message: "The worker stopped 5 times while it was running this step",
+      },
+    },
+  ]);
 });

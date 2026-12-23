@@ -58,7 +58,7 @@ export default defineNode({
         ),
     })
     .describe(
-      "Pause the run until you have read a text and approved or rejected it. You get an email with a link, and find the question in the bell and on the page of the run. Other paths of the run that are not done yet wait too. If several items arrive, they are one question with a text for each.",
+      "Pause the run until you have read a text and approved or rejected it. You get an email with a link, and find the question in the bell and on the page of the run. Other paths of the run that are not done yet wait too. If several items arrive, they get one answer together, and you see the question and the text of each.",
     ),
   output: z.object({
     text: z.string().meta(shown({ title: "Text, as you approved it" })),
@@ -72,9 +72,18 @@ export default defineNode({
   run: ({ items, resumed }) => {
     if (resumed?.after !== "ask") {
       const [first] = items;
+      const title = first?.input.question ?? "";
+      const isSame = items.every(({ input }) => input.question === title);
+      // One answer counts for all, so nobody may think that it is only for one.
       const content: Question = {
-        title: first?.input.question ?? "",
-        texts: items.map(({ key, input }) => ({ key, text: input.text })),
+        title: isSame
+          ? title
+          : `${items.length} questions with one answer, the first: ${title}`,
+        texts: items.map(({ key, input }) => ({
+          key,
+          text: input.text,
+          ...(!isSame && { title: input.question }),
+        })),
       };
       const days = first?.input.days ?? 0;
       return {

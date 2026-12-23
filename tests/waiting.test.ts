@@ -168,6 +168,27 @@ test("goes on with the texts as the person changed them", async () => {
   );
 });
 
+test("shows every question when one answer counts for several", async () => {
+  t.work(outside().answer);
+  const w = await publishReal(
+    t.db(),
+    await t.workspace(),
+    [
+      [
+        "check",
+        "approval",
+        { question: "Send @<order.body.number>@?", text: "Offer" },
+      ],
+    ],
+    ["order > check"],
+  );
+  const { scope } = await asked({ ...w, days: 7 }, 3);
+  expect((await readApproval(t.db(), scope))?.question).toMatchObject({
+    title: "3 questions with one answer, the first: Send 1?",
+    texts: [{ title: "Send 1?" }, { title: "Send 2?" }, { title: "Send 3?" }],
+  });
+});
+
 test("takes the other way after a no, or when nobody answers", async () => {
   const { sent, answer } = outside();
   t.work(answer);

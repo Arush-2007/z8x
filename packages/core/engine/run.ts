@@ -159,7 +159,13 @@ class Run {
     let current: PlannedStep | undefined;
     try {
       if (this.loaded.attempts > settings.crashesPerRun) {
-        current = this.plan.find(({ step }) => !this.isDone(step.id));
+        // The start did its work before this run began. It is named only if all
+        // others are done, so that the reason is never lost.
+        const { startStepId } = this.loaded;
+        current =
+          this.plan.find(
+            ({ step }) => step.id !== startStepId && !this.isDone(step.id),
+          ) ?? this.plan[0];
         return await this.failAt(
           current,
           `The worker stopped ${settings.crashesPerRun} times while it was running this step`,
@@ -313,8 +319,13 @@ class Run {
       const items = given.map(({ data }) => data);
       const isUsed =
         this.workflow.usedBy[step.id] !== undefined || this.splits.has(step.id);
+      // A split is always kept whole. If the run moves to a version in which more
+      // comes after it, a run is made from every one of its items.
       const inBrief =
-        node.sideEffect === "none" && !isUsed && status !== "waiting";
+        node.sideEffect === "none" &&
+        !isUsed &&
+        !node.splits &&
+        status !== "waiting";
       const output = inBrief
         ? asSample(items)
         : await inFull(items, step.id, this.files);

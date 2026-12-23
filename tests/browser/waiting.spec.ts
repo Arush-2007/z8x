@@ -29,7 +29,10 @@ test("a person finds a question in the bell, changes the text and approves it", 
       [
         "check",
         "approval",
-        { question: "Send this offer?", text: "Offer @<order.body.number>@" },
+        {
+          question: "Send offer @<order.body.number>@?",
+          text: "Offer @<order.body.number>@",
+        },
       ],
       [
         "offer",
@@ -51,8 +54,9 @@ test("a person finds a question in the bell, changes the text and approves it", 
   await page.getByRole("button", { name: "Notifications" }).click();
   await page.getByRole("link", { name: /Offers asks you/ }).click();
   await expect(
-    page.getByRole("heading", { name: "Send this offer?" }),
+    page.getByRole("heading", { name: /^2 questions with one answer/ }),
   ).toBeVisible();
+  await expect(page.getByLabel("Send offer 2?")).toHaveValue("Offer 2");
   // Another tab, or a mail scanner, only looks.
   const other = await page.context().newPage();
   await other.goto(page.url());
@@ -60,7 +64,7 @@ test("a person finds a question in the bell, changes the text and approves it", 
     { answer: null },
   );
 
-  const first = page.getByLabel("Text 1 of 2");
+  const first = page.getByLabel("Send offer 1?");
   await expect(first).toHaveValue("Offer 1");
   await first.fill("");
   await expect(page.getByRole("button", { name: "Approve" })).toBeDisabled();

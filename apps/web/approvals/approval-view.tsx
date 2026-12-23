@@ -13,7 +13,6 @@ import { ApprovalForm } from "./approval-form";
 
 export function ApprovalView({ approval }: { approval: Approval }) {
   const { state, question, workflowName } = approval;
-  const texts = question.texts.map(({ text }) => text);
   return (
     <Card className="rounded-md shadow-none">
       <CardHeader>
@@ -34,14 +33,15 @@ export function ApprovalView({ approval }: { approval: Approval }) {
       <CardContent className="space-y-4">
         <p className="rounded-md bg-muted p-4 text-sm">{noteOf(approval)}</p>
         {state === "open" ? (
-          <ApprovalForm approvalId={approval.id} asked={texts} />
+          <ApprovalForm approvalId={approval.id} asked={question.texts} />
         ) : (
           <ul className="space-y-2">
-            {question.texts.map(({ key, text }) => (
+            {question.texts.map(({ key, text, title }) => (
               <li
                 key={key}
                 className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm"
               >
+                {title && <p className="font-medium">{title}</p>}
                 {text}
               </li>
             ))}
@@ -52,13 +52,17 @@ export function ApprovalView({ approval }: { approval: Approval }) {
   );
 }
 
-function noteOf({ state, expiresAt, answeredAt }: Approval): string {
+function noteOf({ state, question, expiresAt, answeredAt }: Approval): string {
   const when = answeredAt
     ? ` ${formatDistanceToNow(answeredAt, { addSuffix: true })}`
     : "";
   switch (state) {
     case "open":
-      return `Read it, change it if you like, and then approve or reject it. If nobody answers in the next ${formatDistanceToNowStrict(expiresAt)}, the run goes on as if you had rejected it.`;
+      return `${
+        question.texts.length === 1
+          ? "Read it, change it if you like, and then approve or reject it."
+          : `Read all ${question.texts.length} texts, and change them if you like. Your answer counts for all of them.`
+      } If nobody answers in the next ${formatDistanceToNowStrict(expiresAt)}, the run goes on as if you had rejected it.`;
     case "approved":
       return `This was approved${when}, as you see it here.`;
     case "rejected":

@@ -1,5 +1,6 @@
 "use client";
 
+import type { Question } from "@z8x/core/engine";
 import { CheckIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "../components/toast";
@@ -15,9 +16,9 @@ export function ApprovalForm({
   asked,
 }: {
   approvalId: string;
-  asked: string[];
+  asked: Question["texts"];
 }) {
-  const [texts, setTexts] = useState(asked);
+  const [texts, setTexts] = useState(() => asked.map(({ text }) => text));
   const { isPending, run } = useChange();
   const isEmpty = texts.some((text) => text.trim() === "");
   return (
@@ -36,7 +37,9 @@ export function ApprovalForm({
         return (
           // The list never changes, only the texts in it.
           <div key={id} className="space-y-2">
-            <Label htmlFor={id}>{nameOf(index, texts.length)}</Label>
+            <Label htmlFor={id} className="min-w-0 break-words leading-normal">
+              {asked[index]?.title ?? nameOf(index, texts.length)}
+            </Label>
             <Textarea
               id={id}
               value={text}
