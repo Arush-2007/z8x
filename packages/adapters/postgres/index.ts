@@ -20,6 +20,11 @@ export * from "./run-listener";
 export * from "./run-steps";
 export { runAgain, type StartAnswer, stopRun } from "./runs-by-hand";
 export { readSamples, type StepSample } from "./samples";
+export {
+  countSignInTry,
+  forgetSignInTries,
+  readSavedPassword,
+} from "./sign-in-tries";
 export * from "./step-names";
 export type { StoppedBecause } from "./stopped";
 export { triggerStore } from "./triggers";

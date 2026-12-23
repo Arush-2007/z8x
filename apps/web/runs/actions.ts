@@ -7,6 +7,7 @@ import {
   tryAgain,
   type UnsureAnswer,
 } from "@z8x/adapters/postgres";
+import { limits } from "@z8x/core/limits";
 import { refresh } from "next/cache";
 import { requireWorkspace } from "../auth/workspace";
 import { database } from "../database";
@@ -46,6 +47,10 @@ export async function runAgainAction(
       return {
         problem:
           "This run is part of a larger one, so it cannot run again alone. Re-run the first one instead.",
+      };
+    case "too-old":
+      return {
+        problem: `This run ended more than ${limits.daysRunsAreKept} days ago. It will be deleted soon, so it cannot run again.`,
       };
   }
 }

@@ -84,6 +84,19 @@ export interface OwnChange {
   depth: number;
 }
 
+/** A run that ended long ago. */
+export interface OldRun {
+  workspaceId: string;
+  runId: string;
+  finishedAt: Date;
+  /**
+   * The run and all that was made from it, by splits or because a person repeated
+   * it. They need each other, so they are deleted together, in this order. Null
+   * while one of them has not ended long enough ago.
+   */
+  family: string[] | null;
+}
+
 export interface Health {
   /** Null when no worker has ever run. */
   secondsSinceWorkerWasAlive: number | null;
@@ -201,10 +214,21 @@ export interface TriggerStore {
   workerAlive(workerId: string): Promise<void>;
 
   /**
-   * Deletes old workers, old `own_changes`, events that were kept too long, and
-   * checks that nothing watches.
+   * Deletes old workers, old `own_changes`, old tries to sign in, events that
+   * were kept too long, and checks that nothing watches.
    */
   removeOld(): Promise<void>;
+
+  /**
+   * Runs that ended more than `daysRunsAreKept` ago, the oldest first. The ones
+   * that were made from another run are in its `family`.
+   *
+   * @param after the last one of the look before
+   */
+  oldRuns(look: { after: OldRun | null; atMost: number }): Promise<OldRun[]>;
+
+  /** Deletes runs with their steps. */
+  deleteRuns(runIds: string[]): Promise<void>;
 
   health(options: { waitingTooLongMs: number }): Promise<Health>;
 }
