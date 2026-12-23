@@ -51,6 +51,7 @@ const condition = {
 };
 
 const fullSettings: Record<string, JsonObject> = {
+  ai: { model: "better", role: "", prompt: "Thank @<id-1.name>@" },
   approval: { question: "Send it?", text: "Hi @<id-1.name>@", days: 2 },
   calculator: {
     formula: "price * 1.18",
@@ -74,7 +75,13 @@ const fullSettings: Record<string, JsonObject> = {
     asNumbers: false,
     ignoreCharacters: "- ",
   },
-  "format-text": { text: "Hi @<id-2.responses.Phone no.>@", change: "upper" },
+  "format-text": {
+    text: "Hi @<id-2.responses.Phone no.>@",
+    change: "replace",
+    find: "Hi",
+    replaceWith: "",
+    ifEmpty: "Nobody",
+  },
   "http-request": {
     method: "POST",
     url: "https://example.com/@<id-1.id>@",

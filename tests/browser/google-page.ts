@@ -38,7 +38,6 @@ export const googleChoice = (...emails: string[]): LoginChoice => ({
     kind: "app",
     isAvailable: true,
     browser: { clientId: "123-ours.apps.googleusercontent.com", key: "key-1" },
-    page: null,
     ways: [],
     scopeNames: {},
     hasOwnName: true,

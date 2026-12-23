@@ -49,6 +49,8 @@ const app = {
   scope: null as string | null,
   tokenStatus: 200,
   meStatus: 200,
+  /** What it says besides, such as that the key may not ask this. */
+  meError: "",
   asked: [] as URLSearchParams[],
   given: 0,
 };
@@ -70,7 +72,9 @@ const server = createServer(async (request, response) => {
       : answer(app.tokenStatus, { error: "invalid_grant" });
   }
   const isKnown = request.headers.authorization?.startsWith("Bearer s3cret");
-  return isKnown ? answer(app.meStatus, app.person) : answer(401, {});
+  return isKnown
+    ? answer(app.meStatus, { ...app.person, error: { message: app.meError } })
+    : answer(401, {});
 });
 
 let tools: LoginTools;
@@ -112,15 +116,40 @@ beforeAll(async () => {
     ],
     account: { ...account, headers: { authorization: "Bearer @<token>@" } },
   };
+  // Two companies behind one app, which do not say whose key it is.
+  const severalKeys: KeyLogin = {
+    kind: "key",
+    app: "several",
+    name: "Several",
+    icon: "globe",
+    description: "Only for tests",
+    ways: ["One", "Two"].map((name) => ({
+      id: name.toLowerCase(),
+      name,
+      fields: [{ name: "token", title: "Key", isSecret: true }],
+      page: { url: `https://${name}.test/keys`, how: `Ask ${name}.` },
+      check: {
+        url: `${at}/me`,
+        headers: { authorization: "Bearer @<token>@" },
+        limited: "You have insufficient permissions",
+      },
+    })),
+  };
   tools = {
     database: database(),
     sealer: sealerFor(keys),
     http: createHttpClient({ allowedAddresses: ["127.0.0.1"], log() {} }),
-    logins: [madeUp, withKey, { ...madeUp, app: "unused", name: "Unused" }],
+    logins: [
+      madeUp,
+      withKey,
+      severalKeys,
+      { ...madeUp, app: "unused", name: "Unused" },
+    ],
     nodes: nodeList({
       reads: usingApp("reads", "made-up", ["read"]),
       writes: usingApp("writes", "made-up", ["write"]),
       keyed: usingApp("keyed", "with-key"),
+      several: usingApp("several", "several"),
     }),
     env: {
       BETTER_AUTH_URL: OURS,
@@ -139,6 +168,7 @@ beforeEach(async () => {
     scope: null,
     tokenStatus: 200,
     meStatus: 200,
+    meError: "",
     asked: [],
   });
   workspaceId = await makeWorkspace(database());
@@ -366,6 +396,7 @@ test("an app that is not set up is not available", async () => {
   expect(shownLogins(tools)).toMatchObject([
     { app: "made-up", isAvailable: false },
     { app: "with-key", isAvailable: true },
+    { app: "several", isAvailable: true },
   ]);
   tools.env = full;
   expect((await start({ app: "nothing" })).to.href).toBe(
@@ -445,6 +476,51 @@ test("a pasted key is tried first, and its app names it", async () => {
   expect(await keyVaultFor(keys).open(workspaceId, row)).toBe(
     '{"kind":"key","token":"s3cret-newer"}',
   );
+});
+
+test("a key is also tried when its app does not name it", async () => {
+  const shown = shownLogins(tools).find(({ app }) => app === "several");
+  expect(shown?.hasOwnName).toBe(false);
+  expect(shown?.ways.map(({ page }) => page?.how)).toEqual([
+    "Ask One.",
+    "Ask Two.",
+  ]);
+
+  const paste = (token: string, name?: string) =>
+    saveKey(tools, workspaceId, {
+      app: "several",
+      way: "two",
+      typed: { token },
+      name,
+    });
+  expect(await paste("s3cret")).toEqual({
+    problems: { name: "Name is required" },
+  });
+  expect(await paste("wrong", "Mine")).toEqual({
+    problem: "Two did not accept this key. Check it and try again.",
+  });
+  app.meStatus = 500;
+  expect(await paste("s3cret", "Mine")).toEqual({
+    problem: expect.stringContaining("Two could not be reached"),
+  });
+  expect(await saved()).toEqual([]);
+
+  app.meStatus = 200;
+  expect(await paste("s3cret", "Mine")).toEqual({ id: expect.any(String) });
+  expect(await saved()).toMatchObject([{ name: "Mine", accountName: null }]);
+
+  // It works, and may only not ask what tries it. Apps say that in two ways.
+  app.meError = "You have insufficient permissions. Missing scopes: read";
+  for (const status of [401, 403]) {
+    app.meStatus = status;
+    expect(await paste("s3cret", "Limited")).toEqual({
+      id: expect.any(String),
+    });
+  }
+  app.meError = "Suspended";
+  expect(await paste("s3cret", "Mine")).toEqual({
+    problem: expect.stringContaining("did not accept this key"),
+  });
 });
 
 test("whatever else a browser sends as a key is refused", async () => {

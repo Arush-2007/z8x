@@ -3,6 +3,7 @@ import {
   browserClientOf,
   clientOf,
   type KeyField,
+  type KeyPage,
   type Login,
 } from "@z8x/core/connections";
 import type { LoginTools } from "./tools";
@@ -21,8 +22,6 @@ export interface ShownLogin {
   scopeNames: Record<string, string>;
   /** For choosing a file in the app's own window. None of it is a secret. */
   browser: BrowserClient | null;
-  /** Where a key is made, and how. */
-  page: { url: string; how: string } | null;
   /** The kinds of keys. Empty for an app. */
   ways: ShownWay[];
   /** The app says whose key it is, so nobody has to name it. */
@@ -33,6 +32,7 @@ export interface ShownWay {
   id: string;
   name: string;
   fields: ShownField[];
+  page: KeyPage | null;
 }
 
 export type ShownField = Pick<
@@ -79,7 +79,6 @@ function describe(login: Login, env: Listed["env"]): ShownLogin {
     isAvailable: isKey || clientOf(login, env) !== null,
     scopeNames: (!isKey && login.scopeNames) || {},
     browser: isKey ? null : browserClientOf(login, env),
-    page: (isKey && login.page) || null,
     ways: isKey
       ? login.ways.map((way) => ({
           id: way.id,
@@ -93,6 +92,7 @@ function describe(login: Login, env: Listed["env"]): ShownLogin {
               isSecret,
             }),
           ),
+          page: way.page ?? login.page ?? null,
         }))
       : [],
     hasOwnName: login.account !== undefined,
