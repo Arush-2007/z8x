@@ -11,7 +11,8 @@ import {
 } from "@z8x/core/node-format";
 import { addressesIn, asMessage, isAddress } from "./email";
 
-const SEND = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
+const HOST = "gmail.googleapis.com";
+const SEND = `https://${HOST}/gmail/v1/users/me/messages/send`;
 const BUSY_MS = 30_000;
 
 const input = z
@@ -123,7 +124,9 @@ export default defineNode({
           .catch((error) => {
             throw explained(error);
           });
-        if (answer.status < 200 || answer.status >= 300) throw errorFor(answer);
+        if (answer.status < 200 || answer.status >= 300) {
+          throw errorFor(answer, connection.secrets.access_token ?? "");
+        }
         const { id = "" } = (answer.body ?? {}) as { id?: string };
         return item.output({
           to: email.to.join(", "),
@@ -145,11 +148,9 @@ const emailOf = ({ to, subject, body }: Input) => ({
 const MAY_BE_SENT = "The email may have been sent. Look in the Sent folder";
 
 function explained(error: unknown): unknown {
-  if (error instanceof BusyError) {
-    return new BusyError(
-      `${error.message}. An ordinary Gmail account may send 500 emails a day, and one of Google Workspace 2,000`,
-      error.retryAfterMs,
-    );
+  // Our own limit of calls a minute does not name the host.
+  if (error instanceof BusyError && error.message.includes(HOST)) {
+    return tooMany(error.retryAfterMs);
   }
   if (error instanceof NoAnswerError || error instanceof AnswerTooLargeError) {
     return new NoAnswerError(`${error.message}. ${MAY_BE_SENT}`);
@@ -157,16 +158,27 @@ function explained(error: unknown): unknown {
   return error;
 }
 
+/** Google may answer that an email was sent, and still drop it, for some minutes. */
+const tooMany = (retryAfterMs: number) =>
+  new BusyError(
+    "Gmail takes no more emails from this account at the moment. An ordinary account may send 500 a day, and one of Google Workspace 2,000. If that limit is reached, emails of the last few minutes before may be lost too, although they count as sent",
+    retryAfterMs,
+  );
+
 /** Google repeats what went wrong in several places, depending on the API. */
 const TOO_MANY =
   /LimitExceeded|quotaExceeded|RATE_LIMIT_EXCEEDED|RESOURCE_EXHAUSTED/i;
 const NOT_ALLOWED = /insufficientPermissions|SCOPE_INSUFFICIENT/i;
 const SWITCHED_OFF = /SERVICE_DISABLED|accessNotConfigured/;
 
-function errorFor({ status, body }: HttpResponse): Error {
+function errorFor({ status, body }: HttpResponse, token: string): Error {
   const { error } = (body ?? {}) as { error?: { message?: string } };
   const details = JSON.stringify(error ?? "");
-  const said = error?.message ? `: ${error.message.slice(0, 300)}` : "";
+  // What a step says is saved and shown to people, so the token may not be in it.
+  const message = token
+    ? error?.message?.replaceAll(token, "•••")
+    : error?.message;
+  const said = message ? `: ${message.slice(0, 300)}` : "";
 
   if (status >= 500 || status === 408) {
     return new NoAnswerError(
@@ -174,9 +186,7 @@ function errorFor({ status, body }: HttpResponse): Error {
     );
   }
   if (status === 403 && TOO_MANY.test(details)) {
-    return explained(
-      new BusyError("Gmail asked to slow down", BUSY_MS),
-    ) as Error;
+    return tooMany(BUSY_MS);
   }
   if (status === 403 && NOT_ALLOWED.test(details)) {
     // The run waits, and goes on by itself once the person has allowed it.

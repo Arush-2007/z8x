@@ -33,6 +33,9 @@ interface Started {
   returnTo: { workflowId: string; stepId: string } | null;
 }
 
+/** What the page is told in its address, once the person is back. */
+type Answer = { connection: string; missing?: string } | { login: LoginAnswer };
+
 const random = () => randomBytes(32).toString("base64url");
 
 /**
@@ -105,7 +108,7 @@ export async function receiveLogin(
   const state = given.get("state") ?? "";
   const started = startedIn(cookiesOf(request).get(state));
   if (!started) return goBack(tools, null, { login: "expired" });
-  const back = (answer: { connection: string } | { login: LoginAnswer }) =>
+  const back = (answer: Answer) =>
     goBack(tools, started.returnTo, answer, [cookie(tools, state, null)]);
   // They signed in here as somebody else in the meantime.
   if (started.workspaceId !== workspaceId) return back({ login: "expired" });
@@ -158,7 +161,14 @@ export async function receiveLogin(
       scopes: scopes ?? started.scopes,
       sealed,
     });
-    return back({ connection: id });
+    // The account may have allowed it before, and workflows may need it.
+    const missing = scopes
+      ? started.scopes.filter((scope) => !scopes.includes(scope))
+      : [];
+    return back({
+      connection: id,
+      ...(missing.length > 0 && { missing: missing.join(" ") }),
+    });
   } catch (error) {
     if (!(error instanceof NodeError)) throw error;
     log(login, error.message);
@@ -224,7 +234,7 @@ const callbackAt = (tools: LoginTools) =>
 function goBack(
   tools: LoginTools,
   place: Started["returnTo"],
-  answer: { connection: string } | { login: LoginAnswer },
+  answer: Answer,
   cookies: string[] = [],
 ): Response {
   const address = new URL(

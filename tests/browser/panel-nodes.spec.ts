@@ -697,6 +697,34 @@ test("of several accounts one is chosen before the settings show", async ({
   expect((await savedStep(page, "lonely")).connectionId).toBe("carla");
 });
 
+test("back from the app, the step names what other steps now lack", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("leela");
+  await playAccounts(page, {
+    login: {
+      ...google,
+      scopeNames: { ...google.scopeNames, "mail.send": "Send emails" },
+    },
+    saved: [account("asha")],
+  });
+  const step = aStep("lonely", "with-account", { short: "a" });
+  await openPage(page, {
+    steps: [{ ...step, connectionId: "asha" }],
+    nodes: madeUpNodes,
+    returned: {
+      stepId: "lonely",
+      connectionId: "asha",
+      answer: null,
+      missing: "sheets.read mail.send <b>",
+    },
+  });
+  const panel = await openPanel(page, "WITH_ACCOUNT_1");
+  await expect(panel.getByRole("alert")).toContainText(
+    "you did not allow: Send emails. Workflows that need this",
+  );
+});
+
 test("an app with keys takes one in the panel, and a new one for an old one", async ({
   signedIn,
 }) => {

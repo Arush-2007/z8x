@@ -381,10 +381,11 @@ test("leaving out what every login needs is told apart from a failure", async ()
   expect(await saved()).toEqual([]);
 });
 
-test("a permission that the person takes away is missing afterwards", async () => {
+test("a permission that the person takes away is missing afterwards, and named", async () => {
   app.scope = "me";
   const { cookie, state } = await start(fromStep());
-  await comeBack({ code: "c", state }, { cookie });
+  const { to } = await comeBack({ code: "c", state }, { cookie });
+  expect(to).toMatch(/&connection=[0-9a-f-]{36}&missing=read$/);
   expect((await saved())[0]?.scopes).toEqual(["me"]);
 });
 

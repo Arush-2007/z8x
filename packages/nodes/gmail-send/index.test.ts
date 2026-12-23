@@ -184,9 +184,15 @@ describe("when Gmail does not send it", () => {
     ]) {
       expect(await failure(answer)).toMatchObject({
         kind: "busy",
-        message: expect.stringContaining("500 emails a day"),
+        message: expect.stringContaining("500 a day"),
       });
     }
+    // Our own limit has nothing to do with it.
+    const ours = new BusyError("This Google account has reached its 60", 1000);
+    expect(await failure(ours)).toMatchObject({
+      kind: "busy",
+      message: ours.message,
+    });
   });
 
   test("a person is asked when it may have been sent", async () => {
@@ -199,6 +205,15 @@ describe("when Gmail does not send it", () => {
         kind: "unknown",
         message: expect.stringContaining("Sent folder"),
       });
+    }
+  });
+
+  test("the token is never quoted", async () => {
+    for (const status of [400, 500]) {
+      const body = refusal("x", `${"a".repeat(296)}token is wrong`);
+      const { message } = await failure({ status, body });
+      expect(message).toContain("•••");
+      expect(message).not.toContain("tok");
     }
   });
 

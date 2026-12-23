@@ -313,3 +313,17 @@ test("the way back from an app opens the same step, with the new account", async
   await expect(panel.getByRole("alert")).toContainText("did not allow it");
   await expect(choice).toHaveText("No login");
 });
+
+test("connecting an account with less than we asked for names what is missing", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("leela");
+  const mail = "https://www.googleapis.com/auth/gmail.send";
+  await page.goto(`/credentials?connection=x&missing=${mail}+made-up`);
+  await expect(
+    page.getByText(
+      "Connected, but you did not allow: Send emails from your Gmail account. Workflows",
+    ),
+  ).toBeVisible();
+  await expect(page).toHaveURL("/credentials");
+});
