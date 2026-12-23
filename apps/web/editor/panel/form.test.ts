@@ -90,6 +90,7 @@ const fullSettings: Record<string, JsonObject> = {
     query: { page: "1" },
     headers: { "X-Shop": "@<id-1.shop>@" },
     numberFields: ["amount", "items.0.price"],
+    goOnIfFailed: true,
   },
   remember: { key: "@<id-1.id>@" },
   "schedule-trigger": { cron: "0 9 * * 1", timeZone: "Asia/Kolkata" },

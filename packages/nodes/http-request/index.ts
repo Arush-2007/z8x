@@ -1,7 +1,9 @@
+import type { JsonObject } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import {
   AnswerTooLargeError,
   defineNode,
+  failureOf,
   NoAnswerError,
   NodeError,
   type NodeTools,
@@ -142,11 +144,29 @@ const input = z
           },
         }),
       ),
+    goOnIfFailed: z
+      .boolean()
+      .default(false)
+      .meta(
+        shown({
+          title: "Go on when a request fails",
+          description:
+            "The step then has two ways out, Answered and Failed. Use it to note or count what failed. A request that goes on by Failed is not tried again in this run.",
+          field: { kind: "yes-no", group: "More options" },
+        }),
+      ),
   })
   .describe(
     "Configure settings for the HTTP Request node. If the app asks for a key or a password, choose a login for it below. Never type one into the settings, which are saved as plain text.",
   );
 type Input = z.infer<typeof input>;
+
+const ANSWERED = "answered";
+const FAILED = "failed";
+
+/** One way out without a name, unless the step has a way for what failed. */
+const waysOut = ({ goOnIfFailed }: JsonObject): Record<string, string> =>
+  goOnIfFailed === true ? { [ANSWERED]: "Answered", [FAILED]: "Failed" } : {};
 
 /** Calls any web address, once for each item. */
 export default defineNode({
@@ -159,6 +179,7 @@ export default defineNode({
   connection: { app: "web-login", optional: true },
   input,
   output: z.object({
+    /** 0 when no answer came. The body is then the reason. */
     status: z.number().meta(shown({ title: "Status code" })),
     /** The names are in lower case. */
     headers: z
@@ -169,25 +190,50 @@ export default defineNode({
   }),
   sideEffect: "write",
   ifUnsure: "ask",
+  branches: (settings) => Object.keys(waysOut(settings)),
+  branchNames: waysOut,
   run: async ({ items, tools }) => ({
     items: await Promise.all(
       items.map(async (item) => {
-        try {
-          return item.output(await send(item.input, tools.http));
-        } catch (error) {
-          // The others may have been sent, so one failure must not fail them.
-          if (error instanceof NodeError) return item.fail(error);
-          throw error;
+        const { goOnIfFailed } = item.input;
+        const { problem, ...answer } = await send(item.input, tools.http);
+        if (!problem) {
+          return item.output(answer, goOnIfFailed ? { branch: ANSWERED } : {});
         }
+        return goOnIfFailed && isCertain(problem)
+          ? item.output(answer, { branch: FAILED })
+          : // The others may have been sent, so one failure must not fail them.
+            item.fail(problem);
       }),
     ),
   }),
 });
 
+/**
+ * Whether the app has surely not done it. In doubt a person must look, a login
+ * that ended is renewed, and an app that is busy is asked again later.
+ */
+const isCertain = (problem: NodeError) =>
+  ["permanent", "temporary"].includes(failureOf(problem, "write").kind);
+
+/** What the step gives, and why it is a failure if it is one. */
 async function send(settings: Input, http: NodeTools["http"]) {
+  try {
+    const { status, body, headers } = await answerTo(settings, http);
+    // Cookies are sign-ins, and a step's output is shown in the run's history.
+    const { "set-cookie": _cookies, ...others } = headers;
+    const problem = problemWith(status, body, settings.method === "GET");
+    return { status, headers: others, body, problem };
+  } catch (error) {
+    if (!(error instanceof NodeError)) throw error;
+    return { status: 0, headers: {}, body: error.message, problem: error };
+  }
+}
+
+async function answerTo(settings: Input, http: NodeTools["http"]) {
   const { method, url, query, timeoutSeconds } = settings;
   const onlyReads = method === "GET";
-  const answer = await http
+  return http
     .send({
       method,
       url,
@@ -205,23 +251,25 @@ async function send(settings: Input, http: NodeTools["http"]) {
       }
       throw error;
     });
+}
 
-  const { status, body } = answer;
+function problemWith(
+  status: number,
+  body: unknown,
+  onlyReads: boolean,
+): NodeError | null {
   // A 408 says that it took too long, and not that nothing was done.
   if (status >= 500 || (status === 408 && !onlyReads)) {
     const message = `The app answered with the error ${status}${quote(body)}`;
-    throw onlyReads
+    return onlyReads
       ? new TemporaryError(message)
       : new NoAnswerError(`${message}. It may have done what was asked`);
   }
-  if (status < 200 || status >= 300) {
-    throw new PermanentError(
-      `The app refused this with the answer ${status}${quote(body)}`,
-    );
-  }
-  // Cookies are sign-ins, and a step's output is shown in the run's history.
-  const { "set-cookie": _cookies, ...headers } = answer.headers;
-  return { status, headers, body };
+  return status < 200 || status >= 300
+    ? new PermanentError(
+        `The app refused this with the answer ${status}${quote(body)}`,
+      )
+    : null;
 }
 
 /** A text without a type of its own must be JSON, which is what apps expect. */

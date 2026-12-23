@@ -386,7 +386,8 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           typeof node.branches === "function"
             ? node.branches(settings as Parameters<typeof node.branches>[0])
             : node.branches;
-        expect(ways ?? [null]).toContain(item.branch);
+        // The settings may leave it with one way out.
+        expect(ways?.length ? ways : [null]).toContain(item.branch);
       });
 
       test("errors keep the kind that tells the engine what to do", async () => {
