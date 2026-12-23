@@ -31,7 +31,10 @@ export class TemporaryError extends NodeError {}
 /** Trying again cannot help, such as a wrong setting. The step fails at once. */
 export class PermanentError extends NodeError {}
 
-/** The answer is larger than we take in. Asking for less at a time may help. */
+/**
+ * The answer is larger than we take in. Asking for less at a time may help. After
+ * a `write` it says nothing about whether the app did what it was asked.
+ */
 export class AnswerTooLargeError extends PermanentError {}
 
 /** The request may have arrived, but no answer came back, such as a timeout. */
@@ -57,6 +60,9 @@ export function failureOf(
   if (error instanceof TemporaryError) return { kind: "temporary" };
   if (error instanceof NoAnswerError || isTimeout(error)) {
     return { kind: sideEffect === "write" ? "unknown" : "temporary" };
+  }
+  if (error instanceof AnswerTooLargeError && sideEffect === "write") {
+    return { kind: "unknown" };
   }
   return { kind: "permanent" };
 }

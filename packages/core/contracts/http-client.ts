@@ -34,7 +34,7 @@ export interface HttpResponse {
  *   redirect to another host it is not, because that host never got the login.
  * - No answer is a `NoAnswerError`, because the request may have arrived.
  * - An answer above the limit is an `AnswerTooLargeError`. A node that can ask
- *   for less at a time may try that.
+ *   for less at a time may try that. A request that writes did arrive.
  *
  * It returns every other answer, and the node decides what it means. Apps
  * differ: Google also says “too many requests” with a 403, and after a 500 only
