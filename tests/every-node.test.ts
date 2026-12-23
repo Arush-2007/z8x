@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createCodeRunner } from "@z8x/adapters/sandbox";
+import { findLogin } from "@z8x/core/connections";
 import type { JsonObject } from "@z8x/core/contracts";
 import {
   type AnyNode,
@@ -195,6 +196,16 @@ describe.each(newest.map((node) => [node.type, node] as const))(
         expect(title, `output.${field} needs a title`).toBeTruthy();
       }
     });
+
+    if (node.connection) {
+      const { app, scopes = [] } = node.connection;
+      test("people can log in to its app", () => {
+        const login = findLogin(app);
+        expect(login, `add ${app} to core/connections/logins.ts`).toBeTruthy();
+        // A key has no permissions that we could ask for.
+        if (login?.kind === "key") expect(scopes).toEqual([]);
+      });
+    }
 
     test("bad settings give a clear error", async () => {
       const { badSettings } = await exampleOf(node);

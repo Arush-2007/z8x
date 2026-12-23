@@ -29,7 +29,7 @@ export default async function WorkflowPage({
         ...workflow,
         workflowId,
         pause: { pausedAt, pauseReason, planEnd },
-        check: checkForEditor(saved.draft),
+        check: await checkForEditor(saved.draft, workspaceId),
         readAt: Date.now(),
       }}
     />

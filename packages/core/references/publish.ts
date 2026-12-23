@@ -1,3 +1,4 @@
+import { nameOfApp } from "../connections/logins";
 import type {
   PublishedWorkflow,
   WorkflowDraft,
@@ -24,7 +25,7 @@ export interface DraftProblem {
   /** Where in the step's settings, such as `cases.0.value`, or null. */
   setting: string | null;
   /** `never-runs` is only a warning. Every other kind stops the publishing. */
-  kind: "setting" | "reference" | "line" | "never-runs";
+  kind: "setting" | "reference" | "connection" | "line" | "never-runs";
   message: string;
 }
 
@@ -37,11 +38,21 @@ export interface DraftCheck {
   branches: Record<string, { id: string; name: string }[]>;
 }
 
-/** Finds everything wrong with a draft, also while it is far from ready. */
-export function checkDraft(draft: WorkflowDraft, nodes: NodeList): DraftCheck {
+/** The app of each connection that the workspace has, by the connection's id. */
+export type AppsOfConnections = ReadonlyMap<string, string>;
+
+/**
+ * Finds everything wrong with a draft, also while it is far from ready. Without
+ * `connections`, it does not look whether the chosen ones exist.
+ */
+export function checkDraft(
+  draft: WorkflowDraft,
+  nodes: NodeList,
+  connections?: AppsOfConnections,
+): DraftCheck {
   const graph = new Graph(draft, nodes);
   return {
-    problems: problemsIn(draft, graph),
+    problems: problemsIn(draft, graph, connections),
     branches: Object.fromEntries(
       draft.steps.map(({ id }) => [id, graph.namedBranchesOf(id)]),
     ),
@@ -81,11 +92,18 @@ export function prepareVersion(
   };
 }
 
-function problemsIn(draft: WorkflowDraft, graph: Graph): DraftProblem[] {
+function problemsIn(
+  draft: WorkflowDraft,
+  graph: Graph,
+  connections?: AppsOfConnections,
+): DraftProblem[] {
   const problems = [
     ...graph.brokenLines(),
     ...wrongNames(draft),
-    ...draft.steps.flatMap((step) => problemsOf(step, draft, graph)),
+    ...draft.steps.flatMap((step) => [
+      ...connectionProblems(step, graph.nodeOf(step.id), connections),
+      ...problemsOf(step, draft, graph),
+    ]),
     ...graph.neverReached().map(
       ({ id, name }): DraftProblem => ({
         stepId: id,
@@ -115,6 +133,31 @@ function wrongNames({ steps }: WorkflowDraft): DraftProblem[] {
       : `“${name}” cannot be the name of a step. Use only letters, digits and _.`;
     return [{ stepId: id, setting: null, kind: "setting", message }];
   });
+}
+
+function connectionProblems(
+  { id, name, connectionId }: WorkflowStep,
+  node: AnyNode | undefined,
+  connections?: AppsOfConnections,
+): DraftProblem[] {
+  if (!node?.connection) return [];
+  const { app, optional } = node.connection;
+  const problem = (message: string): DraftProblem[] => [
+    { stepId: id, setting: null, kind: "connection", message },
+  ];
+  if (connectionId === null) {
+    return optional
+      ? []
+      : problem(`“${name}” needs a login for ${nameOfApp(app)}. Choose one.`);
+  }
+  if (!connections) return [];
+  const found = connections.get(connectionId);
+  if (found === app) return [];
+  return problem(
+    found === undefined
+      ? `“${name}” uses a login that no longer exists. Choose another one.`
+      : `The login of “${name}” is for ${nameOfApp(found)}, not for ${nameOfApp(app)}. Choose another one.`,
+  );
 }
 
 function problemsOf(

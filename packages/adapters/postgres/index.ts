@@ -1,7 +1,11 @@
-/** Tables, queries, `TriggerStore`, and later `RunStore`, `ConnectionStore` and `Memory`. */
+/**
+ * Tables and queries, for both programs. The stores that only the worker uses are
+ * in `connections` and `runs`.
+ */
 export * from "./address";
 export * from "./channels";
 export * from "./client";
+export * from "./connections/saved";
 export * from "./drafts";
 export * from "./emails";
 export * from "./members";

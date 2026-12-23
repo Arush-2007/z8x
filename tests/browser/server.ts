@@ -1,6 +1,7 @@
 import { execSync, spawn } from "node:child_process";
 import pg from "pg";
 import { prepareBuiltWeb } from "../../scripts/built-web";
+import { fakeKms } from "../fake-kms";
 
 /**
  * Starts the built web app on an empty database, with the same files and the
@@ -16,7 +17,11 @@ await server.end();
 // Makes the database as well.
 execSync("npm run db:migrate", { stdio: "ignore" });
 
-const web = spawn(process.execPath, [prepareBuiltWeb()], { stdio: "inherit" });
+const kms = await fakeKms();
+const web = spawn(process.execPath, [prepareBuiltWeb()], {
+  stdio: "inherit",
+  env: { ...process.env, ...kms.env },
+});
 web.on("exit", (code) => process.exit(code ?? 1));
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => web.kill(signal));

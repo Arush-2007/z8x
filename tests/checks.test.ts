@@ -103,6 +103,10 @@ const started = async (scope: Scope) =>
     ({ duplicateKey }) => !duplicateKey?.startsWith("writer-"),
   );
 
+const notUsed = async () => {
+  throw new Error("Not used here");
+};
+
 test("the first look starts nothing, and changes seen together make one run", async () => {
   const sheet = await makeSheet();
   const scope = await sheet.publish();
@@ -444,14 +448,33 @@ test("an expired sign-in is renewed once, and the look goes on", async () => {
     keys: {
       open: async (_workspaceId: string, sealed: unknown) =>
         JSON.stringify(sealed),
-      seal: async () => {
-        throw new Error("Not used here");
-      },
+      seal: notUsed,
+      newSeal: notUsed,
     },
   });
   await sheet.look();
   expect(seen).toEqual(["old", "new"]);
   expect(await sheet.row()).toMatchObject({ failures: 0 });
+});
+
+test("a damaged login never ends up in the saved error", async () => {
+  const sheet = await makeSheet();
+  await sheet.publish();
+  startLoop(database(), nodes, {
+    keys: {
+      open: async () => "s3cret-token",
+      seal: notUsed,
+      newSeal: notUsed,
+    },
+  });
+  await sheet.look();
+  expect(await sheet.row()).toMatchObject({
+    failures: 1,
+    error: {
+      kind: "permanent",
+      message: "This connection is damaged. Connect it again.",
+    },
+  });
 });
 
 test("a stopping worker hands its check back at once", async () => {

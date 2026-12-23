@@ -59,7 +59,10 @@ export async function PUT(
   return answer({
     result: "saved",
     revision: saved.revision,
-    saved: { hasChanges: saved.hasChanges, ...checkForEditor(draft) },
+    saved: {
+      hasChanges: saved.hasChanges,
+      ...(await checkForEditor(draft, scope.workspaceId)),
+    },
   });
 }
 

@@ -12,6 +12,8 @@ export interface ConnectionNeed {
   app: string;
   /** Only what this node needs, never more. */
   scopes?: string[];
+  /** The node also works without one. Its `connection` is then null. */
+  optional?: boolean;
 }
 
 /** The only things a node may use to reach the outside. */
@@ -46,9 +48,11 @@ export type Resumed =
 
 type Needed = ConnectionNeed | undefined;
 
-/** A connection when the node declares one, otherwise null. */
+/** A connection when the node declares one, otherwise null. An optional one may be null too. */
 type ConnectionFor<Need extends Needed> = Need extends ConnectionNeed
-  ? Connection
+  ? Need extends { optional: true }
+    ? Connection | null
+    : Connection
   : null;
 
 export interface RunArgs<Input, Output, Need extends Needed = Needed> {

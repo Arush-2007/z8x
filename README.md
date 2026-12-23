@@ -44,7 +44,7 @@ Open exactly http://localhost:3000 and sign up with any email address and a pass
 
 `Ctrl+C` stops both programs. If Windows asks "Terminate batch job (Y/N)?", answer `Y`. `docker compose down` stops Postgres and keeps its data.
 
-The next time, only `docker compose up -d --wait` and `npm run dev` are needed. After pulling changes, run `npm install` and `npm run db:migrate` first.
+The next time, only `docker compose up -d --wait` and `npm run dev` are needed. After pulling changes, run `npm install` and `npm run db:migrate` first, and copy settings that are new in `.env.example` into your `.env`.
 
 If Docker says "ports are not available" or "port is already allocated", another program has port 5432, or Windows keeps it for itself. Set `POSTGRES_PORT=15432` in `.env`, or another free number, and start Postgres again. Everything else reads the port from there, unless `.env` also has a `DATABASE_URL` or `TEST_DATABASE_URL`, which come first. Remove those two lines.
 
@@ -69,6 +69,7 @@ It makes new secrets at every start, so you sign in again each time, and webhook
 - `WEBHOOK_SECRET_KEY` and `BETTER_AUTH_SECRET`, two different secrets.
 - `BETTER_AUTH_URL`, the address people open in their browser.
 - `WEBHOOK_DIRECT_URL` and `WEBHOOK_INBOX_URL`, the addresses that webhooks are sent to. Both lead to the web app, and may be the same.
+- `KMS_KEY_ARN`, the key in AWS that locks the logins people save. In AWS, the web app may only do `kms:GenerateDataKey` with it, so it can save a login and never read one. The worker may also do `kms:Decrypt`.
 - `SIGN_UP_EMAILS`, who may sign up.
 
 The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either.
@@ -80,6 +81,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
 "Continue with Google" and "Continue with GitHub" show once both keys of that app are set.
+
+On your own computer, also with `npm start`, `LOCAL_MASTER_KEY` takes the place of the key in AWS. Without it everything else works, and saving a login says what is missing.
+
+People log in to other apps with our client id and secret for that app, two settings whose names stand in `packages/core/connections/logins.ts`. Without them, the app is "not available yet". Every app sends people back to `<BETTER_AUTH_URL>/connections/callback`.
 
 ## Emails
 
@@ -97,5 +102,3 @@ Every email is first a row in the table `emails`, so none is lost when Resend or
 `npm test` runs the tests of the logic. They need Postgres, and make and drop databases of their own.
 
 `npm run test:browser` builds the web app and clicks through it in a real browser, on a database of its own. It also fails when a page downloads more JavaScript than the limit in `tests/browser/page-size.spec.ts`. Install the browser once with `npx playwright install chromium`.
-
-The page for connections is not built yet.

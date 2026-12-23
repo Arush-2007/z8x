@@ -1,6 +1,7 @@
 import {
   MoreVerticalIcon,
   PackageOpenIcon,
+  PlusIcon,
   SearchIcon,
   TrashIcon,
 } from "lucide-react";
@@ -26,18 +27,48 @@ import {
 } from "./ui/empty";
 import { Input } from "./ui/input";
 
+export function EntityHeader({
+  title,
+  description,
+  newButtonHref,
+  newButtonLabel,
+}: {
+  title: string;
+  description: string;
+  newButtonHref: string;
+  newButtonLabel: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 rounded-3xl border border-border/70 bg-card/90 px-6 py-5 shadow-sm">
+      <div className="flex min-w-0 flex-col">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      </div>
+      <Button size="sm" className="rounded-full px-5" asChild>
+        <Link href={newButtonHref}>
+          <PlusIcon className="size-4" />
+          {newButtonLabel}
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
 export function EntityContainer({
   children,
+  header,
   search,
   pagination,
 }: {
   children: ReactNode;
+  header?: ReactNode;
   search: ReactNode;
   pagination: ReactNode;
 }) {
   return (
     <div className="h-full">
       <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-y-6">
+        {header}
         <div className="flex h-full flex-col gap-y-4">
           {search}
           {children}
@@ -114,11 +145,18 @@ export function EntityPagination({
 }
 
 export function EmptyView({
+  title = "No items",
   message,
   onNew,
+  newButtonHref,
+  newButtonLabel = "Add item",
 }: {
+  title?: string;
   message: string;
+  /** What the button does, or where it leads. Without either there is none. */
   onNew?: () => void;
+  newButtonHref?: string;
+  newButtonLabel?: string;
 }) {
   return (
     <div className="flex-1 flex justify-center items-center">
@@ -129,11 +167,18 @@ export function EmptyView({
               <PackageOpenIcon />
             </EmptyMedia>
           </EmptyHeader>
-          <EmptyTitle>No items</EmptyTitle>
+          <EmptyTitle>{title}</EmptyTitle>
           <EmptyDescription>{message}</EmptyDescription>
           {onNew && (
             <EmptyContent>
-              <Button onClick={onNew}>Add item</Button>
+              <Button onClick={onNew}>{newButtonLabel}</Button>
+            </EmptyContent>
+          )}
+          {newButtonHref && (
+            <EmptyContent>
+              <Button asChild>
+                <Link href={newButtonHref}>{newButtonLabel}</Link>
+              </Button>
             </EmptyContent>
           )}
         </Empty>
@@ -159,7 +204,7 @@ export function EntityItem({
   subtitle: ReactNode;
   image: ReactNode;
   /** `DropdownMenuItem`s, shown above Delete. */
-  menuItems: ReactNode;
+  menuItems?: ReactNode;
   onRemove: () => void;
   isRemoving: boolean;
 }) {
@@ -210,7 +255,7 @@ export function EntityItem({
               }}
             >
               {menuItems}
-              <DropdownMenuSeparator />
+              {menuItems && <DropdownMenuSeparator />}
               <DropdownMenuItem onClick={onRemove}>
                 <TrashIcon className="size-4" />
                 Delete

@@ -4,6 +4,7 @@ import {
   PermanentError,
   TemporaryError,
 } from "@z8x/core/node-format";
+import { isOnThisComputer } from "../this-computer";
 
 const ADDRESS = "https://api.resend.com/emails";
 const LONGEST_MS = 15_000;
@@ -62,16 +63,13 @@ export function resendEmailSender({
 
 type Env = Record<string, string | undefined>;
 
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
-
 /**
  * Whether the worker shows emails in its terminal and sends none. Their links open
  * accounts, so this is only for a web app that nobody else can reach.
  */
 export function areEmailsShown(env: Env): boolean {
-  const address = URL.parse(env.BETTER_AUTH_URL ?? "");
   const isSending = Boolean(env.RESEND_API_KEY || env.EMAIL_FROM);
-  return LOCAL_HOSTS.includes(address?.hostname ?? "") && !isSending;
+  return isOnThisComputer(env) && !isSending;
 }
 
 /** `hello@example.com`, or `Guideboard <hello@example.com>`. */

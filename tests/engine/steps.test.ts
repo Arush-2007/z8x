@@ -708,11 +708,46 @@ test("renews a refused sign-in once, and otherwise pauses the run", async () => 
   first.stop();
   await first.finished;
 
-  // The store that is built today cannot renew anything.
+  // The real store finds nothing that could renew this made-up app.
   accepted = "nothing";
   adapters.connections = t.adapters().connections;
   work({ adapters });
   expect((await runToEnd(w)).run.status).toBe("paused");
+});
+
+test("a step with an optional login runs without one, but not with one that is gone", async () => {
+  const workspaceId = await t.workspace();
+  const { id: connectionId } = await t.database().connection.create({
+    data: {
+      workspaceId,
+      app: "example",
+      name: "Example",
+      encryptedData: Buffer.from('{"token":"mine"}'),
+      lockedKey: Buffer.from(""),
+      masterKeyVersion: "1",
+    },
+  });
+  const flow = (connection?: string) =>
+    t.workflow(
+      workspaceId,
+      [["me", "maybe-signed", n("begin"), connection]],
+      ["begin > me"],
+    );
+  work();
+  const without = await runToEnd(await flow());
+  expect(without.whole("me")?.output).toMatchObject({
+    items: [{ token: "none" }],
+  });
+  const withLogin = await flow(connectionId);
+  expect((await runToEnd(withLogin)).whole("me")?.output).toMatchObject({
+    items: [{ token: "mine" }],
+  });
+  await t.database().connection.delete({ where: { id: connectionId } });
+  const gone = await runToEnd(withLogin);
+  expect(gone.run.status).toBe("failed");
+  expect(gone.whole("me")?.error).toMatchObject({
+    message: expect.stringContaining("no connection to example"),
+  });
 });
 
 test("sends a node that is described as one request", async () => {
