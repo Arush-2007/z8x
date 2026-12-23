@@ -44,7 +44,8 @@ GITHUB_CLIENT_SECRET=''
 LOGIN_LOCKING_KEY=''
 LOGIN_OPENING_KEY=''
 
-# A private bucket for large results. The endpoint is empty for S3 in AWS.
+# A private bucket for large results. The endpoint is empty for S3 in AWS. At Google
+# Cloud it is https://storage.googleapis.com, and the region is auto.
 FILES_BUCKET=''
 FILES_REGION=''
 FILES_ENDPOINT=''

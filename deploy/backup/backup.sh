@@ -19,8 +19,14 @@ export RCLONE_CONFIG=/dev/null RCLONE_RETRIES=5
 for name in FILES BACKUP; do
   region="" endpoint="" id="" secret=""
   eval "region=\$${name}_REGION endpoint=\$${name}_ENDPOINT id=\$${name}_KEY_ID secret=\$${name}_SECRET_KEY"
+  case "$endpoint" in
+  "") provider=AWS ;;
+  # Google changes a header on the way, and rclone must not sign it there.
+  https://storage.googleapis.com*) provider=GCS ;;
+  *) provider=Other ;;
+  esac
   export "RCLONE_CONFIG_${name}_TYPE=s3" \
-    "RCLONE_CONFIG_${name}_PROVIDER=$([ -z "$endpoint" ] && echo AWS || echo Other)" \
+    "RCLONE_CONFIG_${name}_PROVIDER=$provider" \
     "RCLONE_CONFIG_${name}_REGION=$region" \
     "RCLONE_CONFIG_${name}_ENDPOINT=$endpoint" \
     "RCLONE_CONFIG_${name}_ACCESS_KEY_ID=$id" \

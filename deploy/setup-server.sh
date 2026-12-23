@@ -70,7 +70,7 @@ fi
 if [ -s /root/.ssh/authorized_keys ]; then
   echo 'PasswordAuthentication no' >/etc/ssh/sshd_config.d/10-z8x.conf
   systemctl reload ssh
-else
+elif grep -qi '^passwordauthentication yes' <<<"$(sshd -T)"; then
   echo "Passwords still work here, because root has no key yet" >&2
 fi
 
