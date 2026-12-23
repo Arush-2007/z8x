@@ -83,6 +83,20 @@ model Verification {
   @@map("verifications")
 }
 
+/// How often somebody has lately tried to sign in with a password. A row is
+/// there for an address without an account too, and does not tell.
+model SignInTries {
+  /// A fingerprint of the address, because people type other things there too. A
+  /// browser that the person has used before has a row of its own.
+  address String   @id
+  tries   Int      @default(1)
+  /// When the first of these tries was.
+  since   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([since])
+  @@map("sign_in_tries")
+}
+
 // -------------------------------------------------------------- Customers
 
 model Workspace {
@@ -362,6 +376,9 @@ model Run {
   @@index([workflowId, finishedAt])
   @@index([workflowVersionId])
   @@index([parentRunId])
+  // Finding runs that ended long ago, and what belongs to them.
+  @@index([finishedAt])
+  @@index([repeatOf])
   // What the next emails must tell.
   @@index([status, toldAt])
   @@map("runs")

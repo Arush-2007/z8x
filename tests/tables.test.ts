@@ -74,6 +74,8 @@ test("every customer table has a workspace_id", async () => {
     // Empty for the ones about signing in, which belong to a person.
     "emails",
     "sessions",
+    // Counts before anybody knows who it is, or whether they have an account.
+    "sign_in_tries",
     "users",
     "verifications",
     "workers",

@@ -6,6 +6,7 @@ import { type Failure, failureOf } from "../node-format/errors";
 import { duplicateKey } from "./duplicate-key";
 import { look } from "./look";
 import { messageOf } from "./message";
+import { removeOldRuns } from "./old-runs";
 import { repeat } from "./repeat";
 import { nextTime } from "./schedule";
 import { within } from "./timeout";
@@ -28,6 +29,7 @@ const LONGEST_DELAY_MS = 15 * MINUTE;
 export function startTriggerLoop(context: LoopContext): Loop {
   const { triggers } = context.adapters;
   const checks = new Checks(context);
+  let isStopping = false;
   const jobs = [
     repeat(EVERY.look, "start schedules", () => startSchedules(context)),
     repeat(EVERY.look, "start checks", () => checks.takeMore()),
@@ -35,12 +37,16 @@ export function startTriggerLoop(context: LoopContext): Loop {
       triggers.workerAlive(context.workerId),
     ),
     repeat(EVERY.removeOld, "remove old rows", () => triggers.removeOld()),
+    repeat(EVERY.removeOld, "remove old runs", () =>
+      removeOldRuns(context.adapters, () => isStopping),
+    ),
   ];
   return {
     finished: Promise.all(jobs.map((job) => job.finished)).then(() =>
       checks.handBack(),
     ),
     stop() {
+      isStopping = true;
       for (const job of jobs) job.stop();
     },
   };

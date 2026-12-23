@@ -133,7 +133,7 @@ test("each kind of key has its own fields, and says what is wrong", async ({
 });
 
 test("a key for an AI says where it is made", async ({ signedIn }) => {
-  const page = await signedIn("divya");
+  const page = await signedIn("esha");
   await page.goto("/credentials/new");
   await page.getByRole("combobox", { name: "Type" }).click();
   await page.getByRole("option", { name: "Anthropic (Claude)" }).click();
@@ -282,10 +282,10 @@ test("the way back from an app opens the same step, with the new account", async
   signedIn,
   database,
 }) => {
-  const page = await signedIn("amit");
+  const page = await signedIn("irina");
   const { path, workspaceId } = await addWorkflow(
     database,
-    "amit",
+    "irina",
     draftOf([["b", "http-request", "CALL", CALL]]),
   );
   const { id } = await database.connection.create({
@@ -317,7 +317,7 @@ test("the way back from an app opens the same step, with the new account", async
 test("connecting an account with less than we asked for names what is missing", async ({
   signedIn,
 }) => {
-  const page = await signedIn("leela");
+  const page = await signedIn("jaya");
   const mail = "https://www.googleapis.com/auth/gmail.send";
   await page.goto(`/credentials?connection=x&missing=${mail}+made-up`);
   await expect(

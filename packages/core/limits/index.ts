@@ -46,6 +46,8 @@ export const limits = {
   keptEventsPerWorkflow: 1_000,
   /** An unpaid workspace's resources are watched for as long. */
   daysEventsAreKept: 30,
+  /** Counted from their end. A run stays while another one still needs it. */
+  daysRunsAreKept: 30,
   /** Above this, the sender hears “try later”. */
   webhooksPerMinutePerAddress: 60,
   /** A larger webhook is refused. */
@@ -123,6 +125,13 @@ export const limits = {
   minutesBetweenEmails: 60,
   /** Emails about signing in, such as a new password, to one address. */
   accountEmailsPerHour: 5,
+  /**
+   * Passwords tried for one email address, from wherever they come. After that,
+   * none is looked at until the minutes since the first try are over. A browser
+   * in which the person has signed in before, or chosen a new password, has as
+   * many tries of its own.
+   */
+  signInTries: { atMost: 10, minutes: 15 },
   /** A look may fail this often before an email says so, if it may pass by itself. */
   failedLooksBeforeEmail: 3,
   /** The runs of a month that an email warns about, in percent of the plan. */
@@ -171,6 +180,7 @@ interface Limits {
   daysOfGrace: number;
   keptEventsPerWorkflow: number;
   daysEventsAreKept: number;
+  daysRunsAreKept: number;
   webhooksPerMinutePerAddress: number;
   webhookBodyBytes: number;
   checksAtOncePerWorker: number;
@@ -205,6 +215,7 @@ interface Limits {
   draft: { steps: number; bytes: number };
   minutesBetweenEmails: number;
   accountEmailsPerHour: number;
+  signInTries: { atMost: number; minutes: number };
   failedLooksBeforeEmail: number;
   usageWarningPercent: number;
   daysOfWarningBeforePlanEnds: number;

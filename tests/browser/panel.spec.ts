@@ -481,10 +481,10 @@ test("the routes of the panel keep to the person's own workspace", async ({
   database,
   request,
 }) => {
-  const owner = await signedIn("leela");
+  const owner = await signedIn("lola");
   const stranger = await signedIn("zara");
   const form = aStep("form", "google-form");
-  const workflow = await addPublished(database, "leela", [form]);
+  const workflow = await addPublished(database, "lola", [form]);
   await addRun(database, workflow, "form", [{ secret: "owner only" }]);
   const base = `${address}/api/workflows/${workflow.workflowId}`;
   const samples = `${base}/samples?step=form`;
