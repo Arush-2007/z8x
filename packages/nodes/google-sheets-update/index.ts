@@ -1,6 +1,7 @@
 import {
   defineNode,
   type InputItem,
+  NodeError,
   PermanentError,
   shown,
   z,
@@ -204,7 +205,7 @@ async function update(
           if (moved.has(n)) {
             return item.fail(
               new PermanentError(
-                `Somebody moved rows at the moment this step wrote, so it changed row ${index + FIRST_ROW}, which is now another one. Put that row right, and run the step again`,
+                `Rows seem to have moved at the moment this step wrote, so it may have changed row ${index + FIRST_ROW} of somebody else. Check that row, and run the step again`,
               ),
             );
           }
@@ -239,35 +240,55 @@ async function update(
 }
 
 /**
- * Finds the changes that landed in the wrong row, by their place in the list.
- * Google writes to a place and not to a row, so rows can move between the reading
- * and the writing. The answer then shows a row that does not fit the conditions.
- * A formula can cause that as well, so it reads once more to see which one it is.
+ * Finds the changes that may have landed in the wrong row, by their place in the
+ * list. Google writes to a place and not to a row, so rows can move between the
+ * reading and the writing. The answer then does not fit the conditions. A formula
+ * can cause that as well, and it needs another look to see which one it is.
  */
 async function movedMeanwhile(
   spreadsheetId: string,
   written: (Change & { cells: string[] })[],
   read: () => Promise<(input: Tab) => Table>,
 ): Promise<Set<number>> {
-  const fits = ({ items, table: { columns }, cells }: (typeof written)[0]) =>
-    items.every(
-      ({ input }) =>
-        rowsThatFit({ columns, rows: [cells] }, input.conditions).length > 0,
-    );
-  if (written.every(fits)) return new Set();
+  const suspects = [...written.entries()].filter(
+    ([, { items, table, cells }]) =>
+      !items.every(({ input }) =>
+        rowsThatFit({ ...table, rows: [cells] }, input.conditions).includes(0),
+      ),
+  );
+  if (suspects.length === 0) return new Set();
   const tableOf = await read();
+
+  const hasMoved = ({
+    sheetId,
+    table,
+    index,
+    values,
+    cells,
+  }: Change & { cells: string[] }) => {
+    const others = values.flatMap((value, column) =>
+      value === null ? [column] : [],
+    );
+    const isSame = (a: string[], b: string[]) =>
+      others.every((column) => a[column] === b[column]);
+    const ours = table.rows[index] ?? [];
+    // It is a row that stood elsewhere, or an empty one: ours was deleted.
+    if (others.every((column) => cells[column] === "")) return true;
+    if (table.rows.some((row, at) => at !== index && isSame(row, cells))) {
+      return true;
+    }
+    try {
+      return tableOf({ spreadsheetId, sheetId }).rows.some((row) =>
+        isSame(row, ours),
+      );
+    } catch (error) {
+      // Nobody knows, and the value is written. So a person has to look.
+      if (error instanceof NodeError) return true;
+      throw error;
+    }
+  };
   return new Set(
-    written.flatMap((change, n) => {
-      if (fits(change)) return [];
-      const { sheetId, table, index, values } = change;
-      const isOurRow = (cells: string[] | undefined) =>
-        values.every(
-          (value, column) =>
-            value !== null || cells?.[column] === table.rows[index]?.[column],
-        );
-      const { rows } = tableOf({ spreadsheetId, sheetId });
-      return !isOurRow(rows[index]) && rows.some(isOurRow) ? [n] : [];
-    }),
+    suspects.flatMap(([n, change]) => (hasMoved(change) ? [n] : [])),
   );
 }
 

@@ -323,20 +323,61 @@ describe("updating rows", () => {
   });
 
   test("rows that move while the step writes are reported, and stay somebody else's", async () => {
-    google.intercept = ({ what }) => {
-      if (what === "update") {
-        google.tab(SHEET).rows.splice(1, 0, ["Zoe", "5", "New"]);
+    const written = [...google.tab(SHEET).rows];
+    const cases: Record<string, (rows: string[][]) => void> = {
+      "a row above": (rows) => rows.splice(1, 0, ["Zoe", "5", "New"]),
+      deleted: (rows) => rows.splice(1, 1),
+      "deleted, and nothing below": (rows) => rows.splice(1),
+      sorted: (rows) => rows.splice(1, 4, ...rows.slice(1).reverse()),
+    };
+    for (const [name, move] of Object.entries(cases)) {
+      for (const isBusy of [false, true]) {
+        const { rows } = google.tab(SHEET);
+        rows.splice(0, rows.length, ...written.map((row) => [...row]));
+        google.taken();
+        google.intercept = ({ what }) => {
+          if (what === "update") move(rows);
+          // The second reading.
+          const isSecond = google.calls.length > 1 && what === "read";
+          if (isBusy && isSecond) throw new BusyError("60 reads", 1_000);
+          return undefined;
+        };
+        const { failed, changed } = await update({
+          ...asha,
+          values: { Status: "Called" },
+        });
+        // Not a failure that is tried again, or nobody would hear of row 2.
+        expect(failed[0]?.error, name).toBeInstanceOf(PermanentError);
+        expect(failed[0]?.error.message).toContain("changed row 2");
+        // A trigger still has to see the rest of that row.
+        expect(changed).toEqual({ "0:2:2": "Called" });
       }
+    }
+  });
+
+  test("a condition that a formula undoes is no sign of a row that moved", async () => {
+    google.tab(SHEET, 77).rows = [
+      ["Bill", "Paid", "Open"],
+      ["7", "", "yes"],
+      ["8", "", "yes"],
+    ];
+    google.intercept = ({ what }) => {
+      const row = google.tab(SHEET, 77).rows[1];
+      if (what === "update" && row) row[2] = "no";
       return undefined;
     };
-    const { failed, changed } = await update({
-      ...asha,
-      values: { Status: "Called" },
+    const { data, changed } = await update({
+      sheetId: 77,
+      conditions: [
+        where("Bill", "equals", "7"),
+        where("Open", "equals", "yes"),
+      ],
+      values: { Paid: "today" },
     });
-    expect(failed[0]?.error).toBeInstanceOf(PermanentError);
-    expect(failed[0]?.error.message).toContain("it changed row 2");
-    // Zoe is new, so a trigger still has to see that row.
-    expect(changed).toEqual({ "0:2:2": "Called" });
+    expect(data).toEqual([
+      { rowNumber: 2, row: { Bill: "7", Paid: "today", Open: "no" } },
+    ]);
+    expect(changed).toEqual({ "77:2:1": "today", "77:2:2": "no" });
   });
 
   test("several rows that fit fail, unless the first one is asked for", async () => {
