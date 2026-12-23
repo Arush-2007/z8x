@@ -71,7 +71,14 @@ export interface KeyWay {
    * An address that answers only to a key that works. It tries the key before it
    * is saved, at an app that does not say whose key it is.
    */
-  check?: Pick<AccountSource, "headers"> & { url: string };
+  check?: Pick<AccountSource, "headers"> & {
+    url: string;
+    /**
+     * What the app says to a key that works but may not ask this. Such a key is
+     * saved, because what it may do shows only when a step uses it.
+     */
+    limited?: string;
+  };
 }
 
 export interface KeyField {
@@ -222,6 +229,8 @@ export const logins: readonly Login[] = [
         check: {
           url: "https://api.openai.com/v1/models",
           headers: { Authorization: "Bearer @<key>@" },
+          // Listing models is a permission of its own. The status is 401 or 403.
+          limited: "You have insufficient permissions",
         },
       },
       {

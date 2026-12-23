@@ -41,6 +41,8 @@ const app = {
   scope: null as string | null,
   tokenStatus: 200,
   meStatus: 200,
+  /** What it says besides, such as that the key may not ask this. */
+  meError: "",
   asked: [] as URLSearchParams[],
   given: 0,
 };
@@ -62,7 +64,9 @@ const server = createServer(async (request, response) => {
       : answer(app.tokenStatus, { error: "invalid_grant" });
   }
   const isKnown = request.headers.authorization?.startsWith("Bearer s3cret");
-  return isKnown ? answer(app.meStatus, app.person) : answer(401, {});
+  return isKnown
+    ? answer(app.meStatus, { ...app.person, error: { message: app.meError } })
+    : answer(401, {});
 });
 
 let tools: LoginTools;
@@ -119,6 +123,7 @@ beforeAll(async () => {
       check: {
         url: `${at}/me`,
         headers: { authorization: "Bearer @<token>@" },
+        limited: "You have insufficient permissions",
       },
     })),
   };
@@ -155,6 +160,7 @@ beforeEach(async () => {
     scope: null,
     tokenStatus: 200,
     meStatus: 200,
+    meError: "",
     asked: [],
   });
   workspaceId = await makeWorkspace(database());
@@ -477,6 +483,19 @@ test("a key is also tried when its app does not name it", async () => {
   app.meStatus = 200;
   expect(await paste("s3cret", "Mine")).toEqual({ id: expect.any(String) });
   expect(await saved()).toMatchObject([{ name: "Mine", accountName: null }]);
+
+  // It works, and may only not ask what tries it. Apps say that in two ways.
+  app.meError = "You have insufficient permissions. Missing scopes: read";
+  for (const status of [401, 403]) {
+    app.meStatus = status;
+    expect(await paste("s3cret", "Limited")).toEqual({
+      id: expect.any(String),
+    });
+  }
+  app.meError = "Suspended";
+  expect(await paste("s3cret", "Mine")).toEqual({
+    problem: expect.stringContaining("did not accept this key"),
+  });
 });
 
 test("whatever else a browser sends as a key is refused", async () => {

@@ -17,7 +17,10 @@ export interface Question {
 
 /** What came back. An answer that was cut off or refused is not one. */
 export type Answer =
-  { text: string } | { problem: "cut off" | "refused" | "unreadable" };
+  | { text: string }
+  | { problem: "cut off" | "refused" | "unreadable" }
+  /** Something broke at the company, so asking again may work. */
+  | { problem: "failed" };
 
 export interface Provider {
   name: string;
@@ -32,7 +35,7 @@ export interface Provider {
   ): Pick<HttpRequest, "url" | "headers" | "body">;
   read(body: unknown): Answer;
   /** Whether a refusal is about the key, for a company that does not say 401. */
-  refusesKey?(body: unknown): boolean;
+  refusesKey?(status: number, body: unknown): boolean;
 }
 
 const most = limits.tokensPerAiAnswer;
@@ -67,7 +70,9 @@ export const providers: Record<string, Provider> = {
         parts.some(({ type }) => type === "refusal") ||
         data.incomplete_details?.reason === "content_filter";
       if (isRefused) return { problem: "refused" };
-      if (data.status !== "completed") return { problem: "cut off" };
+      if (data.status === "failed") return { problem: "failed" };
+      if (data.status === "incomplete") return { problem: "cut off" };
+      if (data.status !== "completed") return { problem: "unreadable" };
       return {
         text: textOf(parts.filter(({ type }) => type === "output_text")),
       };
@@ -132,13 +137,18 @@ export const providers: Record<string, Provider> = {
       const parts = first.content?.parts ?? [];
       return { text: textOf(parts.filter(({ thought }) => !thought)) };
     },
-    /** Google answers 400 to a wrong key, as it does to a wrong question. */
-    refusesKey: (body) =>
-      googleRefusal
+    /**
+     * Google answers 403 to a key or project that it has suspended, and 400 to a
+     * wrong key, as it does to a wrong question.
+     */
+    refusesKey: (status, body) =>
+      status === 403 ||
+      (googleRefusal
         .safeParse(body)
         .data?.error.details.some(
           ({ reason }) => reason === "API_KEY_INVALID",
-        ) ?? false,
+        ) ??
+        false),
   },
 };
 

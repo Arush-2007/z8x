@@ -53,6 +53,11 @@ test.each([
   ],
   ["email", "Write to mailto:a@b.com.", "a@b.com"],
   ["email", "me@home or @asha", ""],
+  ["email", "o'neil@example.com", "o'neil@example.com"],
+  ["email", "o’neil@example.com", "o’neil@example.com"],
+  ["email", "'a@b.com' or a@b.com's", "a@b.com"],
+  ["email", "mailto:a@b.com?subject=Hi", "a@b.com"],
+  ["email", "a@b..com", ""],
   ["link", "See (https://a.b/c?d=1&e=(2)). Bye", "https://a.b/c?d=1&e=(2"],
   ["link", "HTTP://A.b, then https://c.d", "HTTP://A.b"],
   ["link", "a.b/c", ""],
@@ -61,6 +66,13 @@ test.each([
   ["number", "order-5, 6", "6"],
   ["number", "1, 2 and 3", "1"],
   ["number", "none", ""],
+  ["number", "Rooms 12,14 and 15", "12"],
+  ["number", "1,00,00,000 or 120,000", "10000000"],
+  ["number", "3,45", "3"],
+  ["number", "Rs500", "500"],
+  ["number", "inr1,20,000.50", "120000.50"],
+  ["number", "USD20", "20"],
+  ["number", "Cars500", ""],
 ])("%s: %j becomes %j", async (change, text, result) => {
   expect(await make(change, text)).toBe(result);
 });

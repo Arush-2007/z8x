@@ -3,13 +3,13 @@ import { limits } from "@z8x/core/limits";
 import {
   BusyError,
   inputItems,
-  type NodeError,
+  NoAnswerError,
   type NodeTools,
   PermanentError,
   SignInExpiredError,
   TemporaryError,
 } from "@z8x/core/node-format";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import ai from "./index";
 
 type Reply = (request: HttpRequest) => Partial<HttpResponse>;
@@ -201,11 +201,60 @@ describe("a failure", () => {
     expect(error).toBeInstanceOf(TemporaryError);
   });
 
+  test("at OpenAI that comes with status 200 is tried again", async () => {
+    const body = openai("", {
+      status: "failed",
+      error: { code: "server_error", message: "The model had an error" },
+      output: [],
+    });
+    const { error } = await ask("openai", () => ({ body }), task);
+    expect(error).toBeInstanceOf(TemporaryError);
+    expect(error?.message).toBe(
+      "OpenAI could not finish its answer: The model had an error",
+    );
+  });
+
+  test("by being too slow is not paid for five times", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const silentFor = (seconds: number) => () => {
+      vi.advanceTimersByTime(seconds * 1000);
+      throw new NoAnswerError("api.openai.com did not answer");
+    };
+    const late = await ask("openai", silentFor(240), task);
+    expect(late.error).toBeInstanceOf(PermanentError);
+    expect(late.error?.message).toContain("longer than 240 seconds");
+    const lost = await ask("openai", silentFor(5), task);
+    expect(lost.error).toBeInstanceOf(NoAnswerError);
+  });
+
+  test("never shows the key, not even cut in two", async () => {
+    for (const before of ["", "x".repeat(1_997)]) {
+      const { error } = await ask(
+        "openai",
+        saying(403, `${before}Consumer 'api_key:s3cret' may not do this`),
+        task,
+      );
+      expect(error?.message).toContain("api_key:•••'");
+      expect(error?.message).not.toContain("s3c");
+    }
+    const { data } = await ask(
+      "openai",
+      () => ({ body: openai("Your key is s3cret") }),
+      task,
+    );
+    expect(data?.text).toBe("Your key is •••");
+  });
+
   test("tells a wrong key of Google from a wrong question", async () => {
     const wrongKey = saying(400, "API key not valid.", {
       details: [{ "@type": "ErrorInfo", reason: "API_KEY_INVALID" }, {}],
     });
     expect((await ask("gemini", wrongKey, task)).error).toBeInstanceOf(
+      SignInExpiredError,
+    );
+    const suspended = saying(403, "Consumer 'api_key:s3cret' is suspended");
+    expect((await ask("gemini", suspended, task)).error).toBeInstanceOf(
       SignInExpiredError,
     );
     const { error } = await ask("gemini", saying(400, "Too long"), task);
@@ -221,6 +270,15 @@ describe("a failure", () => {
     expect(error?.message).toContain("your account at OpenAI");
   });
 
+  test("by our own limit does not blame the account", async () => {
+    const message = "This AI account has reached its 300 calls a minute";
+    const busy = () => {
+      throw new BusyError(message, 5000);
+    };
+    const { error } = await ask("openai", busy, task);
+    expect(error).toMatchObject({ message, retryAfterMs: 5000 });
+  });
+
   test("of the saved key itself is clear", async () => {
     for (const kind of ["", "toString", "bearer"]) {
       const { error, asked } = await ask(kind, () => ({}), task);
@@ -230,47 +288,25 @@ describe("a failure", () => {
   });
 });
 
-test("answers every item, a few at a time, and one failure stays alone", async () => {
-  let now = 0;
-  let most = 0;
-  const settings = Array.from({ length: 12 }, (_, at) => ({ prompt: `${at}` }));
-  const result = await ai.run?.({
-    items: inputItems(
-      settings.map((each, at) => ({
-        input: ai.input.parse(each),
-        key: `${at}`,
-      })),
-    ),
-    connection: {
-      id: "1",
-      app: "ai",
-      secrets: { kind: "anthropic", key: "k" },
+test("one failure in a group does not lose the answers that were paid for", async () => {
+  const { items } = await ask(
+    "anthropic",
+    ({ body }) => {
+      const { messages } = body as { messages: { content: string }[] };
+      const prompt = messages[0]?.content;
+      return prompt === "2"
+        ? { status: 500 }
+        : { body: anthropic(`to ${prompt}`) };
     },
-    tools: {
-      http: {
-        async send({ body }: HttpRequest) {
-          most = Math.max(most, ++now);
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          now--;
-          const { messages } = body as { messages: { content: string }[] };
-          const prompt = messages[0]?.content ?? "";
-          return prompt === "7"
-            ? { status: 500, headers: {}, body: "" }
-            : { status: 200, headers: {}, body: anthropic(`to ${prompt}`) };
-        },
-      },
-    } as unknown as NodeTools,
-    resumed: null,
-  });
-  if (!result || !("items" in result)) throw new Error("It gave no items");
-  expect(most).toBe(limits.aiAnswersAtOncePerStep);
-  expect(
-    result.items.map((item) =>
-      "error" in item ? (item.error as NodeError).name : item.data.text,
-    ),
-  ).toEqual(
-    settings.map((_, at) => (at === 7 ? "TemporaryError" : `to ${at}`)),
+    { prompt: "1" },
+    { prompt: "2" },
+    { prompt: "3" },
   );
+  expect(items).toMatchObject([
+    { data: { text: "to 1" } },
+    { error: expect.any(TemporaryError) },
+    { data: { text: "to 3" } },
+  ]);
 });
 
 test("does not send a whole library by mistake", () => {

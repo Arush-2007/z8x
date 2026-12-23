@@ -48,20 +48,34 @@ export function replaceAll(
 /** Such as +91 98765-43210, which becomes 919876543210. */
 export const onlyDigits = (text: string) => text.replace(/[^0-9]/g, "");
 
+/** Not inside a word or another number, such as the 5 of order-5. */
+const ALONE = String.raw`(?<![\p{L}\p{N}]-?|\p{N}[.,])`;
+/** Many people write Rs500, although other words may not touch a number. */
+const AFTER_MONEY = String.raw`(?<=(?<!\p{L})(?:Rs|INR|USD|EUR|GBP|AED))`;
+/** Such as 1,20,000 or 120,000. The last group always has three digits. */
+const WITH_COMMAS = String.raw`\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d)`;
+const NUMBER = new RegExp(
+  String.raw`(?:${ALONE}-?|${AFTER_MONEY})(?:${WITH_COMMAS}|\d+)(?:\.\d+)?`,
+  "iu",
+);
+
 /** Without the commas of thousands or lakhs, so that a formula can use it. */
 export function firstNumber(text: string): string {
-  const [found = ""] =
-    text.match(
-      /(?<![\p{L}\p{N}]-?|\p{N}[.,])-?(?:\d{1,3}(?:,\d{2,3})+(?!\d)|\d+)(?:\.\d+)?/u,
-    ) ?? [];
+  const [found = ""] = text.match(NUMBER) ?? [];
   return found.replaceAll(",", "");
 }
 
 export function firstEmail(text: string): string {
-  const words = text.split(/[\s<>()[\]"'“”,;:]+/);
-  for (const word of words) {
-    const address = withoutEnd(word, ".!?");
-    if (/^[^@]+@[^@.]+(\.[^@.]+)+$/.test(address)) return address;
+  for (const word of text.split(/[\s<>()[\]"“”,;:]+/)) {
+    const [before = "", after = "", ...more] = word.split("@");
+    // An apostrophe can belong to the name. Without it, o'neil@example.com would
+    // become the address of somebody else.
+    const name = before.replace(/^['‘’]+/, "");
+    const [host = ""] = after.match(/^[\p{L}\p{M}\p{N}.-]+/u) ?? [];
+    const site = withoutEnd(host, ".-");
+    const parts = site.split(".");
+    const isAddress = name && parts.length > 1 && !parts.includes("");
+    if (isAddress && more.length === 0) return `${name}@${site}`;
   }
   return "";
 }

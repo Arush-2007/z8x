@@ -34,11 +34,16 @@ export async function readAccount(
 
 /**
  * Asks one address with these secrets, and returns its answer. Throws a
- * `PermanentError` when the app does not accept them.
+ * `PermanentError` when the app does not accept them. A refusal that holds the
+ * text `limited` counts as accepted.
  */
 export async function askWith(
   http: HttpClient,
-  { url, headers = {} }: { url: string; headers?: Record<string, string> },
+  {
+    url,
+    headers = {},
+    limited,
+  }: { url: string; headers?: Record<string, string>; limited?: string },
   secrets: Record<string, string>,
 ): Promise<Json> {
   const fill = (text: string, encode = (value: string) => value) =>
@@ -60,7 +65,10 @@ export async function askWith(
   if (response.status >= 500) {
     throw new TemporaryError(`The app answered ${response.status}`);
   }
-  if (response.status < 200 || response.status >= 300) {
+  const isRefused = response.status < 200 || response.status >= 300;
+  const isLimited =
+    limited !== undefined && JSON.stringify(response.body).includes(limited);
+  if (isRefused && !isLimited) {
     throw new PermanentError(`The app answered ${response.status}`);
   }
   return response.body;

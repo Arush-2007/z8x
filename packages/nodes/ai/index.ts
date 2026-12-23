@@ -3,6 +3,7 @@ import { limits } from "@z8x/core/limits";
 import {
   BusyError,
   defineNode,
+  NoAnswerError,
   NodeError,
   type NodeTools,
   PermanentError,
@@ -81,7 +82,14 @@ const input = z
   );
 type Input = z.infer<typeof input>;
 
-/** Asks an AI with the customer's own key, once for each item. */
+/**
+ * Asks an AI with the customer's own key, once for each item.
+ *
+ * A `write`, although it changes nothing: only the items of a `write` are saved
+ * a few at a time. A `paid` node gets the whole list in one call, so whoever
+ * stops in the middle of it pays for every answer again. It could tell its cost,
+ * but the customer pays the company, and we count only what we pay.
+ */
 export default defineNode({
   type: "ai",
   version: 1,
@@ -94,24 +102,20 @@ export default defineNode({
     text: z.string().meta(shown({ title: "AI output" })),
     model: z.string().meta(shown({ title: "Model that answered" })),
   }),
-  sideEffect: "paid",
+  sideEffect: "write",
+  ifUnsure: "resend",
+  atOnce: limits.aiAnswersAtOncePerStep,
   async run({ items, connection, tools }) {
-    const results = [];
-    const atOnce = limits.aiAnswersAtOncePerStep;
-    for (let start = 0; start < items.length; start += atOnce) {
-      const group = items.slice(start, start + atOnce).map(async (item) => {
-        try {
-          return item.output(await ask(item.input, connection, tools.http));
-        } catch (error) {
-          // The others were paid for, so one failure must not lose them.
-          if (error instanceof NodeError) return item.fail(error);
-          throw error;
-        }
-      });
-      results.push(...(await Promise.all(group)));
-    }
-    // The customer pays the company. This counts only what we pay.
-    return { items: results, costUsd: 0 };
+    const answers = items.map(async (item) => {
+      try {
+        return item.output(await ask(item.input, connection, tools.http));
+      } catch (error) {
+        // The others were paid for, so one failure must not lose them.
+        if (error instanceof NodeError) return item.fail(error);
+        throw error;
+      }
+    });
+    return { items: await Promise.all(answers) };
   },
 });
 
@@ -132,30 +136,53 @@ async function ask(
     role: role.trim() ? `${role.trim()}\n\n${ALWAYS}` : ALWAYS,
     prompt,
   };
+  const request = provider.request(question, key);
+  const timeoutMs = limits.secondsPerAiAnswer * 1000;
+  const startedAt = performance.now();
   const response = await http
-    .send({
-      method: "POST",
-      ...provider.request(question, key),
-      timeoutMs: limits.secondsPerAiAnswer * 1000,
-    })
+    .send({ method: "POST", ...request, timeoutMs })
     .catch((error) => {
-      if (!(error instanceof BusyError)) throw error;
-      // OpenAI and Google also say this to an account without credit.
-      throw new BusyError(
-        `${error.message}. If this goes on, look at the credit and the limits of your account at ${name}`,
-        error.retryAfterMs,
-      );
+      const { host } = new URL(request.url);
+      // Our own limit of calls a minute does not name the host.
+      if (error instanceof BusyError && error.message.includes(host)) {
+        // OpenAI and Google also say this to an account without credit.
+        throw new BusyError(
+          `${error.message}. If this goes on, look at the credit and the limits of your account at ${name}`,
+          error.retryAfterMs,
+        );
+      }
+      const isLate = performance.now() - startedAt >= timeoutMs - 1000;
+      if (error instanceof NoAnswerError && isLate) {
+        // It would be too slow again, and the customer may pay each time.
+        throw new PermanentError(
+          `${name} took longer than ${limits.secondsPerAiAnswer} seconds. Ask for a shorter answer, or give it less to read`,
+        );
+      }
+      throw error;
     });
-  refuseFailure(response, provider);
+  const said = withoutKey(quote(response.body), key);
+  refuseFailure(response, provider, said);
 
   const answer = provider.read(response.body);
   if ("text" in answer && answer.text) {
-    return { text: answer.text, model };
+    return { text: withoutKey(answer.text, key), model };
   }
-  throw new PermanentError(
-    problems["problem" in answer ? answer.problem : "empty"](name),
-  );
+  const problem = "problem" in answer ? answer.problem : "empty";
+  if (problem === "failed") {
+    throw new TemporaryError(`${name} could not finish its answer${said}`);
+  }
+  throw new PermanentError(problems[problem](name));
 }
+
+/** Shorter than any real key, and perhaps part of a word. */
+const TOO_SHORT_FOR_A_KEY = 6;
+
+/**
+ * Google repeats a key that it has suspended. What a step gives and says is saved
+ * and shown to people, so the key is taken out of it.
+ */
+const withoutKey = (text: string, key: string) =>
+  key.length < TOO_SHORT_FOR_A_KEY ? text : text.replaceAll(key, "•••");
 
 const problems = {
   "cut off": (name: string) =>
@@ -170,15 +197,16 @@ const problems = {
 function refuseFailure(
   { status, body }: HttpResponse,
   { name, refusesKey }: Provider,
+  said: string,
 ) {
   if (status >= 200 && status < 300) return;
   if (status >= 500 || status === 408) {
-    throw new TemporaryError(`${name} has a problem (${status})${quote(body)}`);
+    throw new TemporaryError(`${name} has a problem (${status})${said}`);
   }
-  if (refusesKey?.(body)) {
+  if (refusesKey?.(status, body)) {
     throw new SignInExpiredError(`${name} did not accept the key`);
   }
-  throw new PermanentError(`${name} refused this (${status})${quote(body)}`);
+  throw new PermanentError(`${name} refused this (${status})${said}`);
 }
 
 const refusal = z.object({ error: z.object({ message: z.string() }) });
@@ -186,5 +214,5 @@ const refusal = z.object({ error: z.object({ message: z.string() }) });
 /** All three companies put their words in the same place. */
 function quote(body: unknown): string {
   const message = refusal.safeParse(body).data?.error.message.trim();
-  return message ? `: ${message.slice(0, 500)}` : "";
+  return message ? `: ${message}` : "";
 }
