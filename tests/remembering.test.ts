@@ -1,6 +1,7 @@
 import { runAgain } from "@z8x/adapters/postgres";
 import { postgresMemory, savedKey } from "@z8x/adapters/postgres/memory";
 import type { JsonObject } from "@z8x/core/contracts";
+import { limits } from "@z8x/core/limits";
 import { BusyError, PermanentError } from "@z8x/core/node-format";
 import { expect, test } from "vitest";
 import { until } from "./engine/setup";
@@ -139,6 +140,41 @@ test("running a failed run again passes on what that run saw, and no more", asyn
   // Any other run still skips them.
   await run(w, "a", "b");
   expect(sent).toEqual([]);
+});
+
+test("one dead page never pauses a workflow that has nothing new, and only dead ones do", async () => {
+  const dead = new Set(["gone.test"]);
+  t.work(({ url }) => {
+    if (dead.has(new URL(url).hostname)) throw new PermanentError("Not found");
+    return undefined;
+  });
+  const page: Step = [
+    "page",
+    "http-request",
+    { method: "GET", url: "https://@<order.body.id>@" },
+  ];
+  const w = await publishReal(
+    t.db(),
+    await t.workspace(),
+    [page, remember, tell],
+    ["order > page", "page > new", "new > tell"],
+  );
+  const isPaused = async () =>
+    (await t.db().workflow.findUniqueOrThrow({ where: { id: w.workflowId } }))
+      .pausedAt !== null;
+  const { failuresInARowBeforePause: most } = limits;
+  for (let n = 0; n <= most; n++) {
+    const id = await run(w, "works.test", "gone.test");
+    expect((await t.run(id)).status).toBe("done_with_errors");
+  }
+  expect(await isPaused()).toBe(false);
+
+  dead.add("works.test");
+  for (let n = 1; n <= most; n++) {
+    expect(await isPaused()).toBe(false);
+    await run(w, "works.test", "gone.test");
+  }
+  expect(await isPaused()).toBe(true);
 });
 
 test("runs of one split skip what another one of them has seen", async () => {

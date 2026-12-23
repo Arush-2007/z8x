@@ -107,6 +107,8 @@ class Run {
   /** Finished steps and sent items, which is what the step limit counts. */
   private counted: number;
   private hasFailures = false;
+  /** All items of some step failed. */
+  private hasFailedStep = false;
   private lastBreath = Date.now();
 
   constructor(
@@ -223,7 +225,8 @@ class Run {
       ...this.plan.map(async ({ step: { id } }) => {
         const rows = this.saved.get(id);
         if (!rows || !this.isDone(id)) return;
-        if (rows.get(WHOLE_STEP)?.error) this.hasFailures = true;
+        const whole = rows.get(WHOLE_STEP);
+        if (whole) this.noteFailures(whole);
         await putBack(id, rows);
       }),
     ]);
@@ -352,7 +355,7 @@ class Run {
       extras = noExtras();
       if (status === "waiting") return;
       this.counted += 1;
-      if (error) this.hasFailures = true;
+      this.noteFailures({ status, error });
       if (status === "succeeded") {
         this.outputs.set(step.id, { items: isUsed ? items : [], ...result });
       }
@@ -639,7 +642,7 @@ class Run {
       }),
     ]);
     this.counted += 1;
-    if (error) this.hasFailures = true;
+    this.noteFailures({ status, error });
     if (status === "succeeded") {
       const isUsed = this.workflow.usedBy[step.id] !== undefined;
       const outputs = sent.map(({ output }) => output);
@@ -715,9 +718,20 @@ class Run {
     );
   }
 
+  private noteFailures({ status, error }: Pick<SavedStep, "status" | "error">) {
+    if (error) this.hasFailures = true;
+    if (status === "failed") this.hasFailedStep = true;
+  }
+
+  /**
+   * A run has failed when nothing got through and all items of some step failed.
+   * If each step let some items through, the others ended because there was nothing
+   * to do for them, such as rows that were seen before. Then the run did its work,
+   * and one bad item in a list must not pause the workflow.
+   */
   private finalStatus(hasSplit: boolean): RunEnd["status"] {
     if (!this.hasFailures) return "succeeded";
-    if (hasSplit) return "done_with_errors";
+    if (hasSplit || !this.hasFailedStep) return "done_with_errors";
     const someGotThrough = this.plan.some((planned) => {
       const output = this.outputs.get(planned.step.id);
       const isStart = planned.step.id === this.loaded.startStepId;
