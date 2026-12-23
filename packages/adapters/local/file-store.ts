@@ -25,5 +25,7 @@ export function localFileStore(folder: string): FileStore {
     read: async (workspaceId, key) => readFile(pathOf(workspaceId, key)),
     remove: async (workspaceId, key) =>
       rm(pathOf(workspaceId, key), { force: true }),
+    removeFolder: async (workspaceId, folder) =>
+      rm(pathOf(workspaceId, folder), { force: true, recursive: true }),
   };
 }

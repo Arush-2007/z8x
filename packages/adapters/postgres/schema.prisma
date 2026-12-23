@@ -360,6 +360,9 @@ model Run {
   @@index([workflowId, finishedAt])
   @@index([workflowVersionId])
   @@index([parentRunId])
+  // Finding runs that ended long ago, and what belongs to them.
+  @@index([finishedAt])
+  @@index([repeatOf])
   // What the next emails must tell.
   @@index([status, toldAt])
   @@map("runs")

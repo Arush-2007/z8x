@@ -12,6 +12,9 @@ export interface ResultFiles {
   runId: string;
 }
 
+/** Everything that a run saves in files lies there, and is deleted with it. */
+export const folderOfRun = (runId: string) => `runs/${runId}`;
+
 /** The whole output, in the row if it is small and otherwise in a file. */
 export async function inFull(
   items: JsonObject[],
@@ -26,7 +29,7 @@ export async function inFull(
 
   // A new name every time: a worker that lost the run may still write a file,
   // and it must not replace the one that the saved row points to.
-  const key = `runs/${runId}/${stepId}-${crypto.randomUUID()}.json`;
+  const key = `${folderOfRun(runId)}/${stepId}-${crypto.randomUUID()}.json`;
   await files.save(workspaceId, key, { contentType: "application/json", data });
   return { kind: "file", key, count: items.length };
 }
