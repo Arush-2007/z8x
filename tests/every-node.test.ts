@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createCodeRunner } from "@z8x/adapters/sandbox";
 import { findLogin } from "@z8x/core/connections";
 import type { JsonObject } from "@z8x/core/contracts";
@@ -323,9 +323,3 @@ describe.each(newest.map((node) => [node.type, node] as const))(
     }
   },
 );
-
-test("Condition and Switch compare in the same way", () => {
-  const copyIn = (type: string) =>
-    readFileSync(`packages/nodes/${type}/compare.ts`, "utf8");
-  expect(copyIn("switch")).toBe(copyIn("condition"));
-});

@@ -38,6 +38,7 @@ packages/core/engine          The run loop: claims runs, runs their steps, saves
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
 packages/core/emails          The email loop: what the owner is told, and sending every email that waits
 packages/core/limits          Every limit, one entry each
+packages/core/compare         The question that Condition, Switch and other nodes ask about a value
 packages/core/connections     The list of logins, and the rules for keys, accounts and renewing
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
 packages/core/references      @<step.field>@: filling them in, and checking them and the lines at publish time

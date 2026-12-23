@@ -1,5 +1,5 @@
+import { comparison, matches } from "@z8x/core/compare";
 import { defineNode, shown, z } from "@z8x/core/node-format";
-import { comparison, matches } from "./compare";
 
 /** The branch of items that fit no case. */
 const OTHERWISE = "otherwise";
