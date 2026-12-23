@@ -359,7 +359,7 @@ const outcomeOf = ({ status }: HttpResponse) =>
 
 /** Without a clear refusal, the request may have been accepted. */
 const outcomeOfError = (error: unknown) =>
-  error instanceof NodeError && !(error instanceof NoAnswerError)
+  error instanceof NodeError && failureOf(error, "write").kind !== "unknown"
     ? "refused"
     : "accepted";
 

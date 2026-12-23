@@ -20,7 +20,14 @@ import {
 } from "vitest";
 import type { Prisma } from "../packages/adapters/postgres/generated/client";
 import { engineTest, until } from "./engine/setup";
-import { makeConnection, publish } from "./trigger-setup";
+import {
+  lookNow,
+  makeConnection,
+  publish,
+  sheetNode,
+  startLoop,
+  testNodes,
+} from "./trigger-setup";
 
 const t = engineTest();
 beforeAll(t.findUrl);
@@ -41,9 +48,8 @@ const subjects = async () => (await emails()).map(({ subject }) => subject);
 
 /** Lets the time pass that must lie between two emails about the same thing. */
 const waitAnHour = () =>
-  t.database().email.updateMany({
-    data: { createdAt: minutesAgo(limits.minutesBetweenEmails + 1) },
-  });
+  t.database().$executeRaw`UPDATE emails SET created_at = created_at
+    - ${limits.minutesBetweenEmails + 1}::int * interval '1 minute'`;
 
 /** A workspace with one person in it, whose address is confirmed. */
 async function makeOwner(
@@ -258,6 +264,63 @@ test("a watched resource is told when it stays unreadable, and again after it wo
   await lookForNews();
   expect(await subjects()).toHaveLength(2);
 });
+
+test("a problem of a look that works and a look that fails are each told once", async () => {
+  const workspaceId = await makeOwner();
+  const connectionId = await makeConnection(t.database(), workspaceId);
+  const settings = { sheet: "bills", tab: "A" };
+  await publish(
+    t.database(),
+    { workspaceId },
+    { watch: { type: "test-sheet", connectionId, settings } },
+  );
+  let problem: string | undefined;
+  let failure: Error | undefined;
+  const node = sheetNode(
+    () => {
+      if (failure) throw failure;
+      return {};
+    },
+    () => problem,
+  );
+  startLoop(t.database(), testNodes(node));
+  /** Looks some times, an hour apart, and gives the emails about it. */
+  const newEmails = async (looks = 1) => {
+    const found: string[] = [];
+    for (let n = 0; n < looks; n++) {
+      await lookNow(t.database(), "test-sheet:bills");
+      await lookForNews();
+      found.push(...(await subjects()));
+      await t.database().email.deleteMany();
+    }
+    return found;
+  };
+  const told = "Something that “Test” watches needs correcting";
+  const failed = "“Test” cannot see new changes";
+  expect(await newEmails()).toEqual([]);
+  problem = "The tab “March” no longer exists.";
+  expect(await newEmails(2)).toEqual([told]);
+
+  // One failed look is no news, and does not make the problem new.
+  failure = new TemporaryError("Google is busy");
+  expect(await newEmails()).toEqual([]);
+  failure = undefined;
+  expect(await newEmails()).toEqual([]);
+
+  failure = new PermanentError("The spreadsheet is gone");
+  expect(await newEmails(2)).toEqual([failed]);
+  failure = undefined;
+  expect(await newEmails()).toEqual([]);
+  problem = undefined;
+  expect(await newEmails()).toEqual([]);
+
+  // A problem that begins while the looks fail is told after them.
+  failure = new PermanentError("The spreadsheet is gone");
+  expect(await newEmails()).toEqual([failed]);
+  failure = undefined;
+  problem = "The tab “April” no longer exists.";
+  expect(await newEmails()).toEqual([told]);
+}, 60_000);
 
 test("workflows that started each other too often are told", async () => {
   const workspaceId = await makeOwner();

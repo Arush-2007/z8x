@@ -24,9 +24,12 @@ export type Notice = { id: string; at: Date | null } & (
       title: string;
     }
   | { kind: "workflow-paused"; workflowId: string; workflowName: string }
-  /** A watched resource that cannot be read, once for each workflow. */
+  /**
+   * A watched resource that cannot be read, or that was read and has a problem.
+   * Once for each workflow.
+   */
   | {
-      kind: "check-failed";
+      kind: "check-failed" | "check-problem";
       workflowId: string;
       workflowName: string;
       error: string | null;
@@ -81,10 +84,11 @@ export async function listNotices(
           workflowId: string;
           workflowName: string;
           error: SavedError;
+          hasFailed: boolean;
         }[]
       >`
       SELECT DISTINCT c.id::text, w.id::text AS "workflowId",
-        w.name AS "workflowName", c.error
+        w.name AS "workflowName", c.error, c.failures > 0 AS "hasFailed"
       FROM checks c
       JOIN triggers t ON t.check_id = c.id AND t.workspace_id = c.workspace_id
       JOIN workflows w ON w.id = t.workflow_id
@@ -137,9 +141,9 @@ export async function listNotices(
       }),
     ),
     ...checks.map(
-      ({ id, error, ...workflow }): Notice => ({
-        id: `check ${id} ${workflow.workflowId}`,
-        kind: "check-failed",
+      ({ id, error, hasFailed, ...workflow }): Notice => ({
+        id: `${hasFailed ? "check" : "problem"} ${id} ${workflow.workflowId}`,
+        kind: hasFailed ? "check-failed" : "check-problem",
         at: null,
         ...workflow,
         error: error.message,

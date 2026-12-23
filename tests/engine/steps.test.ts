@@ -1,5 +1,6 @@
 import type { JsonObject } from "@z8x/core/contracts";
 import {
+  AnswerTooLargeError,
   BusyError,
   NoAnswerError,
   PermanentError,
@@ -364,6 +365,47 @@ test("a run whose worker died while sending asks, or sends with the same keys", 
   expect(keys.toSorted()).toEqual(
     [0, 1, 2, 3].map((i) => `${resends}:send:${i}`),
   );
+});
+
+test("a write whose answer is too long is asked about, and never counts as failed", async () => {
+  const workspace = await t.workspace();
+  const tooLong = new AnswerTooLargeError("more than 5 MB");
+  let sent: number[] = [];
+  work({
+    answer: (request) => {
+      sent.push(sentNumber(request));
+      if (sentNumber(request) === 2) throw tooLong;
+      // Next to it, the error of another one must not speak for it.
+      throw new PermanentError("no such chat");
+    },
+  });
+  // One node says which item failed, and the other lets the first error out.
+  for (const [type, items, unsure] of [
+    ["ask", [1, 2, 3], [2]],
+    ["careless", [2], [2]],
+    ["careless", [1, 2, 3], [1, 2, 3]],
+  ] as const) {
+    sent = [];
+    const w = await t.workflow(
+      workspace,
+      [["send", type, n("begin")]],
+      ["begin > send"],
+    );
+    const { run, steps } = await runToEnd(
+      w,
+      items.map((n) => ({ n })),
+    );
+    expect(run.status, type).toBe("paused");
+    expect(
+      steps
+        .filter(({ status }) => status === "waiting")
+        .map(({ itemIndex, error }) => [
+          items[itemIndex],
+          (error as { kind: string }).kind,
+        ]),
+    ).toEqual(unsure.map((number) => [number, "unknown"]));
+    expect(sent).toHaveLength(items.length);
+  }
 });
 
 test("a write that throws never repeats what may have arrived", async () => {

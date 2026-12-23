@@ -37,6 +37,19 @@ const open = (schema: DescribedSchema, settings: JsonObject = {}) =>
 const save = (schema: DescribedSchema, form: Form) =>
   saveForm(schema, form, idOf);
 
+const tab = {
+  spreadsheetId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+  sheetId: "0",
+};
+const condition = {
+  column: "Phone no.",
+  operator: "equals",
+  compareTo: "@<id-1.phone>@",
+  ignoreCase: false,
+  asNumbers: true,
+  ignoreCharacters: "",
+};
+
 const fullSettings: Record<string, JsonObject> = {
   approval: { question: "Send it?", text: "Hi @<id-1.name>@", days: 2 },
   calculator: {
@@ -96,6 +109,21 @@ const fullSettings: Record<string, JsonObject> = {
   },
   "webhook-trigger": { checkSignature: true },
   "google-form": {},
+  "google-sheets-add": { ...tab, values: { "Phone no.": "@<id-1.phone>@" } },
+  "google-sheets-find": { ...tab, conditions: [condition], take: "first" },
+  "google-sheets-read": tab,
+  "google-sheets-trigger": {
+    ...tab,
+    on: "changed",
+    columns: ["Status", "Phone no."],
+  },
+  "google-sheets-update": {
+    ...tab,
+    rowNumber: "7",
+    conditions: [condition],
+    ifSeveral: "first",
+    values: { Status: "Called by @<id-2.name>@" },
+  },
   "manual-trigger": {},
 };
 

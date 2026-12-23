@@ -23,10 +23,15 @@ export type News =
         error: string | null;
       } | null;
     }
-  /** A watched resource cannot be read, so these workflows do not start. */
+  /** Something is wrong with a resource that these workflows watch. */
   | {
       kind: "check";
       workflows: { id: string; name: string }[];
+      /**
+       * It cannot be read, so none of them starts. If false, it was read, and
+       * only a part of it has a problem.
+       */
+      hasFailed: boolean;
       error: string;
     }
   /** Steps of one workflow ask a person. There is at least one question. */

@@ -146,6 +146,11 @@ export interface CheckArgs<Input, Need extends Needed = Needed> {
 export interface CheckResult<Output> {
   /** What was seen this time. The next check compares with it. */
   snapshot: Json;
+  /**
+   * What a person should know although the look worked, such as one of several
+   * watched tabs that no longer exists. It is shown beside the trigger.
+   */
+  problem?: string;
   found: (Started<Output> & {
     watcherId: string;
     /**

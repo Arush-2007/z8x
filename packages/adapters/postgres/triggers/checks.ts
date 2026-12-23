@@ -46,7 +46,12 @@ export function checkQueries(
   database: Database,
 ): Pick<
   TriggerStore,
-  "claimChecks" | "ownChanges" | "saveCheck" | "failCheck" | "releaseChecks"
+  | "claimChecks"
+  | "ownChanges"
+  | "sendsUnderWay"
+  | "saveCheck"
+  | "failCheck"
+  | "releaseChecks"
 > {
   return {
     async claimChecks({ workerId, atMost, atMostPerConnection, claimForMs }) {
@@ -92,15 +97,21 @@ export function checkQueries(
           )
           SELECT c.id AS "checkId", c.workspace_id AS "workspaceId",
             c.claimed_by AS "workerId", c.claim_expires_at AS "expiresAt",
-            c.connection_id AS "connectionId", c.resource, c.snapshot,
+            c.connection_id AS "connectionId", n.app, c.resource, c.snapshot,
             c.looked_at AS "lookedAt", now() AS "claimedAt", c.failures,
             owner.plan,
+            -- One that nobody watches has not been looked at.
+            (SELECT sum(o.calls_per_look)::int FROM checks o
+              WHERE o.connection_id = c.connection_id
+                AND (o.looked_at IS NOT NULL OR o.id = c.id)) AS "callsPerRound",
             (SELECT jsonb_agg(jsonb_build_object(
               'id', t.id, 'workspaceId', t.workspace_id,
               'workflowId', t.workflow_id, 'type', t.type,
               'version', t.version, 'settings', t.settings) ORDER BY t.id)
               ${watchers}) AS watchers
-          FROM claimed c JOIN workspaces owner ON owner.id = c.workspace_id`,
+          FROM claimed c
+          JOIN connections n ON n.id = c.connection_id
+          JOIN workspaces owner ON owner.id = c.workspace_id`,
       ]);
       return claimed;
     },
@@ -112,7 +123,30 @@ export function checkQueries(
         WHERE workspace_id = ${workspaceId}::uuid AND resource = ${resource}
           AND place = ANY(${places}) AND created_at >= ${since}`,
 
-    async saveCheck(claim, { snapshot, nextCheckInMs, runs, stoppedLoops }) {
+    async sendsUnderWay({ workspaceId, connectionId }) {
+      const sends = await database.$queryRaw<{ name: string }[]>`
+        SELECT r.id || ' ' || r.in_flight::text AS name
+        FROM runs r
+        JOIN workflow_versions v ON v.id = r.workflow_version_id
+          AND v.workspace_id = r.workspace_id
+        CROSS JOIN LATERAL
+          jsonb_array_elements(v.document -> 'steps') AS step
+        JOIN connections used ON used.id::text = step ->> 'connectionId'
+          AND used.workspace_id = r.workspace_id
+        WHERE r.workspace_id = ${workspaceId}::uuid AND r.status = 'running'
+          -- A worker that died sends nothing any more.
+          AND r.claim_expires_at > now()
+          AND step ->> 'id' = r.in_flight ->> 'stepId'
+          AND used.app = (SELECT app FROM connections
+            WHERE id = ${connectionId}::uuid
+              AND workspace_id = ${workspaceId}::uuid)`;
+      return sends.map(({ name }) => name);
+    },
+
+    async saveCheck(
+      claim,
+      { snapshot, problem, calls, nextCheckInMs, runs, stoppedLoops },
+    ) {
       const [answer] = await database.$queryRaw<{ held: boolean }[]>`
         WITH held AS (
           UPDATE checks SET
@@ -120,7 +154,12 @@ export function checkQueries(
               THEN ${jsonFor(snapshot ?? null)}::jsonb ELSE snapshot END,
             looked_at = ${claim.claimedAt},
             next_check_at = ${nextCheck(claim, nextCheckInMs)},
-            failures = 0, error = NULL, told_at = NULL,
+            failures = 0, error = ${problem && jsonFor(problem)}::jsonb,
+            told_at = NULL,
+            -- One email is enough for as long as the problem lasts.
+            problem_told_at = CASE WHEN ${problem !== null}
+              THEN problem_told_at END,
+            calls_per_look = ${calls}::int,
             claimed_by = NULL, claim_expires_at = NULL
           WHERE ${isHeld(claim)}
           RETURNING id

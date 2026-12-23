@@ -1,0 +1,128 @@
+import type { ResourceChange } from "@z8x/core/contracts";
+import {
+  type Connection,
+  type FailedItem,
+  type InputItem,
+  NodeError,
+  type NodeTools,
+  type OutputItem,
+  PermanentError,
+} from "@z8x/core/node-format";
+import { type Reading, readTabs } from "./read-tabs";
+import { Spreadsheet } from "./spreadsheet";
+import { lacksNames, type Table, tableOf } from "./table";
+
+export interface Tab {
+  spreadsheetId: string;
+  sheetId: number;
+}
+
+/**
+ * Handles each item, and lets one that fails not fail the others. Everything else
+ * that is thrown is a mistake of ours, and breaks the step.
+ */
+export function eachItem<Input, Output>(
+  items: InputItem<Input, Output>[],
+  handle: (item: InputItem<Input, Output>) => OutputItem<Output>[],
+): (OutputItem<Output> | FailedItem)[] {
+  return items.flatMap((item): (OutputItem<Output> | FailedItem)[] => {
+    try {
+      return handle(item);
+    } catch (error) {
+      if (error instanceof NodeError) return [item.fail(error)];
+      throw error;
+    }
+  });
+}
+
+/**
+ * Reads every tab that the items name, once for the whole list. The function that
+ * it returns gives the table of an item, or throws why there is none.
+ */
+export async function tablesOf(
+  tabs: readonly Tab[],
+  connection: Connection,
+  http: NodeTools["http"],
+): Promise<(tab: Tab) => Table> {
+  const read = new Map<string, Reading | NodeError>();
+  const tables = new Map<string, Table>();
+  await Promise.all(
+    [...Map.groupBy(tabs, ({ spreadsheetId }) => spreadsheetId)].map(
+      async ([id, sameSpreadsheet]) => {
+        const sheetIds = new Set(sameSpreadsheet.map(({ sheetId }) => sheetId));
+        const reading = await orError(
+          readTabs(
+            new Spreadsheet(id, http, connection),
+            [...sheetIds].map((sheetId) => ({ sheetId })),
+          ),
+        );
+        read.set(id, reading);
+        if (reading instanceof NodeError) return;
+        for (const [sheetId, { values }] of reading.tabs) {
+          tables.set(`${id}:${sheetId}`, tableOf(values));
+        }
+      },
+    ),
+  );
+  return ({ spreadsheetId, sheetId }) => {
+    const reading = read.get(spreadsheetId);
+    if (reading instanceof NodeError) throw reading;
+    const table = tables.get(`${spreadsheetId}:${sheetId}`);
+    if (table) {
+      if (lacksNames(reading?.tabs.get(sheetId)?.values ?? [], table)) {
+        throw new PermanentError(
+          "The first row of the tab must name the columns",
+        );
+      }
+      return table;
+    }
+    throw reading?.tooLarge.includes(sheetId)
+      ? new PermanentError("This tab holds more than a step can read")
+      : noSuchTab();
+  };
+}
+
+export const noSuchTab = () =>
+  new PermanentError("This tab no longer exists. Choose it again");
+
+/** Everything that a write did for some of the items. */
+export interface Written<Output> {
+  items: (OutputItem<Output> | FailedItem)[];
+  changed: ResourceChange[];
+}
+
+/**
+ * Writes for each group of items by itself. A group that fails says so for its
+ * own items: the others may have been written, and must not be sent again.
+ */
+export async function eachGroup<Input extends Tab, Output>(
+  items: InputItem<Input, Output>[],
+  groupOf: (input: Input) => string,
+  write: (
+    group: InputItem<Input, Output>[],
+    first: Input,
+  ) => Promise<Written<Output>>,
+): Promise<Written<Output>> {
+  const groups = Map.groupBy(items, ({ input }) => groupOf(input));
+  const written = await Promise.all(
+    [...groups.values()].map(async (group): Promise<Written<Output>> => {
+      const [first] = group;
+      if (!first) return { items: [], changed: [] };
+      const result = await orError(write(group, first.input));
+      return result instanceof NodeError
+        ? { items: group.map((item) => item.fail(result)), changed: [] }
+        : result;
+    }),
+  );
+  return {
+    items: written.flatMap(({ items }) => items),
+    changed: written.flatMap(({ changed }) => changed),
+  };
+}
+
+/** The error as a value, for work that goes on for the other items. */
+const orError = <Result>(work: Promise<Result>): Promise<Result | NodeError> =>
+  work.catch((error: unknown) => {
+    if (error instanceof NodeError) return error;
+    throw error;
+  });

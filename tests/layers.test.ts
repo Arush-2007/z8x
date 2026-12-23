@@ -61,6 +61,16 @@ test.concurrent.for([
   ["node", 'import "../index";', "nodes-import-only-core"],
   ["node", 'import "@z8x/core/node-format";', "allowed"],
   ["node", 'import "./index";', "allowed"],
+  ["node", 'import "../switch";', "nodes-import-only-core"],
+  ["node", 'import "../shared/google-sheets/connection";', "allowed"],
+  ["shared", 'import "../../format-text";', "nodes-import-only-core"],
+  ["shared", 'import "@z8x/adapters/http";', "nodes-import-only-core"],
+  ["shared", 'import "@z8x/core/node-format";', "allowed"],
+  [
+    "core",
+    'import "../../nodes/shared/google-sheets/connection";',
+    "core-stands-alone",
+  ],
   ["web", 'import "@z8x/adapters";', "only-the-worker-opens-logins"],
   [
     "web",
@@ -84,6 +94,7 @@ test.concurrent.for([
     const folder = {
       core: "packages/core/engine",
       node: "packages/nodes/format-text",
+      shared: "packages/nodes/shared/google-sheets",
       web: "apps/web/lib",
     }[layer];
     const name = `layer-check-${crypto.randomUUID()}.ts`;

@@ -86,6 +86,8 @@ On your own computer, also with `npm start`, `LOCAL_MASTER_KEY` takes the place 
 
 People log in to other apps with our client id and secret for that app, two settings whose names stand in `packages/core/connections/logins.ts`. Without them, the app is "not available yet". Every app sends people back to `<BETTER_AUTH_URL>/connections/callback`.
 
+For Google, these are the same `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` that "Continue with Google" uses. The worker needs them too, to renew logins. Google must know both addresses that it sends people back to, and the Google Sheets API and the Google Drive API must be switched on in the same Google Cloud project.
+
 ## Emails
 
 The worker sends every email through [Resend](https://resend.com). The free plan sends 100 a day and 3,000 a month. To set it up, once, before going live:

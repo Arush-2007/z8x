@@ -33,6 +33,11 @@ export interface Renewal {
  * row give up earlier by themselves, and try again.
  */
 const LONGEST_RENEWAL_MS = 25_000;
+/**
+ * A renewal keeps a database connection while it waits for the app. When an app
+ * is slow, the other queries of the worker still need theirs.
+ */
+const RENEWALS_AT_ONCE = 3;
 
 /** For the worker: reads saved sign-ins, still sealed, and renews them. */
 export function postgresConnectionStore(
@@ -41,6 +46,7 @@ export function postgresConnectionStore(
 ): ConnectionStore {
   /** The steps of one worker that need the same renewal share it. */
   const running = new Map<string, Promise<SealedConnection>>();
+  const inTurn = turns(RENEWALS_AT_ONCE);
 
   async function renew(workspaceId: string, refused: SealedConnection) {
     const { id, app } = refused;
@@ -49,20 +55,22 @@ export function postgresConnectionStore(
       login?.kind === "app"
         ? await prepareRenewal(workspaceId, refused, login)
         : null;
-    const renewed = await database.$transaction(
-      async (tx) => {
-        const saved = await lockConnection(tx, workspaceId, id);
-        if (!saved) return null;
-        if (!isSame(saved, refused)) return saved;
-        const sealed = ask && (await ask());
-        // Saved here and not thrown: an error would undo it.
-        await tx.connection.update({
-          where: { id, workspaceId },
-          data: sealed ?? { refusedAt: new Date() },
-        });
-        return sealed && { id, app, sealed };
-      },
-      { timeout: LONGEST_RENEWAL_MS },
+    const renewed = await inTurn(() =>
+      database.$transaction(
+        async (tx) => {
+          const saved = await lockConnection(tx, workspaceId, id);
+          if (!saved) return null;
+          if (!isSame(saved, refused)) return saved;
+          const sealed = ask && (await ask());
+          // Saved here and not thrown: an error would undo it.
+          await tx.connection.update({
+            where: { id, workspaceId },
+            data: sealed ?? { refusedAt: new Date() },
+          });
+          return sealed && { id, app, sealed };
+        },
+        { timeout: LONGEST_RENEWAL_MS },
+      ),
     );
     if (renewed) return renewed;
     throw new SignInExpiredError(
@@ -121,6 +129,23 @@ export function postgresConnectionStore(
       running.set(place, renewal);
       return renewal;
     },
+  };
+}
+
+/** Does at most so many things at once. The others wait for their turn. */
+function turns(atOnce: number) {
+  let free = atOnce;
+  const waiting: (() => void)[] = [];
+  return async <Result>(work: () => Promise<Result>): Promise<Result> => {
+    if (free > 0) free--;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
   };
 }
 

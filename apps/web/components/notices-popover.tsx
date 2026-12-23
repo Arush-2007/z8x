@@ -119,6 +119,13 @@ function wordsOf(notice: Notice): {
         text: notice.error ?? "What it watches cannot be read.",
         isError: true,
       };
+    case "check-problem":
+      return {
+        href: `/workflows/${notice.workflowId}`,
+        title: `Something that ${notice.workflowName} watches needs correcting`,
+        text: notice.error ?? "A part of it cannot be read.",
+        isError: true,
+      };
     case "events-kept": {
       const { count, isFull, workflowId } = notice;
       return {

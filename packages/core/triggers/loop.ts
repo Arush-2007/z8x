@@ -1,7 +1,7 @@
 import type { SavedError } from "../contracts/items";
 import type { Loop, LoopContext } from "../contracts/loop";
 import type { ClaimedCheck, DueSchedule } from "../contracts/trigger-store";
-import { limits, planOf } from "../limits";
+import { limitOf, limits, planOf } from "../limits";
 import { type Failure, failureOf } from "../node-format/errors";
 import { duplicateKey } from "./duplicate-key";
 import { look } from "./look";
@@ -152,23 +152,45 @@ class Checks {
     }
     // Handed back while it went on.
     if (!this.held.has(check)) return;
+    const { problem } = result;
     await triggers.saveCheck(check, {
       ...result,
+      problem: problem ? { kind: "permanent", message: problem } : null,
       nextCheckInMs: usualDelay(check),
     });
     this.held.delete(check);
   }
 }
 
-const usualDelay = ({ plan }: ClaimedCheck) =>
-  limits.minutesBetweenChecks[planOf(plan)] * MINUTE;
+/**
+ * As often as the plan allows. Less often when one round over everything that the
+ * account watches takes more calls than its checks may make in that time.
+ */
+function usualDelay({ plan, app, callsPerRound }: ClaimedCheck): number {
+  const perMinute = limitOf(limits.checkCallsPerMinutePerConnection, app);
+  return (
+    Math.max(
+      limits.minutesBetweenChecks[planOf(plan)],
+      callsPerRound / perMinute,
+    ) * MINUTE
+  );
+}
 
-/** Never sooner than usual, and later each time it fails. */
+/**
+ * Never sooner than usual, and later each time it fails. Only a look that was
+ * too much for the app at that moment is due again as soon as there is room, or
+ * the same resources could be the ones to wait every time.
+ */
 function delayAfter(failure: Failure, check: ClaimedCheck): number {
   const usual = usualDelay(check);
-  const growing = Math.min(usual * 2 ** check.failures, LONGEST_DELAY_MS);
-  const asked = failure.kind === "busy" ? failure.retryAfterMs : 0;
-  return Math.max(usual, growing, asked);
+  const growing = Math.max(
+    usual,
+    Math.min(usual * 2 ** check.failures, LONGEST_DELAY_MS),
+  );
+  if (failure.kind !== "busy") return growing;
+  return check.failures === 0
+    ? failure.retryAfterMs
+    : Math.max(growing, failure.retryAfterMs);
 }
 
 function savedError(failure: Failure, error: unknown): SavedError {

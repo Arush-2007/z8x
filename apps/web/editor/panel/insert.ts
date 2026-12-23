@@ -1,3 +1,5 @@
+import { flushSync } from "react-dom";
+
 type Control = HTMLInputElement | HTMLTextAreaElement;
 
 /**
@@ -20,9 +22,16 @@ export function caretIn(
   return { start: control.selectionStart, end: control.selectionEnd };
 }
 
-export function focusAt(control: Control, caret: number) {
-  requestAnimationFrame(() => {
-    control.setSelectionRange(caret, caret);
-    control.focus();
-  });
+/**
+ * Writes a new text into a field, and puts the cursor in it. Draws the text at
+ * once, because the cursor would otherwise move only after the next key press.
+ */
+export function writeAndFocus(
+  control: Control | null,
+  write: () => void,
+  caret: number,
+) {
+  flushSync(write);
+  control?.focus();
+  control?.setSelectionRange(caret, caret);
 }

@@ -41,6 +41,18 @@ export const limits = {
   roundsOfWorkflowsStartingWorkflows: 3,
   /** Calls to an app with one connected account. `other` is every app not listed. */
   callsPerMinutePerConnection: { google: 60, other: 300 },
+  /**
+   * The part of those that looks at watched resources may use, so that steps
+   * always have room. An account that watches more is looked at less often.
+   */
+  checkCallsPerMinutePerConnection: { google: 30, other: 150 },
+  /**
+   * Calls to an app with every account together. An app listed here counts reads
+   * and writes apart, so it allows this many of each, and so does each account.
+   */
+  callsPerMinutePerApp: { google: 300 },
+  /** In the watched tabs together. More is refused by the first look. */
+  watchedCellsPerSpreadsheet: 200_000,
   /** For a request that does not set its own. */
   secondsPerWebRequest: 30,
   /** The longest that a request may set. */
@@ -70,6 +82,14 @@ export const limits = {
 
 export type Plan = "basic" | "paid";
 
+/** The limit of one app, from a list that has an entry for every other one. */
+export function limitOf<App extends string>(
+  list: Readonly<Record<App | "other", number>>,
+  app: string,
+): number {
+  return Object.hasOwn(list, app) ? list[app as App] : list.other;
+}
+
 /** The plan as `workspaces.plan` stores it. An unknown one counts as the smallest. */
 export function planOf(saved: string): Plan {
   return Object.hasOwn(limits.runsPerMonth, saved) ? (saved as Plan) : "basic";
@@ -97,6 +117,9 @@ interface Limits {
   failuresInARowBeforePause: number;
   roundsOfWorkflowsStartingWorkflows: number;
   callsPerMinutePerConnection: Record<"google" | "other", number>;
+  checkCallsPerMinutePerConnection: Record<"google" | "other", number>;
+  callsPerMinutePerApp: Record<"google", number>;
+  watchedCellsPerSpreadsheet: number;
   secondsPerWebRequest: number;
   mostSecondsPerWebRequest: number;
   megabytesPerWebAnswer: number;

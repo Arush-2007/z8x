@@ -25,6 +25,12 @@ import {
 } from "./panels";
 import { expect, test } from "./setup";
 
+const spreadsheetId = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+async function fillTab(panel: Locator) {
+  await panel.getByLabel("Spreadsheet", { exact: true }).fill(spreadsheetId);
+  await panel.getByLabel("Tab", { exact: true }).fill("0");
+}
+
 /** How a person fills in each node, and what that must save. */
 const filled: Record<
   string,
@@ -108,6 +114,73 @@ const filled: Record<
     },
   },
   "google-form": { fill: async () => {}, settings: {} },
+  "google-sheets-add": {
+    async fill(panel) {
+      await fillTab(panel);
+      await panel.getByRole("button", { name: "Values: add" }).click();
+      await panel.getByLabel("Values: name 1").fill("Phone no.");
+      await panel
+        .getByLabel("Values: value 1")
+        .fill("@<WEBHOOK_TRIGGER_1.body.phone>@");
+    },
+    settings: {
+      spreadsheetId,
+      sheetId: "0",
+      values: { "Phone no.": "@<hook.body.phone>@" },
+    },
+  },
+  "google-sheets-find": {
+    async fill(panel) {
+      await fillTab(panel);
+      await panel.getByLabel("Column", { exact: true }).fill("Status");
+      await panel.getByLabel("Value", { exact: true }).fill("New");
+      await choose(panel, "When several rows fit", "Take the first one");
+    },
+    settings: {
+      spreadsheetId,
+      sheetId: "0",
+      conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
+      take: "first",
+    },
+  },
+  "google-sheets-read": {
+    fill: fillTab,
+    settings: { spreadsheetId, sheetId: "0" },
+  },
+  "google-sheets-trigger": {
+    async fill(panel) {
+      await fillTab(panel);
+      await choose(panel, "Start when a row is", "Changed");
+      await panel.getByRole("button", { name: "Add column" }).click();
+      await panel.getByLabel("Column 1", { exact: true }).fill("Status");
+    },
+    settings: {
+      spreadsheetId,
+      sheetId: "0",
+      on: "changed",
+      columns: ["Status"],
+    },
+  },
+  "google-sheets-update": {
+    async fill(panel) {
+      await fillTab(panel);
+      await panel
+        .getByLabel("Row number")
+        .fill("@<WEBHOOK_TRIGGER_1.body.row>@");
+      await panel.getByLabel("Column", { exact: true }).fill("Name");
+      await panel.getByLabel("Value", { exact: true }).fill("Asha");
+      await panel.getByRole("button", { name: "Values: add" }).click();
+      await panel.getByLabel("Values: name 1").fill("Status");
+      await panel.getByLabel("Values: value 1").fill("Called");
+    },
+    settings: {
+      spreadsheetId,
+      sheetId: "0",
+      rowNumber: "@<hook.body.row>@",
+      conditions: [{ column: "Name", operator: "equals", compareTo: "Asha" }],
+      values: { Status: "Called" },
+    },
+  },
   "http-request": {
     async fill(panel) {
       await choose(panel, "Method", "POST");
@@ -219,6 +292,9 @@ test("every node can be filled in, saved and opened again", async ({
     nodes.all.map(({ type }) => type).sort(),
   );
   const page = await signedIn("farah");
+  await page.route("**/api/connections*app=google*", (route) =>
+    route.fulfill({ json: { login: google, saved: [connected] } }),
+  );
   const steps = nodes.all
     .map(({ type }) => aStep(`id-${type}`, type))
     .filter(({ type }) => type !== "webhook-trigger");
@@ -437,6 +513,10 @@ const account = (id: string, change: Partial<SavedChoice> = {}) => ({
   scopes: ["sheets.read"],
   isRefused: false,
   ...change,
+});
+
+const connected = account("asha", {
+  scopes: ["https://www.googleapis.com/auth/drive.file"],
 });
 
 const google = {

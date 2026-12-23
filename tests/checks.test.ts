@@ -1,8 +1,13 @@
 import { triggerStore } from "@z8x/adapters/postgres";
 import type { Json, SealedConnection } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
-import { SignInExpiredError, TemporaryError } from "@z8x/core/node-format";
+import {
+  BusyError,
+  SignInExpiredError,
+  TemporaryError,
+} from "@z8x/core/node-format";
 import { beforeEach, expect, test, vi } from "vitest";
+import { Prisma } from "../packages/adapters/postgres/generated/client";
 import { testDatabase } from "./database";
 import {
   eventually,
@@ -209,6 +214,8 @@ test.for(["saved", "failed"])(
     if (end === "saved") {
       const saved = await store.saveCheck(claim, {
         snapshot: {},
+        problem: null,
+        calls: 1,
         nextCheckInMs,
         stoppedLoops: [],
         runs: [],
@@ -263,6 +270,155 @@ test("an old change of its own does not hide a person's later one", async () => 
   sheet.write({ B2: "paid" });
   await sheet.look();
   expect(await started(writer)).toMatchObject([{ depth: 0 }]);
+});
+
+test("a write that is being sent is known only in its own workspace", async () => {
+  const [ours, theirs] = [await makeSheet(), await makeSheet()];
+  await ours.publish();
+  await sending(await theirs.publish());
+  const { sendsUnderWay } = triggerStore(database());
+  expect(await sendsUnderWay(theirs)).toHaveLength(1);
+  expect(await sendsUnderWay(ours)).toEqual([]);
+  // Nor by naming the account of the other one.
+  const [a, b] = [ours, theirs];
+  expect(await sendsUnderWay({ ...a, connectionId: b.connectionId })).toEqual(
+    [],
+  );
+  expect(await sendsUnderWay({ ...b, connectionId: a.connectionId })).toEqual(
+    [],
+  );
+});
+
+/** A run whose step is sending something, as the engine saves it. */
+const sending = (
+  { workspaceId, workflowId, versionId }: Scope & { versionId: string },
+  claimedForMs = 60_000,
+) =>
+  database().run.create({
+    data: {
+      workspaceId,
+      workflowId,
+      workflowVersionId: versionId,
+      startNode: "sheet",
+      triggerData: [],
+      duplicateKey: `writer-${Math.random()}`,
+      status: "running",
+      claimedBy: "another worker",
+      claimExpiresAt: new Date(Date.now() + claimedForMs),
+      inFlight: { stepId: "sheet", itemIndexes: [0] },
+    },
+  });
+
+test("a change that is seen before its write was answered counts as one's own", async () => {
+  const sheet = await makeSheet();
+  const writer = await sheet.publish();
+  startLoop(database(), nodes);
+  await sheet.look();
+
+  const run = await sending(writer);
+  sheet.write({ B2: "paid" });
+  look.mockClear();
+  const looked = sheet.look();
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  await ownChange(writer, sheet.resource, { B2: "paid" });
+  await database().run.update({
+    where: { id: run.id },
+    data: { status: "succeeded", inFlight: Prisma.DbNull },
+  });
+  await looked;
+  expect(await started(writer)).toEqual([]);
+  expect(look, "it waits, and does not read again").toHaveBeenCalledTimes(1);
+});
+
+test("a change is not held up by a dead worker, or by a write to another app", async () => {
+  const sheet = await makeSheet();
+  const scope = await sheet.publish();
+  const elsewhere = await publish(
+    database(),
+    { workspaceId: scope.workspaceId },
+    {
+      sheet: {
+        type: "test-schedule",
+        settings: { cron: "0 0 1 1 *" },
+        connectionId: await makeConnection(
+          database(),
+          scope.workspaceId,
+          "telegram",
+        ),
+      },
+    },
+    { nodes },
+  );
+  startLoop(database(), nodes);
+  await sheet.look();
+
+  await sending(scope, -1);
+  await sending(elsewhere);
+  sheet.write({ B2: "by a person" });
+  const before = Date.now();
+  await sheet.look();
+  expect(await started(scope)).toHaveLength(1);
+  expect(Date.now() - before).toBeLessThan(5_000);
+});
+
+test("an account that watches much is looked at less often", async () => {
+  const sheet = await makeSheet({ plan: "paid" });
+  await sheet.publish();
+  startLoop(database(), nodes);
+  await sheet.look();
+  const minutesToNext = async () => {
+    const { nextCheckAt } = await sheet.row();
+    return Math.round((nextCheckAt.getTime() - Date.now()) / 6_000) / 10;
+  };
+  expect(await minutesToNext()).toBe(1);
+
+  // Two more spreadsheets, and one of them takes 74 requests.
+  await database().check.createMany({
+    data: [74, 15].map((callsPerLook, n) => ({
+      workspaceId: sheet.workspaceId,
+      connectionId: sheet.connectionId,
+      resource: `${sheet.resource}-${n}`,
+      callsPerLook,
+      lookedAt: new Date(),
+      nextCheckAt: new Date(Date.now() + 60 * 60_000),
+    })),
+  });
+  await sheet.look();
+  expect(await minutesToNext()).toBe(3);
+});
+
+test("a problem that does not stop the look is shown until it is gone", async () => {
+  let problem: string | undefined = "The tab “March” no longer exists.";
+  const picky = testNodes(
+    sheetNode(
+      () => sheets,
+      () => problem,
+    ),
+  );
+  const sheet = await makeSheet();
+  await sheet.publish();
+  startLoop(database(), picky);
+  await sheet.look();
+  expect(await sheet.row()).toMatchObject({
+    failures: 0,
+    error: { kind: "permanent", message: problem },
+  });
+
+  // An email about it was sent, and the next looks do not ask for another one.
+  const problemToldAt = new Date();
+  await database().check.updateMany({
+    where: { resource: sheet.resource },
+    data: { problemToldAt },
+  });
+  await sheet.look();
+  expect(await sheet.row()).toMatchObject({ problemToldAt });
+  problem = undefined;
+  await sheet.look();
+  expect(await sheet.row()).toMatchObject({
+    failures: 0,
+    error: null,
+    problemToldAt: null,
+  });
 });
 
 test("workflows stop starting each other after the last round", async () => {
@@ -426,6 +582,8 @@ test("a worker that lost its check saves nothing", async () => {
 
   const result = {
     snapshot: { seen: true },
+    problem: null,
+    calls: 1,
     nextCheckInMs: 60_000,
     stoppedLoops: [],
     runs: [
@@ -474,6 +632,22 @@ test("a look that fails is saved, waits longer, and loses no change", async () =
   await sheet.look();
   expect(await sheet.row()).toMatchObject({ failures: 0, error: null });
   expect(await started(scope)).toHaveLength(1);
+});
+
+test("a look that was too much for the app is tried again when there is room", async () => {
+  const sheet = await makeSheet();
+  await sheet.publish();
+  look.mockImplementation(() => {
+    throw new BusyError("Slow down", 20_000);
+  });
+  startLoop(database(), nodes);
+  const wait = async () => {
+    await sheet.look();
+    const { nextCheckAt } = await sheet.row();
+    return Math.round((nextCheckAt.getTime() - Date.now()) / 5_000) * 5;
+  };
+  expect(await wait()).toBe(20);
+  expect(await wait(), "and later when it was too much again").toBe(600);
 });
 
 test("an expired sign-in is renewed once, and the look goes on", async () => {

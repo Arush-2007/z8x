@@ -1,4 +1,5 @@
 import {
+  AnswerTooLargeError,
   BusyError,
   failureOf,
   inputItems,
@@ -152,21 +153,28 @@ describe("what an answer means", () => {
     const broken = { status: 502, headers: {}, body: "" };
     expect((await failure({}, broken)).kind).toBe("unknown");
     expect((await failure({ method: "GET" }, broken)).kind).toBe("temporary");
+    const slow = { status: 408, headers: {}, body: "" };
+    expect((await failure({}, slow)).kind).toBe("unknown");
+    expect((await failure({ method: "GET" }, slow)).kind).toBe("permanent");
   });
 
-  test("a missing answer to a GET is tried again, and never asked about", async () => {
-    const kindFor = async (method: string) => {
+  test("an answer that is lost or too long leaves a doubt, unless it was only read", async () => {
+    const kindFor = async (method: string, error: Error) => {
       const [item] = await run(
         async () => {
-          throw new NoAnswerError("lost");
+          throw error;
         },
         { method },
       );
       if (!item || !("error" in item)) throw new Error("It should fail");
       return failureOf(item.error, "write").kind;
     };
-    expect(await kindFor("GET")).toBe("temporary");
-    expect(await kindFor("DELETE")).toBe("unknown");
+    const lost = new NoAnswerError("lost");
+    expect(await kindFor("GET", lost)).toBe("temporary");
+    expect(await kindFor("DELETE", lost)).toBe("unknown");
+    const tooLong = new AnswerTooLargeError("more than 5 MB");
+    expect(await kindFor("GET", tooLong)).toBe("permanent");
+    expect(await kindFor("POST", tooLong)).toBe("unknown");
   });
 });
 
