@@ -45,6 +45,10 @@ export function Editor({
     return { defaultNodes: canvas.nodes, defaultEdges: canvas.edges };
   });
   const canvas = useRef<HTMLDivElement>(null);
+  // But a plan that has ended, or goes on again, is shown. Nothing here changes it,
+  // while the rest of the page may be older than what the person did meanwhile.
+  const { planEnd } = page.pause;
+  useEffect(() => editor.session.showPlanEnd(planEnd), [editor, planEnd]);
 
   return (
     <EditorContext value={editor}>

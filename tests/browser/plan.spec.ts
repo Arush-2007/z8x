@@ -87,7 +87,7 @@ test("once the trial has ended, every page says so, and nothing can be tried out
     ],
     ["a > b"],
   );
-  const { path } = await addWorkflow(database, "lapsed", draft);
+  const { path, workflowId } = await addWorkflow(database, "lapsed", draft);
   const line = page.getByText("Your free trial has ended.");
   await page.goto("/workflows");
   await expect(titles(page)).toHaveCount(1);
@@ -128,6 +128,8 @@ test("once the trial has ended, every page says so, and nothing can be tried out
   await expect(
     page.getByText('Workflow "Unpaid bills" executed'),
   ).toBeVisible();
+  // No worker takes it here, and the health address would report that.
+  await database.run.deleteMany({ where: { workflowId } });
 });
 
 test("a page that is still open says that the plan has ended meanwhile", async ({
@@ -145,6 +147,32 @@ test("a page that is still open says that the plan has ended meanwhile", async (
   await page.waitForTimeout(4_500);
   await page.getByRole("link", { name: "Credentials" }).click();
   await expect(line).toBeVisible();
+});
+
+test("a page that is still open hears of the payment when the person comes back", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("returned");
+  const { path } = await addWorkflow(
+    database,
+    "returned",
+    draftOf([["a", "manual-trigger", "MANUAL_TRIGGER_1"]], []),
+  );
+  const line = page.getByText("has ended.");
+  const notice = page.getByText("Your plan ended on");
+  await page.goto(path);
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByRole("button", { name: "Published" })).toBeVisible();
+  await ended(database, "returned", "basic");
+  await page.reload();
+  await expect(line).toBeVisible();
+  await expect(notice).toBeVisible();
+
+  await pay(database, "returned", "basic");
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await expect(line).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
 });
 
 test("Basic does not take a workflow with an AI step", async ({

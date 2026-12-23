@@ -2,12 +2,15 @@
 
 import type { Plan } from "@z8x/core/limits";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { PLAN_PAGE } from "./plan-page";
 
 /**
  * Stands above every page once the plan has ended. The layout around it is not
  * read again when somebody goes to another page, so it looks at the time itself.
+ * Once it is shown, it reads the page again whenever the person comes back to it,
+ * because they may have paid in the meantime.
  */
 export function PlanEndedLine({
   plan,
@@ -17,7 +20,15 @@ export function PlanEndedLine({
   paidUntil: Date | null;
 }) {
   const pathname = usePathname();
-  if (!paidUntil || paidUntil.getTime() > Date.now()) return null;
+  const router = useRouter();
+  const hasEnded = paidUntil !== null && paidUntil.getTime() <= Date.now();
+  useEffect(() => {
+    if (!hasEnded) return;
+    const readAgain = () => router.refresh();
+    window.addEventListener("focus", readAgain);
+    return () => window.removeEventListener("focus", readAgain);
+  }, [hasEnded, router]);
+  if (!hasEnded) return null;
   return (
     <div
       role="status"

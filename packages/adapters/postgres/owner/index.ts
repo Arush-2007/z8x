@@ -2,6 +2,7 @@ import { limits, type Plan, planOf } from "@z8x/core/limits";
 import { WORK_CHANNEL } from "../channels";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
+import { hasStepOf } from "../has-step";
 import { GRACE } from "../payments";
 
 /**
@@ -43,8 +44,10 @@ export async function findWorkspaces(
 
 /**
  * The time that the next payment by hand covers, and when the plan would end
- * after it. It follows the time that was paid for before, unless the plan has
- * ended since, or the trial still goes on.
+ * after it. It follows the time that the plan still has, whether that was paid for
+ * or given by hand, so correcting a wrong payment with `setPlan` corrects the next
+ * one too. In the trial, and after the plan has ended, it begins now. The months
+ * are those of the workspace's clock.
  */
 export async function nextPeriod(
   database: Database,
@@ -54,13 +57,13 @@ export async function nextPeriod(
     { startsAt: Date; endsAt: Date; paidUntil: Date | null }[]
   >`
     WITH period AS (
-      SELECT s.paid_until, coalesce((
-        SELECT max(p.ends_at) FROM payments p
-        WHERE p.workspace_id = s.id AND p.ends_at + ${GRACE} > now()
-      ), now()) AS starts_at
+      SELECT s.paid_until, s.time_zone,
+        CASE WHEN s.plan <> 'trial' AND s.paid_until > now()
+          THEN s.paid_until - ${GRACE} ELSE now() END AS starts_at
       FROM workspaces s WHERE s.id = ${workspaceId}::uuid
     ), covered AS (
-      SELECT *, starts_at + ${months}::int * interval '1 month' AS ends_at
+      SELECT *, (starts_at AT TIME ZONE time_zone
+        + ${months}::int * interval '1 month') AT TIME ZONE time_zone AS ends_at
       FROM period
     )
     SELECT starts_at AS "startsAt", ends_at AS "endsAt",
@@ -84,8 +87,9 @@ export async function endOfDay(
 }
 
 /**
- * Sets the plan and its end without a payment, also to an earlier time. Null means
- * that it never ends.
+ * Sets the plan and its end without a payment, also to an earlier time. A
+ * `paidUntil` of null means that it never ends. What is left out stays as it is in
+ * the database, where a payment may have changed it a moment ago.
  */
 export async function setPlan(
   database: Database,
@@ -93,11 +97,12 @@ export async function setPlan(
     workspaceId,
     plan,
     paidUntil,
-  }: { workspaceId: string; plan: Plan; paidUntil: Date | null },
+  }: { workspaceId: string; plan?: Plan; paidUntil?: Date | null },
 ): Promise<void> {
   await database.$queryRaw`
     WITH changed AS (
-      UPDATE workspaces SET plan = ${plan}, paid_until = ${paidUntil}
+      UPDATE workspaces SET plan = coalesce(${plan ?? null}, plan),
+        paid_until = ${paidUntil === undefined ? Prisma.sql`paid_until` : paidUntil}
       WHERE id = ${workspaceId}::uuid RETURNING id
     )
     SELECT pg_notify(${WORK_CHANNEL}, '')::text FROM changed`;
@@ -119,9 +124,7 @@ export async function workflowsBeyondPlan(
   const found = await database.$queryRaw<{ name: string }[]>`
     SELECT w.name FROM workflows w
     JOIN workflow_versions v ON v.id = w.active_version_id
-    WHERE w.workspace_id = ${workspaceId}::uuid AND EXISTS (
-      SELECT 1 FROM jsonb_array_elements(v.document -> 'steps') AS step
-      WHERE step ->> 'type' IN (${Prisma.join(aiNodes)}))
+    WHERE w.workspace_id = ${workspaceId}::uuid AND ${hasStepOf(aiNodes)}
     ORDER BY w.name`;
   return found.map(({ name }) => name);
 }

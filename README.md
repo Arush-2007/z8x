@@ -106,8 +106,8 @@ A new customer gets a free trial of 14 days. After that, their workflows wait un
 
 Two commands change the plan of a customer. Both ask one question after another, show what they will do, and save it only after `yes`. Run them where the settings lead to the right database, which they name first.
 
-- `npm run payment:add` enters a payment that a customer made to you. It gives them the plan and moves its end, with 4 days more than they paid for. Runs that were held go on by themselves. If you type the number of the payment, such as the UPI reference, the same one can never be entered twice.
-- `npm run plan:set` sets a plan and its last day without a payment, or takes the end away. Use it for a workspace of our own, which should never end.
+- `npm run payment:add` enters a payment that a customer made to you. It gives them the plan at once and moves its end, with 4 days more than they paid for. What the plan still had is added to it. Runs that were held go on by themselves. If you type the number of the payment, such as the UPI reference, the same one can never be entered twice, also with other spaces or capital letters.
+- `npm run plan:set` sets a plan and its last day without a payment, or takes the end away. Use it for a workspace of our own, which should never end, and to correct the end after a wrong payment: the next payment follows the end that you set.
 
 Workspaces from before there were plans are on Basic without an end, so they never stop, and they cannot publish a workflow with an AI step. `npm run plan:set` changes that too.
 

@@ -8,7 +8,7 @@ const count = (many: number) => many.toLocaleString("en");
 /** Written the same way on the server and in every browser. */
 export const dayOf = (date: Date, timeZone: string) =>
   date.toLocaleDateString("en-GB", { ...DAY, timeZone });
-const dayAndTime = (date: Date, timeZone: string) =>
+export const dayAndTime = (date: Date, timeZone: string) =>
   date.toLocaleString("en-GB", { ...DAY, ...TIME, timeZone });
 
 /** Until when the plan goes on, and what happens then. */

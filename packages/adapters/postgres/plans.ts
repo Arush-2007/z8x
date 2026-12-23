@@ -17,18 +17,24 @@ export async function readPlan(
   return planOf(plan);
 }
 
+export interface PlanEnd {
+  at: Date;
+  /** The workspace's clock, on which people read it. */
+  timeZone: string;
+}
+
 /**
- * The day until which the workspace has paid, if that day is over. Its runs are
- * then held. Null while the plan goes on, and for a plan without an end.
+ * When the plan of the workspace ended. Its runs are then held. Null while the
+ * plan goes on, and for a plan without an end.
  */
 export async function readPlanEnd(
   database: Database,
   { workspaceId }: Scope,
-): Promise<Date | null> {
-  const [found] = await database.$queryRaw<{ paidUntil: Date }[]>`
-    SELECT paid_until AS "paidUntil" FROM workspaces
+): Promise<PlanEnd | null> {
+  const [found] = await database.$queryRaw<PlanEnd[]>`
+    SELECT paid_until AS at, time_zone AS "timeZone" FROM workspaces
     WHERE id = ${workspaceId}::uuid AND paid_until <= now()`;
-  return found?.paidUntil ?? null;
+  return found ?? null;
 }
 
 export interface PlanUse {

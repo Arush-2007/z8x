@@ -20,6 +20,7 @@ import { type WorkflowDraft, workflowDraft } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
+import { until } from "./engine/setup";
 import { makeConnection } from "./trigger-setup";
 import { outside, realTest } from "./waiting-setup";
 
@@ -265,6 +266,10 @@ test("the next payment by hand follows the last one", async () => {
   const ours = await workspace({ paidUntil: null });
   expect((await next(ours)).paidUntil).toBeNull();
 
+  // Time that was given by hand is kept, and goes on after it.
+  const given = await workspace({ paidUntil: inDays(20) });
+  expect((await next(given)).startsAt).toEqual(about(inDays(16)));
+
   // A month from the last day of January ends on the last one of February.
   const [start, end] = [new Date("2027-01-31T09:00:00Z"), inDays(400)];
   const january = await workspace({ paidUntil: end });
@@ -275,6 +280,46 @@ test("the next payment by hand follows the last one", async () => {
   });
   expect(startsAt).toEqual(end);
   expect(endsAt.getUTCFullYear()).toBe(end.getUTCFullYear() + 1);
+});
+
+test("after a wrong payment, the next one follows the end that was put right", async () => {
+  const workspaceId = await workspace({ plan: "trial", paidUntil: inDays(3) });
+  // It was for one month, not for twelve.
+  await savePayment(db(), payment(workspaceId, { endsAt: inDays(365) }));
+  await setPlan(db(), {
+    workspaceId,
+    paidUntil: inDays(30 + limits.daysOfGrace),
+  });
+  const { startsAt } = await nextPeriod(db(), { workspaceId, months: 1 });
+  expect(startsAt).toEqual(about(inDays(30)));
+});
+
+test("a paid month is one on the workspace's own clock", async () => {
+  // Always in the future, and never in a leap year's February.
+  const year = new Date().getUTCFullYear() + 1;
+  const period = async (timeZone: string, start: string) => {
+    const startsAt = new Date(start);
+    const { id: workspaceId } = await db().workspace.create({
+      data: {
+        name: "Test",
+        timeZone,
+        paidUntil: new Date(startsAt.getTime() + limits.daysOfGrace * DAY_MS),
+      },
+    });
+    const found = await nextPeriod(db(), { workspaceId, months: 1 });
+    expect(found.startsAt).toEqual(startsAt);
+    return found.endsAt;
+  };
+  // In UTC, these begin on the last day of the month before.
+  expect(await period("Asia/Kolkata", `${year}-03-01T02:00:00+05:30`)).toEqual(
+    new Date(`${year}-04-01T02:00:00+05:30`),
+  );
+  expect(await period("Asia/Kolkata", `${year}-05-01T01:00:00+05:30`)).toEqual(
+    new Date(`${year}-06-01T01:00:00+05:30`),
+  );
+  expect(await period("UTC", `${year}-05-01T01:00:00Z`)).toEqual(
+    new Date(`${year}-06-01T01:00:00Z`),
+  );
 });
 
 test("a smaller plan in the middle of a month has its own limit at once", async () => {
@@ -347,6 +392,27 @@ test("a workflow with the real AI step needs a plan that has it", async () => {
   expect(await publish(scope)).toEqual({ result: "published", number: 1 });
   expect(await tryOut(scope)).toMatchObject({ result: "started" });
 
+  // Its old test run cannot go around the plan, but a published run still can.
+  const { runId } = (await tryOut(scope)) as { runId: string };
+  const live = await db().workflowVersion.findFirstOrThrow({
+    where: { workflowId: scope.workflowId, isPrivate: false },
+  });
+  const published = await t.start(
+    { ...scope, workflowVersionId: live.id, startNode: "begin" },
+    [{}],
+  );
+  await setPlan(db(), { workspaceId, plan: "basic" });
+  expect(await runAgain(db(), { workspaceId, runId, nodes })).toEqual({
+    result: "not-in-plan",
+  });
+  expect(
+    await runAgain(db(), { workspaceId, runId: published, nodes }),
+  ).toMatchObject({ result: "started" });
+  await setPlan(db(), { workspaceId, plan: "ai-own-key" });
+  expect(await runAgain(db(), { workspaceId, runId, nodes })).toMatchObject({
+    result: "started",
+  });
+
   // Before a smaller plan, the owner's commands name what goes on all the same.
   const beyond = (plan: "basic" | "ai-own-key") =>
     workflowsBeyondPlan(db(), { workspaceId, plan, aiNodes: ["ai"] });
@@ -387,13 +453,23 @@ test("neither of two workspaces sees or changes the plan of the other", async ()
   const run = await db().run.findFirstOrThrow({
     where: { workspaceId: theirs },
   });
-  expect(await runAgain(db(), { workspaceId: ours, runId: run.id })).toBeNull();
+  expect(
+    await runAgain(db(), { workspaceId: ours, runId: run.id, nodes }),
+  ).toBeNull();
 });
 
 // ------------------------------------------------------ The owner's commands
 
 /** Runs one of them as `npm run` does, and types these lines. */
-async function command(name: string, ...typed: string[]) {
+const command = (name: string, ...typed: string[]) =>
+  commandWhile(name, typed, async () => {});
+
+/** The same, but something else happens before the last line is typed. */
+async function commandWhile(
+  name: string,
+  typed: string[],
+  meanwhile: () => Promise<unknown>,
+) {
   const program = spawn(
     process.execPath,
     ["node_modules/tsx/dist/cli.mjs", `scripts/owner/${name}.ts`],
@@ -406,9 +482,16 @@ async function command(name: string, ...typed: string[]) {
   program.stderr.on("data", (data) => {
     said += data;
   });
-  program.stdin.end(typed.map((line) => `${line}\n`).join(""));
-  const code = await new Promise((resolve) => program.on("close", resolve));
-  return { said, code };
+  const closed = new Promise((resolve) => program.on("close", resolve));
+  const lines = typed.map((line) => `${line}\n`);
+  const last = lines.pop() ?? "";
+  program.stdin.write(lines.join(""));
+  if (last === "yes\n") {
+    await until(async () => said.includes("Save this?"), 20_000);
+  }
+  await meanwhile();
+  program.stdin.end(last);
+  return { said: await closed.then(() => said), code: await closed };
 }
 
 async function customer(email: string, paidUntil: Date | null) {
@@ -446,7 +529,7 @@ test("the owner enters a payment, and only a yes saves it", async () => {
   const [saved] = await db().payment.findMany({ where: { workspaceId } });
   expect(saved).toMatchObject({
     source: "byHand",
-    sourceId: "UPI 77",
+    sourceId: "UPI77",
     plan: "basic",
     amountPaise: 200_000,
     note: "With setup",
@@ -457,7 +540,8 @@ test("the owner enters a payment, and only a yes saves it", async () => {
     (saved?.endsAt.getTime() ?? 0) + limits.daysOfGrace * DAY_MS,
   );
 
-  const again = await command("payment-add", ...typed, "yes");
+  const retyped = typed.map((line) => (line === "UPI 77" ? "upi77" : line));
+  const again = await command("payment-add", ...retyped, "yes");
   expect(again.said).toContain("a payment with this number is saved already");
   expect(await stateOf(workspaceId)).toEqual(after);
 }, 60_000);
@@ -498,6 +582,58 @@ test("the owner sets the end of a plan by hand, or removes it", async () => {
     plan: "ai-included",
     paidUntil: null,
   });
+}, 60_000);
+
+test("before a yes, the owner hears what the customer will not have", async () => {
+  // Paying early for a smaller plan, with more runs used than it has.
+  const early = await customer("early@example.com", inDays(10));
+  await setPlan(db(), { workspaceId: early, plan: "ai-own-key" });
+  const month = new Date(
+    Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth()),
+  );
+  const use = (workspaceId: string, runs: number) =>
+    db().usage.create({ data: { workspaceId, month, runs } });
+  await use(early, 1_200);
+  const smaller = await command(
+    "payment-add",
+    ...["early@", "1", "basic", "2000", "1", "", "", "no"],
+  );
+  expect(smaller.said).toContain("1,200 runs this month, of 1,000 in Basic");
+  expect(smaller.said).toContain("the runs of this month are used up");
+  expect(smaller.said).toContain("AI, own key ends now, not on");
+  expect(smaller.said).toContain("Nothing was changed.");
+
+  // A trial that has used all its runs has no more of them in Basic.
+  const eager = await customer("eager@example.com", inDays(10));
+  await use(eager, 1_000);
+  const pay = (plan: string) =>
+    command("payment-add", "eager@", "1", plan, "2000", "1", "", "", "no");
+  const same = await pay("basic");
+  expect(same.said).toContain("the runs of this month are used up");
+  expect(same.said).not.toContain("ends now");
+  const larger = await pay("ai-own-key");
+  expect(larger.said).toContain("1,000 runs this month, of 5,000");
+  expect(larger.said).not.toContain("Note:");
+}, 60_000);
+
+test("a payment that arrives before the yes is not undone", async () => {
+  const workspaceId = await customer("dev@example.com", inDays(2));
+  const paid = payment(workspaceId, { plan: "ai-own-key" });
+  const { code } = await commandWhile(
+    "plan-set",
+    ["dev@", "1", "", "", "yes"],
+    () => savePayment(db(), paid),
+  );
+  expect(code).toBe(0);
+  const now = {
+    plan: "ai-own-key",
+    paidUntil: new Date(paid.endsAt.getTime() + limits.daysOfGrace * DAY_MS),
+  };
+  expect(await stateOf(workspaceId)).toEqual(now);
+
+  // Only what was typed changes.
+  await command("plan-set", "dev@", "1", "basic", "", "yes");
+  expect(await stateOf(workspaceId)).toEqual({ ...now, plan: "basic" });
 }, 60_000);
 
 test("the owner finds workspaces by address, name and id", async () => {

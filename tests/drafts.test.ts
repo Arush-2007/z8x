@@ -351,7 +351,7 @@ test("a test run also goes while the workflow is paused, but not without a plan"
   });
   const ended = { result: "plan-ended" };
   expect(await testRun(scope)).toEqual(ended);
-  expect(await runAgain(db(), { ...scope, runId })).toEqual(ended);
+  expect(await runAgain(db(), { ...scope, runId, nodes })).toEqual(ended);
   expect(await testRunsUsed(scope)).toBe(1);
 });
 
@@ -386,7 +386,7 @@ test("test runs stop at their own limit of the month, also at once", async () =>
   });
   const answers = await Promise.all(
     Array.from({ length: 6 }, (_, n) =>
-      n % 2 ? testRun(scope) : runAgain(db(), { ...scope, runId }),
+      n % 2 ? testRun(scope) : runAgain(db(), { ...scope, runId, nodes }),
     ),
   );
   const results = answers.map((answer) => answer?.result);
@@ -437,7 +437,7 @@ test("running a live run again counts toward the runs of the month", async () =>
     },
   });
   const answers = await Promise.all(
-    Array.from({ length: 5 }, () => runAgain(db(), { ...scope, runId })),
+    Array.from({ length: 5 }, () => runAgain(db(), { ...scope, runId, nodes })),
   );
   const results = answers.map((answer) => answer?.result);
   expect(results.filter((result) => result === "started")).toHaveLength(2);
@@ -450,7 +450,7 @@ test("running a live run again counts toward the runs of the month", async () =>
     where: { id: scope.workspaceId },
     data: { plan: "ai-own-key" },
   });
-  expect(await runAgain(db(), { ...scope, runId })).toMatchObject({
+  expect(await runAgain(db(), { ...scope, runId, nodes })).toMatchObject({
     result: "started",
   });
   expect(await testRunsUsed(scope)).toBe(limits.testRunsPerMonth);
@@ -470,7 +470,7 @@ test("runs an old run again with its own version and data", async () => {
   await save(scope, 0, greeting("Something else"));
   await publish(scope, 1);
 
-  const runId = await started(runAgain(db(), { ...scope, runId: old }));
+  const runId = await started(runAgain(db(), { ...scope, runId: old, nodes }));
   await t.settled([runId]);
   expect(sent).toEqual([{ text: "Hello Asha" }]);
   const [before, again] = [await t.run(old), await t.run(runId)];
@@ -484,7 +484,7 @@ test("runs an old run again with its own version and data", async () => {
   expect(await runsUsed(scope)).toBe(1);
 
   const part = await makeRun(scope, { parentRunId: old, splitItem: 0 });
-  expect(await runAgain(db(), { ...scope, runId: part })).toEqual({
+  expect(await runAgain(db(), { ...scope, runId: part, nodes })).toEqual({
     result: "part-of-a-split",
   });
 });
@@ -600,7 +600,7 @@ test("nothing works on a workflow or run of another workspace", async () => {
     expect(await publish(scope)).toBeNull();
     expect(await testRun(scope)).toBeNull();
     expect(await pauseWorkflow(db(), scope)).toBeNull();
-    expect(await runAgain(db(), { workspaceId, runId: run })).toBeNull();
+    expect(await runAgain(db(), { workspaceId, runId: run, nodes })).toBeNull();
     expect(await stopRun(db(), { workspaceId, runId: run })).toBeNull();
   }
   expect(await everything()).toEqual(before);
@@ -611,12 +611,15 @@ test("a plan has ended when its last paid day is over", async () => {
   const database = db();
   const endOf = async (paidUntil: Date | null) => {
     const { id } = await database.workspace.create({
-      data: { name: "Test", paidUntil },
+      data: { name: "Test", paidUntil, timeZone: "Asia/Kolkata" },
     });
     return readPlanEnd(database, { workspaceId: id });
   };
   const yesterday = new Date(Date.now() - 86_400_000);
-  expect(await endOf(yesterday)).toEqual(yesterday);
+  expect(await endOf(yesterday)).toEqual({
+    at: yesterday,
+    timeZone: "Asia/Kolkata",
+  });
   expect(await endOf(new Date(Date.now() + 86_400_000))).toBeNull();
   expect(await endOf(null)).toBeNull();
 });

@@ -105,7 +105,7 @@ test("200 items go on as 200 runs, and one that fails holds up nobody", async ()
   expect(await usedRuns(workspaceId)).toBe(1);
 
   expect(
-    await runAgain(t.db(), { workspaceId, runId: ended[76]?.id ?? "" }),
+    await runAgain(t.db(), { workspaceId, runId: ended[76]?.id ?? "", nodes }),
   ).toEqual({ result: "part-of-a-split" });
 }, 60_000);
 

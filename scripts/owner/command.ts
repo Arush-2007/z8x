@@ -4,13 +4,14 @@ import {
   connectDatabase,
   type Database,
   databaseUrl,
+  readPlanUse,
 } from "@z8x/adapters/postgres";
 import {
   type FoundWorkspace,
   findWorkspaces,
   workflowsBeyondPlan,
 } from "@z8x/adapters/postgres/owner";
-import { type Plan, planNames } from "@z8x/core/limits";
+import { limits, type Plan, planNames } from "@z8x/core/limits";
 import { nodes } from "@z8x/nodes";
 
 /** The person closed the terminal's input, or did not say yes. */
@@ -125,29 +126,39 @@ export const showTime = (time: Date, timeZone: string) =>
     timeStyle: "short",
   });
 
-/** @param ifEmpty the plan that Enter means */
-export const askPlan = (
-  { ask }: Terminal,
-  offered: readonly Plan[],
-  ifEmpty?: Plan,
-): Promise<Plan> =>
-  ask(
-    `Plan (${offered.join(", ")})${ifEmpty ? `, or Enter for ${ifEmpty}` : ""}:`,
-    (answer) => {
-      const plan = offered.find((one) => one === answer.toLowerCase());
-      const chosen = answer === "" ? ifEmpty : plan;
-      if (!chosen) throw new Misunderstood("Type one of these names.");
-      return chosen;
-    },
-  );
+/** The plan with this name, if it is one of those `offered`. */
+export function planFrom(offered: readonly Plan[], answer: string): Plan {
+  const plan = offered.find((one) => one === answer.toLowerCase());
+  if (!plan) throw new Misunderstood("Type one of these names.");
+  return plan;
+}
 
-/** Names the workflows that a change of the plan does not stop by itself. */
-export async function warnAboutAiSteps(
+const SMALLEST_FIRST = Object.keys(planNames) as Plan[];
+
+/** Says what the customer loses, or still does not have, with the new plan. */
+export async function warnAboutPlan(
   { say }: Terminal,
   database: Database,
-  workspaceId: string,
+  workspace: FoundWorkspace,
   plan: Plan,
 ): Promise<void> {
+  const { id: workspaceId, plan: old, paidUntil, timeZone } = workspace;
+  const { runs, nextMonth } = await readPlanUse(database, { workspaceId });
+  const most = limits.runsPerMonth[plan];
+  say(
+    `  Used:    ${runs.toLocaleString("en")} runs this month, of ${most.toLocaleString("en")} in ${planNames[plan]}`,
+  );
+  if (runs >= most) {
+    say(
+      `  Note: the runs of this month are used up. New ones do not start before ${showTime(nextMonth, timeZone)}, and events that arrive until then are kept.`,
+    );
+  }
+  const isSmaller = SMALLEST_FIRST.indexOf(plan) < SMALLEST_FIRST.indexOf(old);
+  if (isSmaller && (!paidUntil || paidUntil > new Date())) {
+    say(
+      `  Note: this is a smaller plan. ${planNames[old]} ends now${paidUntil ? `, not on ${showTime(paidUntil, timeZone)}, and the time that is left goes on as ${planNames[plan]}` : ""}.`,
+    );
+  }
   const aiNodes = nodes.all.filter(({ usesAi }) => usesAi);
   const names = await workflowsBeyondPlan(database, {
     workspaceId,

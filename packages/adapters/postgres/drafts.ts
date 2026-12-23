@@ -188,6 +188,7 @@ export async function startTestRun(
     versionId: version.id,
     startNode: trigger.id,
     triggerData: sql`'[{}]'::jsonb`,
+    nodes,
   });
 }
 
