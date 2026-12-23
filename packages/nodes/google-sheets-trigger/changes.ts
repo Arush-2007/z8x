@@ -1,4 +1,4 @@
-import type { Seen } from "./seen";
+import { hashOf, type Seen } from "./seen";
 
 export interface RowChange {
   /** The place of the row now. */
@@ -9,16 +9,25 @@ export interface RowChange {
 
 /** Comparing every pair of more rows than this would take too long. */
 const MOST_PAIRS = 250_000;
+/** Up to so many rows, somebody may have deleted all and typed others. */
+const FEW_ROWS = 10;
+/** What counts as nearly all. */
+const NEARLY_ALL = 3 / 4;
 
 /**
  * Finds the rows that were added or changed between two looks. Rows have no names
  * of their own, so it has to recognise them: rows that only moved, because
  * somebody sorted the tab or put a row in the middle, are neither.
  *
- * - A row that stands anywhere as it did before is the same row.
- * - A row that stands where one is missing, and shares a cell with it, is that
- *   row, changed. So is one elsewhere that is the same for the most part.
- * - Every other row is new. One whose cells are all emptied is gone.
+ * 1. A row that stands anywhere as it did before is the same row.
+ * 2. So is one with a value that no other row has in that column, before or now,
+ *    such as its name or its phone number. What many rows say, such as a status
+ *    or a date, does not tell which row it is.
+ * 3. For a row without such a value, its place and its other cells decide. When
+ *    they cannot, it is the same row: one row too few that starts a workflow is
+ *    better than every row of the tab.
+ *
+ * Every other row is new. One whose cells are all emptied is gone.
  *
  * A column that is new does not make its rows changed, and neither does one that
  * was renamed, moved or deleted.
@@ -35,10 +44,11 @@ export function changesBetween(before: Seen, now: Seen): RowChange[] {
     now,
     columns.map(([, is]) => is),
   );
-  const pairs = new Pairs(old, fresh);
+  const pairs = new Pairs(old, fresh, rolesOf(old, fresh, columns.length));
   pairs.matchEqual();
   const left = pairs.unmatched();
   if (left.length === 0) return [];
+  pairs.matchByOwnValues();
   pairs.matchChanged();
 
   return left.map((place) => {
@@ -104,12 +114,41 @@ class Rows {
       .length;
   }
 
-  /** How many filled cells two rows have in common. */
-  shared(place: number, other: Rows, otherPlace: number): number {
-    return this.columns.filter((_, column) => {
+  /** Where each value of a column stands, or -1 if several rows have it. */
+  placesByValue(column: number): Map<number, number> {
+    const places = new Map<number, number>();
+    for (let place = 0; place < this.count; place++) {
       const cell = this.cell(place, column);
-      return cell !== 0 && cell === other.cell(otherPlace, column);
-    }).length;
+      if (cell !== 0) places.set(cell, places.has(cell) ? -1 : place);
+    }
+    return places;
+  }
+
+  /** Whether most rows have a value in this column that no other row has. */
+  hasOwnValues(column: number): boolean {
+    const places = [...this.placesByValue(column).values()];
+    const own = places.filter((place) => place !== -1).length;
+    const filled = this.at.filter((_, place) => this.cell(place, column) !== 0);
+    return own * 2 > filled.length;
+  }
+
+  /** Whether a column only counts the rows: 1, 2, 3. */
+  isCount(column: number): boolean {
+    const counting = this.at.filter((row, place) => {
+      const cell = this.cell(place, column);
+      return cell === hashOf(`${row + 1}`) || cell === hashOf(`${row + 2}`);
+    });
+    return counting.length > 0 && counting.length >= this.count * NEARLY_ALL;
+  }
+
+  /** How often each combination of these cells is there. */
+  combinations(columns: number[]): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (let place = 0; place < this.count; place++) {
+      const cells = columns.map((column) => this.cell(place, column)).join();
+      counts.set(cells, (counts.get(cells) ?? 0) + 1);
+    }
+    return counts;
   }
 
   private read(row: number, column: number): number {
@@ -134,16 +173,74 @@ class Rows {
   }
 }
 
+interface ColumnRoles {
+  /** Where a value that only one row has tells which row it is. */
+  telling: number[];
+  /** Those where most rows have a value of their own that stays, such as a name. */
+  names: number[];
+  /** Those that are neither counted nor worked out again each time. */
+  steady: number[];
+}
+
+/** Decides what each column says about which row is which. */
+function rolesOf(old: Rows, now: Rows, count: number): ColumnRoles {
+  const columns = Array.from({ length: count }, (_, column) => column).filter(
+    (column) => !(old.isCount(column) && now.isCount(column)),
+  );
+  const names = columns.filter(
+    (column) =>
+      old.count > 1 && old.hasOwnValues(column) && now.hasOwnValues(column),
+  );
+  const renewed = new Set(renewedColumns(old, now, columns, names));
+  const isSteady = (column: number) => !renewed.has(column);
+  return {
+    telling: names.length > 0 ? names : columns,
+    names: names.filter(isSteady),
+    steady: columns.filter(isSteady),
+  };
+}
+
+/**
+ * The columns whose values are nearly all new, although the rows are the same by
+ * all that other columns say. Such as a price that a formula looks up.
+ */
+function renewedColumns(
+  old: Rows,
+  now: Rows,
+  columns: number[],
+  names: number[],
+): number[] {
+  if (old.count <= FEW_ROWS || now.count < old.count * NEARLY_ALL) return [];
+  const gone = names.filter((column) => {
+    const values = now.placesByValue(column);
+    const before = [...old.placesByValue(column).keys()];
+    const left = before.filter((value) => values.has(value)).length;
+    return left <= before.length * (1 - NEARLY_ALL);
+  });
+  if (gone.length === 0) return [];
+  const others = columns.filter((column) => !names.includes(column));
+  const after = now.combinations(others);
+  let same = 0;
+  for (const [cells, times] of old.combinations(others)) {
+    same += Math.min(times, after.get(cells) ?? 0);
+  }
+  return same >= old.count * NEARLY_ALL ? gone : [];
+}
+
 /** Finds for each row now which one it was before. */
 class Pairs {
   /** By the place now. -1 while it is not known, and for a new row. */
   readonly oldOf: Int32Array;
   private readonly used: Uint8Array;
+  /** Fewer than `columns.names` once it is known which of them change often. */
+  private names: number[];
 
   constructor(
     private readonly old: Rows,
     private readonly now: Rows,
+    private readonly columns: ColumnRoles,
   ) {
+    this.names = columns.names;
     this.oldOf = new Int32Array(now.count).fill(-1);
     this.used = new Uint8Array(old.count);
   }
@@ -190,7 +287,60 @@ class Pairs {
     }
   }
 
-  /** Pairs rows that changed with what they were. */
+  /**
+   * Pairs rows by the values that only one row has. When the columns of a row
+   * point to different ones, most of them decide, and then the leftmost.
+   *
+   * It does so twice. The first time shows which columns change in most rows, such
+   * as an age in days. They then no longer speak against a pair.
+   */
+  matchByOwnValues() {
+    // The only row of a tab is alone with everything in it.
+    if (this.old.count < 2) return;
+    const found = new Map<
+      number,
+      { was: number; place: number; votes: number }
+    >();
+    for (const column of this.columns.telling) {
+      const before = this.old.placesByValue(column);
+      for (const [value, place] of this.now.placesByValue(column)) {
+        const was = before.get(value) ?? -1;
+        if (was === -1 || place === -1) continue;
+        if (this.used[was] || !this.isNew(place)) continue;
+        const key = was * this.now.count + place;
+        const pair = found.get(key) ?? { was, place, votes: 0 };
+        pair.votes++;
+        found.set(key, pair);
+      }
+    }
+    // Those with as many votes stay in the order they were found in.
+    const likely = [...found.values()].sort((a, b) => b.votes - a.votes);
+    const tried = this.pairInOrder(likely);
+    this.names = this.names.filter((column) => !this.changesInMost(column));
+    for (const { was, place } of tried) {
+      this.oldOf[place] = -1;
+      this.used[was] = 0;
+    }
+    this.pairInOrder(
+      likely.filter(({ was, place }) => !this.areDifferent(was, place)),
+    );
+  }
+
+  /** Whether most rows that are paired have another value in this column. */
+  private changesInMost(column: number): boolean {
+    let pairs = 0;
+    let changed = 0;
+    for (const [place, was] of this.oldOf.entries()) {
+      if (was === -1) continue;
+      pairs++;
+      if (this.old.cell(was, column) !== this.now.cell(place, column)) {
+        changed++;
+      }
+    }
+    return changed * 2 > pairs;
+  }
+
+  /** Pairs the rows that are left by their place and their other cells. */
   matchChanged() {
     const left = this.unmatched();
     for (let from = 0; from < left.length; ) {
@@ -205,7 +355,7 @@ class Pairs {
     this.matchAlike(
       this.unmatched(),
       [...this.used.keys()].filter((was) => !this.used[was]),
-      (shared, was, now) => shared >= Math.max(was, now) * (3 / 4),
+      (shared, was, now) => shared >= Math.max(was, now) * NEARLY_ALL,
     );
   }
 
@@ -222,10 +372,7 @@ class Pairs {
     }
     for (const [index, place] of places.entries()) {
       const was = missing[index] as number;
-      const shared = this.old.shared(was, this.now, place);
-      // Without anything in common, one was deleted and another one added. With a
-      // single cell nobody can tell, and changing it is more likely.
-      if (shared > 0 || this.old.filled(was) === 1) this.pair(was, place);
+      if (this.canBeSame(was, place)) this.pair(was, place);
     }
   }
 
@@ -247,19 +394,101 @@ class Pairs {
     missing: number[],
     isAlike: (shared: number, was: number, now: number) => boolean,
   ) {
-    if (places.length * missing.length > MOST_PAIRS) return;
-    const alike = places.flatMap((place) => {
-      const filledNow = this.now.filled(place);
-      return missing.flatMap((was) => {
-        const shared = this.old.shared(was, this.now, place);
-        return isAlike(shared, this.old.filled(was), filledNow)
+    if (places.length * missing.length > MOST_PAIRS) {
+      return this.matchFromBothEnds(places, missing);
+    }
+    const alike = places.flatMap((place) =>
+      missing.flatMap((was) => {
+        const { shared, before, after } = this.compared(was, place);
+        return isAlike(shared, before, after) && this.canBeSame(was, place)
           ? [{ was, place, shared }]
           : [];
-      });
-    });
-    for (const { was, place } of alike.sort((a, b) => b.shared - a.shared)) {
-      if (!this.used[was] && this.isNew(place)) this.pair(was, place);
+      }),
+    );
+    this.pairInOrder(alike.sort((a, b) => b.shared - a.shared));
+  }
+
+  /**
+   * For too many rows to compare them all. Pairs them in their order from the top
+   * and from the bottom, as far as they fit, and then those in between.
+   */
+  private matchFromBothEnds(places: number[], missing: number[]) {
+    const most = Math.min(places.length, missing.length);
+    let top = 0;
+    const fit = (was: number | undefined, place: number | undefined) =>
+      was !== undefined && place !== undefined && this.canBeSame(was, place);
+    while (top < most && fit(missing[top], places[top])) top++;
+    let bottom = 0;
+    while (
+      top + bottom < most &&
+      fit(missing.at(-1 - bottom), places.at(-1 - bottom))
+    ) {
+      bottom++;
     }
+    for (let index = 0; index < most; index++) {
+      const isTop = index < most - bottom;
+      const was = missing.at(isTop ? index : index - most) as number;
+      const place = places.at(isTop ? index : index - most) as number;
+      if (!this.areDifferent(was, place)) this.pair(was, place);
+    }
+  }
+
+  /** Whether a row that has no value of its own may be this one, changed. */
+  private canBeSame(was: number, place: number): boolean {
+    // With a single cell nobody can tell, and changing it is more likely.
+    if (this.old.filled(was) === 1) return true;
+    if (this.areDifferent(was, place)) return false;
+    const { shared, before, differing } = this.compared(was, place);
+    // Every cell that it had is worked out again each time.
+    if (before === 0) return true;
+    if (shared === 0) return false;
+    // Without a column that tells rows apart, the first one is the best guess.
+    return (
+      this.names.length > 0 ||
+      differing.length <= 1 ||
+      differing[0] !== this.columns.steady[0]
+    );
+  }
+
+  /** Whether most of their names, numbers and so on say that they are two rows. */
+  private areDifferent(was: number, place: number): boolean {
+    let difference = 0;
+    for (const column of this.names) {
+      const old = this.old.cell(was, column);
+      const now = this.now.cell(place, column);
+      // A cell that is empty says nothing.
+      if (old !== 0 && now !== 0) difference += old === now ? -1 : 1;
+    }
+    return difference > 0;
+  }
+
+  /** Compares only cells that say something about which row it is. */
+  private compared(was: number, place: number) {
+    let shared = 0;
+    let before = 0;
+    let after = 0;
+    const differing: number[] = [];
+    for (const column of this.columns.steady) {
+      const old = this.old.cell(was, column);
+      const now = this.now.cell(place, column);
+      if (now !== 0) after++;
+      if (old === 0) continue;
+      before++;
+      if (old === now) shared++;
+      else differing.push(column);
+    }
+    return { shared, before, after, differing };
+  }
+
+  /** Pairs those that are still free, and returns them. */
+  private pairInOrder<Pair extends { was: number; place: number }>(
+    pairs: Pair[],
+  ): Pair[] {
+    return pairs.filter(({ was, place }) => {
+      const isFree = !this.used[was] && this.isNew(place);
+      if (isFree) this.pair(was, place);
+      return isFree;
+    });
   }
 
   private isNew(place: number) {
