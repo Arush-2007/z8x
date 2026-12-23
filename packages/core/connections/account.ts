@@ -22,37 +22,46 @@ const SECONDS = 10;
  */
 export async function readAccount(
   http: HttpClient,
-  { url, headers = {}, id, name }: AccountSource,
+  { url, headers, id, name }: AccountSource,
   secrets: Record<string, string>,
   answer: Json = null,
 ): Promise<Account> {
-  let body = answer;
-  if (url) {
-    const fill = (text: string, encode = (value: string) => value) =>
-      replaceReferences(text, ({ stepId }) => encode(secrets[stepId] ?? ""));
-    const response = await http.send(
-      {
-        method: "GET",
-        // Telegram has its key in the address, and wants its colon as it is.
-        url: fill(url, (value) =>
-          encodeURIComponent(value).replaceAll("%3A", ":"),
-        ),
-        headers: Object.fromEntries(
-          Object.entries(headers).map(([key, value]) => [key, fill(value)]),
-        ),
-        timeoutMs: SECONDS * 1000,
-      },
-      null,
-    );
-    if (response.status >= 500) {
-      throw new TemporaryError(`The app answered ${response.status}`);
-    }
-    if (response.status < 200 || response.status >= 300) {
-      throw new PermanentError(`The app answered ${response.status}`);
-    }
-    body = response.body;
-  }
+  const body = url ? await askWith(http, { url, headers }, secrets) : answer;
   const accountId = asText(fieldOf(body, id));
   if (!accountId) throw new PermanentError("The app did not name the account");
   return { id: accountId, name: asText(fieldOf(body, name)) || accountId };
+}
+
+/**
+ * Asks one address with these secrets, and returns its answer. Throws a
+ * `PermanentError` when the app does not accept them.
+ */
+export async function askWith(
+  http: HttpClient,
+  { url, headers = {} }: { url: string; headers?: Record<string, string> },
+  secrets: Record<string, string>,
+): Promise<Json> {
+  const fill = (text: string, encode = (value: string) => value) =>
+    replaceReferences(text, ({ stepId }) => encode(secrets[stepId] ?? ""));
+  const response = await http.send(
+    {
+      method: "GET",
+      // Telegram has its key in the address, and wants its colon as it is.
+      url: fill(url, (value) =>
+        encodeURIComponent(value).replaceAll("%3A", ":"),
+      ),
+      headers: Object.fromEntries(
+        Object.entries(headers).map(([key, value]) => [key, fill(value)]),
+      ),
+      timeoutMs: SECONDS * 1000,
+    },
+    null,
+  );
+  if (response.status >= 500) {
+    throw new TemporaryError(`The app answered ${response.status}`);
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw new PermanentError(`The app answered ${response.status}`);
+  }
+  return response.body;
 }

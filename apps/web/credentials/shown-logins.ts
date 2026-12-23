@@ -1,4 +1,9 @@
-import { clientOf, type KeyField, type Login } from "@z8x/core/connections";
+import {
+  clientOf,
+  type KeyField,
+  type KeyPage,
+  type Login,
+} from "@z8x/core/connections";
 import type { LoginTools } from "./tools";
 
 /** A way to log in, as a screen shows it. It holds nothing but texts. */
@@ -11,8 +16,6 @@ export interface ShownLogin {
   kind: "app" | "key";
   /** False while the platform is not set up for this app. */
   isAvailable: boolean;
-  /** Where a key is made, and how. */
-  page: { url: string; how: string } | null;
   /** The kinds of keys. Empty for an app. */
   ways: ShownWay[];
   /** The app says whose key it is, so nobody has to name it. */
@@ -23,6 +26,7 @@ export interface ShownWay {
   id: string;
   name: string;
   fields: ShownField[];
+  page: KeyPage | null;
 }
 
 export type ShownField = Pick<
@@ -67,7 +71,6 @@ function describe(login: Login, env: Listed["env"]): ShownLogin {
     description,
     kind,
     isAvailable: isKey || clientOf(login, env) !== null,
-    page: (isKey && login.page) || null,
     ways: isKey
       ? login.ways.map((way) => ({
           id: way.id,
@@ -81,6 +84,7 @@ function describe(login: Login, env: Listed["env"]): ShownLogin {
               isSecret,
             }),
           ),
+          page: way.page ?? login.page ?? null,
         }))
       : [],
     hasOwnName: login.account !== undefined,

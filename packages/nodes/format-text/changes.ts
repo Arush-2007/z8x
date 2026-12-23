@@ -1,0 +1,79 @@
+/**
+ * What can be done with a text. The texts come from forms, emails and web pages,
+ * so each of these takes time that grows only with the length of the text.
+ */
+
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** RAVI o'neil becomes Ravi O'neil. */
+export const eachWord = (text: string) =>
+  text.replace(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu, (word) =>
+    firstUpper(word.toLowerCase()),
+  );
+
+/** The rest stays as it is, because it may hold names. */
+export const firstLetter = (text: string) =>
+  text.replace(/^\s*\p{L}/u, (start) => start.toUpperCase());
+
+const firstUpper = (word: string) =>
+  word.replace(/^\p{L}/u, (letter) => letter.toUpperCase());
+
+/** At most so many characters as a person counts them, with “…” as the last. */
+export function shorten(text: string, most: number): string {
+  let count = 0;
+  let end = 0;
+  for (const { index, segment } of new Intl.Segmenter().segment(text)) {
+    count++;
+    if (count > most) return `${text.slice(0, end).trimEnd()}…`;
+    if (count < most) end = index + segment.length;
+  }
+  return text;
+}
+
+/** Null when the result would be larger than this. Both texts are plain. */
+export function replaceAll(
+  text: string,
+  {
+    find,
+    replaceWith,
+    most,
+  }: { find: string; replaceWith: string; most: number },
+): string | null {
+  const parts = text.split(find);
+  const grows = replaceWith.length - find.length;
+  if (text.length + (parts.length - 1) * grows > most) return null;
+  return parts.join(replaceWith);
+}
+
+/** Such as +91 98765-43210, which becomes 919876543210. */
+export const onlyDigits = (text: string) => text.replace(/[^0-9]/g, "");
+
+/** Without the commas of thousands or lakhs, so that a formula can use it. */
+export function firstNumber(text: string): string {
+  const [found = ""] =
+    text.match(
+      /(?<![\p{L}\p{N}]-?|\p{N}[.,])-?(?:\d{1,3}(?:,\d{2,3})+(?!\d)|\d+)(?:\.\d+)?/u,
+    ) ?? [];
+  return found.replaceAll(",", "");
+}
+
+export function firstEmail(text: string): string {
+  const words = text.split(/[\s<>()[\]"'“”,;:]+/);
+  for (const word of words) {
+    const address = withoutEnd(word, ".!?");
+    if (/^[^@]+@[^@.]+(\.[^@.]+)+$/.test(address)) return address;
+  }
+  return "";
+}
+
+export function firstLink(text: string): string {
+  const [found = ""] = text.match(/https?:\/\/[^\s<>"“”]+/i) ?? [];
+  return withoutEnd(found, ".,;:!?)]'");
+}
+
+/** The sentence around an address often ends right behind it. */
+function withoutEnd(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
+}

@@ -29,7 +29,7 @@ export function KeyFields({
 }) {
   const { type, types, typed, problems, problem } = form;
   if (!type) return null;
-  const { page } = type.login;
+  const { page } = type.way;
   return (
     <>
       {withName ? (
@@ -50,7 +50,7 @@ export function KeyFields({
           <Button variant="outline" size="sm" asChild>
             <a href={page.url} target="_blank" rel="noreferrer">
               <ExternalLinkIcon className="size-4" />
-              Get your key at {type.login.name}
+              Get your key at {type.name}
             </a>
           </Button>
         </div>

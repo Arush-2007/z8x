@@ -1,23 +1,142 @@
-import { inputItems, type NodeTools } from "@z8x/core/node-format";
-import { expect, test } from "vitest";
+import {
+  inputItems,
+  type NodeTools,
+  PermanentError,
+} from "@z8x/core/node-format";
+import { describe, expect, test } from "vitest";
 import formatText from "./index";
 
-test("changes the text of every item", async () => {
-  const input = formatText.input.parse({ text: " Hello ", change: "upper" });
+async function format(...settings: object[]) {
   const result = await formatText.run?.({
-    items: inputItems([
-      { input, key: "a" },
-      { input: formatText.input.parse({ text: "Bye" }), key: "b" },
-    ]),
+    items: inputItems(
+      settings.map((each, at) => ({
+        input: formatText.input.parse(each),
+        key: `${at}`,
+      })),
+    ),
     connection: null,
     tools: {} as NodeTools,
     resumed: null,
   });
+  return result && "items" in result ? result.items : [];
+}
 
-  expect(result).toEqual({
-    items: [
-      { data: { text: " HELLO " }, from: [0], branch: null },
-      { data: { text: "Bye" }, from: [1], branch: null },
-    ],
+/** The text that one change makes. */
+async function make(change: string, text: string, more = {}) {
+  const [item] = await format({ text, change, ...more });
+  if (!item || "error" in item) throw item?.error;
+  return item.data.text;
+}
+
+test("changes the text of every item", async () => {
+  expect(
+    await format({ text: " Hello ", change: "upper" }, { text: "Bye" }),
+  ).toEqual([
+    { data: { text: " HELLO " }, from: [0], branch: null },
+    { data: { text: "Bye" }, from: [1], branch: null },
+  ]);
+});
+
+test.each([
+  ["none", " a B ", " a B "],
+  ["lower", "ÀB", "àb"],
+  ["trim", "\n a  b ", "a  b"],
+  ["words", "RAVI o'neil-SHARMA 2nd", "Ravi O'neil-Sharma 2nd"],
+  ["words", "राहुल élan", "राहुल Élan"],
+  ["sentence", " hello Asha. bye", " Hello Asha. bye"],
+  ["one-line", " a\r\n\n b\t c ", "a b c"],
+  ["digits", "+91 98765-43210", "919876543210"],
+  [
+    "email",
+    "Asha <asha.k+1@mail.example.co.in>, bye",
+    "asha.k+1@mail.example.co.in",
+  ],
+  ["email", "Write to mailto:a@b.com.", "a@b.com"],
+  ["email", "me@home or @asha", ""],
+  ["link", "See (https://a.b/c?d=1&e=(2)). Bye", "https://a.b/c?d=1&e=(2"],
+  ["link", "HTTP://A.b, then https://c.d", "HTTP://A.b"],
+  ["link", "a.b/c", ""],
+  ["number", "Total: ₹1,20,000.50 only", "120000.50"],
+  ["number", "-5 degrees", "-5"],
+  ["number", "order-5, 6", "6"],
+  ["number", "1, 2 and 3", "1"],
+  ["number", "none", ""],
+])("%s: %j becomes %j", async (change, text, result) => {
+  expect(await make(change, text)).toBe(result);
+});
+
+describe("find and replace", () => {
+  test("takes both texts as they are", async () => {
+    const how = { find: ".", replaceWith: "$&" };
+    expect(await make("replace", "a.b.c", how)).toBe("a$&b$&c");
+    expect(await make("replace", "a.b.c", { find: "." })).toBe("abc");
   });
+
+  test("needs something to find", () => {
+    const { error } = formatText.input.safeParse({
+      text: "a",
+      change: "replace",
+    });
+    expect(error?.issues).toMatchObject([
+      { path: ["find"], message: "Write the text to find" },
+    ]);
+  });
+
+  test("does not fill the memory of the worker", async () => {
+    const text = "a".repeat(1_000_000);
+    const [item] = await format({
+      text,
+      change: "replace",
+      find: "a",
+      replaceWith: text,
+    });
+    expect(item).toMatchObject({ error: expect.any(PermanentError) });
+  });
+});
+
+test("shortens to characters as people count them", async () => {
+  expect(await make("shorten", "Hello", { most: "5" })).toBe("Hello");
+  expect(await make("shorten", "Hello you", { most: 7 })).toBe("Hello…");
+  expect(await make("shorten", "👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧", { most: 2 })).toBe(
+    "👩‍👩‍👧…",
+  );
+  expect(await make("shorten", "ab", { most: 1 })).toBe("…");
+});
+
+test("has another text for an empty result", async () => {
+  const ifEmpty = "friend";
+  expect(await make("none", " ", { ifEmpty })).toBe("friend");
+  expect(await make("email", "no address", { ifEmpty })).toBe("friend");
+  expect(await make("none", "Asha", { ifEmpty })).toBe("Asha");
+});
+
+test("a long text from a stranger does not hold up the worker", async () => {
+  const startedAt = performance.now();
+  for (const part of [
+    "a",
+    "1",
+    "1,",
+    "@",
+    "a@b.",
+    ".",
+    " ",
+    "https://",
+    "-",
+    "'",
+  ]) {
+    const text = part.repeat(200_000);
+    for (const change of [
+      "words",
+      "sentence",
+      "one-line",
+      "email",
+      "link",
+      "number",
+      "digits",
+      "shorten",
+    ]) {
+      await make(change, text);
+    }
+  }
+  expect(performance.now() - startedAt).toBeLessThan(10_000);
 });

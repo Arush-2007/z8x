@@ -47,12 +47,17 @@ export interface AppLogin extends Common {
 /** The person makes a key at the app and pastes it. */
 export interface KeyLogin extends Common {
   kind: "key";
-  /** Where the key is made, and how. */
-  page?: { url: string; how: string };
+  page?: KeyPage;
   /** One, unless the same app takes different kinds of keys. */
   ways: KeyWay[];
   /** Tries the key before it is saved, and names it. Leave out if it cannot. */
   account?: AccountSource & { url: string };
+}
+
+/** Where the key is made, and how. */
+export interface KeyPage {
+  url: string;
+  how: string;
 }
 
 export interface KeyWay {
@@ -60,6 +65,13 @@ export interface KeyWay {
   id: string;
   name: string;
   fields: KeyField[];
+  /** For a kind that is made at a place of its own. */
+  page?: KeyPage;
+  /**
+   * An address that answers only to a key that works. It tries the key before it
+   * is saved, at an app that does not say whose key it is.
+   */
+  check?: Pick<AccountSource, "headers"> & { url: string };
 }
 
 export interface KeyField {
@@ -94,6 +106,13 @@ export const WEB_LOGIN = "web-login";
 const inHeader = {
   match: /^[\x20-\x7e]+$/,
   problem: "It has a character that a key cannot have, such as a line break",
+};
+
+const apiKey: KeyField = {
+  name: "key",
+  title: "API key",
+  isSecret: true,
+  must: inHeader,
 };
 
 export const logins: readonly Login[] = [
@@ -182,6 +201,57 @@ export const logins: readonly Login[] = [
           },
           { name: "value", title: "Value", isSecret: true, must: inHeader },
         ],
+      },
+    ],
+  },
+  {
+    kind: "key",
+    app: "ai",
+    name: "AI",
+    icon: "brain-circuit",
+    description: "A key for OpenAI, Anthropic or Google Gemini",
+    ways: [
+      {
+        id: "openai",
+        name: "OpenAI",
+        fields: [{ ...apiKey, placeholder: "sk-..." }],
+        page: {
+          url: "https://platform.openai.com/api-keys",
+          how: "Make an account at OpenAI, add credit under Billing, and create a secret key. A ChatGPT subscription does not include this.",
+        },
+        check: {
+          url: "https://api.openai.com/v1/models",
+          headers: { Authorization: "Bearer @<key>@" },
+        },
+      },
+      {
+        id: "anthropic",
+        name: "Anthropic (Claude)",
+        fields: [{ ...apiKey, placeholder: "sk-ant-..." }],
+        page: {
+          url: "https://platform.claude.com/settings/keys",
+          how: "Make an account at the Claude Console, add credit under Billing, and create a key. A Claude subscription does not include this.",
+        },
+        check: {
+          url: "https://api.anthropic.com/v1/models?limit=1",
+          headers: {
+            "x-api-key": "@<key>@",
+            "anthropic-version": "2026-10-21",
+          },
+        },
+      },
+      {
+        id: "gemini",
+        name: "Google Gemini",
+        fields: [apiKey],
+        page: {
+          url: "https://aistudio.google.com/apikey",
+          how: "Log in to Google AI Studio and create an API key. On the free plan, Google may use what you send to improve its products.",
+        },
+        check: {
+          url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+          headers: { "x-goog-api-key": "@<key>@" },
+        },
       },
     ],
   },

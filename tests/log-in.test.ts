@@ -104,15 +104,39 @@ beforeAll(async () => {
     ],
     account: { ...account, headers: { authorization: "Bearer @<token>@" } },
   };
+  // Two companies behind one app, which do not say whose key it is.
+  const severalKeys: KeyLogin = {
+    kind: "key",
+    app: "several",
+    name: "Several",
+    icon: "globe",
+    description: "Only for tests",
+    ways: ["One", "Two"].map((name) => ({
+      id: name.toLowerCase(),
+      name,
+      fields: [{ name: "token", title: "Key", isSecret: true }],
+      page: { url: `https://${name}.test/keys`, how: `Ask ${name}.` },
+      check: {
+        url: `${at}/me`,
+        headers: { authorization: "Bearer @<token>@" },
+      },
+    })),
+  };
   tools = {
     database: database(),
     sealer: sealerFor(keys),
     http: createHttpClient({ allowedAddresses: ["127.0.0.1"], log() {} }),
-    logins: [madeUp, withKey, { ...madeUp, app: "unused", name: "Unused" }],
+    logins: [
+      madeUp,
+      withKey,
+      severalKeys,
+      { ...madeUp, app: "unused", name: "Unused" },
+    ],
     nodes: nodeList({
       reads: usingApp("reads", "made-up", ["read"]),
       writes: usingApp("writes", "made-up", ["write"]),
       keyed: usingApp("keyed", "with-key"),
+      several: usingApp("several", "several"),
     }),
     env: {
       BETTER_AUTH_URL: OURS,
@@ -341,6 +365,7 @@ test("an app that is not set up is not available", async () => {
   expect(shownLogins(tools)).toMatchObject([
     { app: "made-up", isAvailable: false },
     { app: "with-key", isAvailable: true },
+    { app: "several", isAvailable: true },
   ]);
   tools.env = full;
   expect((await start({ app: "nothing" })).to.href).toBe(
@@ -420,6 +445,38 @@ test("a pasted key is tried first, and its app names it", async () => {
   expect(await keyVaultFor(keys).open(workspaceId, row)).toBe(
     '{"kind":"key","token":"s3cret-newer"}',
   );
+});
+
+test("a key is also tried when its app does not name it", async () => {
+  const shown = shownLogins(tools).find(({ app }) => app === "several");
+  expect(shown?.hasOwnName).toBe(false);
+  expect(shown?.ways.map(({ page }) => page?.how)).toEqual([
+    "Ask One.",
+    "Ask Two.",
+  ]);
+
+  const paste = (token: string, name?: string) =>
+    saveKey(tools, workspaceId, {
+      app: "several",
+      way: "two",
+      typed: { token },
+      name,
+    });
+  expect(await paste("s3cret")).toEqual({
+    problems: { name: "Name is required" },
+  });
+  expect(await paste("wrong", "Mine")).toEqual({
+    problem: "Two did not accept this key. Check it and try again.",
+  });
+  app.meStatus = 500;
+  expect(await paste("s3cret", "Mine")).toEqual({
+    problem: expect.stringContaining("Two could not be reached"),
+  });
+  expect(await saved()).toEqual([]);
+
+  app.meStatus = 200;
+  expect(await paste("s3cret", "Mine")).toEqual({ id: expect.any(String) });
+  expect(await saved()).toMatchObject([{ name: "Mine", accountName: null }]);
 });
 
 test("whatever else a browser sends as a key is refused", async () => {
