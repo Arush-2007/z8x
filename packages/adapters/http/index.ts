@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { type LoginHeader, loginHeader } from "@z8x/core/connections";
 import type {
   Connection,
   HttpClient,
@@ -36,6 +37,13 @@ interface Sending {
   url: URL;
   headers: Headers;
   body: string | Uint8Array | undefined;
+  /** The header of the login, which only the first host may get. */
+  loginHeader: string | undefined;
+  /**
+   * Still to the host that the request was made for, which may get the headers
+   * that can hold a secret.
+   */
+  isTrusted: boolean;
   /** An app has acted on it, and only its answer is still to be fetched. */
   delivered: boolean;
 }
@@ -85,7 +93,8 @@ export function createHttpClient({
 
   return {
     async send(request, connection) {
-      let sending = prepare(request);
+      const login = connection && loginHeader(connection);
+      let sending = prepare(request, login);
       if (connection) countCall(connection);
 
       const signal = AbortSignal.timeout(
@@ -94,7 +103,15 @@ export function createHttpClient({
       for (let hop = 0; hop <= limits.redirectsPerWebRequest; hop++) {
         const response = await sendOnce(sending, signal);
         const next = redirected(sending, response);
-        if (!next) return readAnswer(response, sending, signal, connection);
+        if (!next) {
+          const answer = await readAnswer(
+            response,
+            sending,
+            signal,
+            connection,
+          );
+          return login ? withoutSecrets(answer, login.secrets) : answer;
+        }
         await response.body?.cancel();
         sending = next;
       }
@@ -105,13 +122,10 @@ export function createHttpClient({
   };
 }
 
-function prepare({
-  method,
-  url: address,
-  query = {},
-  headers: given,
-  body,
-}: HttpRequest): Sending {
+function prepare(
+  { method, url: address, query = {}, headers: given, body }: HttpRequest,
+  login: LoginHeader | null,
+): Sending {
   const url = readAddress(address);
   for (const [name, value] of Object.entries(query)) {
     url.searchParams.append(name, value);
@@ -120,6 +134,7 @@ function prepare({
   let headers: Headers;
   try {
     headers = new Headers(given);
+    if (login) headers.set(login.name, login.value);
   } catch {
     // The original error quotes the value, which may be a secret.
     throw new PermanentError(
@@ -137,15 +152,20 @@ function prepare({
   }
   if (!headers.has("user-agent")) headers.set("user-agent", "z8x");
 
-  if (body === undefined) {
-    return { method, url, headers, body, delivered: false };
-  }
+  const first = {
+    method,
+    url,
+    loginHeader: login?.name.toLowerCase(),
+    isTrusted: true,
+    delivered: false,
+  };
+  if (body === undefined) return { ...first, headers, body };
   if (method === "GET") {
     throw new PermanentError("A GET request cannot have a body");
   }
   const [bytes, contentType] = encode(body);
   if (!headers.has("content-type")) headers.set("content-type", contentType);
-  return { method, url, headers, body: bytes, delivered: false };
+  return { ...first, headers, body: bytes };
 }
 
 function readAddress(address: string): URL {
@@ -194,19 +214,31 @@ function redirected(sending: Sending, response: Response): Sending | null {
   if (!keepsHeaders) {
     // Any other header may hold a secret that was meant for the first app.
     for (const name of [...headers.keys()]) {
-      if (!["accept", "content-type", "user-agent"].includes(name)) {
+      if (
+        name === sending.loginHeader ||
+        !["accept", "content-type", "user-agent"].includes(name)
+      ) {
         headers.delete(name);
       }
     }
   }
-  if (!fetchesResult) return { ...sending, url, headers };
+  const isTrusted = sending.isTrusted && keepsHeaders;
+  if (!fetchesResult) return { ...sending, url, headers, isTrusted };
   headers.delete("content-type");
-  return { method: "GET", url, headers, body: undefined, delivered: true };
+  return {
+    ...sending,
+    method: "GET",
+    url,
+    headers,
+    body: undefined,
+    isTrusted,
+    delivered: true,
+  };
 }
 
 async function readAnswer(
   response: Response,
-  { url, delivered }: Sending,
+  { url, isTrusted, delivered }: Sending,
   signal: AbortSignal,
   connection: Connection | null,
 ): Promise<HttpResponse> {
@@ -217,8 +249,11 @@ async function readAnswer(
           `${url.host} asked to slow down`,
           retryAfter(response.headers.get("retry-after")),
         )
-      : status === 401 && connection
-        ? new SignInExpiredError(`${url.host} no longer accepts the sign-in`)
+      : // Another host never got the login, so it says nothing about it.
+        status === 401 && connection && isTrusted
+        ? new SignInExpiredError(
+            `${url.host} did not accept the login. It may be wrong or expired`,
+          )
         : null;
   if (refusal) {
     await response.body?.cancel();
@@ -231,6 +266,40 @@ async function readAnswer(
     status,
     headers: Object.fromEntries(response.headers),
     body: isJson(response) ? parsedOrText(text) : text,
+  };
+}
+
+/** Too short to tell from other text, and too short to be a real key. */
+const SHORTEST_SECRET = 6;
+
+/**
+ * Some apps repeat the key they got, such as in “wrong key: …”. What a step gives
+ * is shown to people and saved, so the key is taken out of it.
+ */
+function withoutSecrets(answer: HttpResponse, all: string[]): HttpResponse {
+  const secrets = all.filter(({ length }) => length >= SHORTEST_SECRET);
+  const clean = (value: Json): Json => {
+    if (typeof value === "string") {
+      return secrets.reduce(
+        (text, secret) => text.replaceAll(secret, "•••"),
+        value,
+      );
+    }
+    if (Array.isArray(value)) return value.map(clean);
+    if (value !== null && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, inner]) => [
+          clean(key) as string,
+          clean(inner),
+        ]),
+      );
+    }
+    return value;
+  };
+  return {
+    status: answer.status,
+    headers: clean(answer.headers) as Record<string, string>,
+    body: clean(answer.body),
   };
 }
 

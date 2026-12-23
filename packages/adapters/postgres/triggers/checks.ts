@@ -112,7 +112,7 @@ export function checkQueries(
         WHERE workspace_id = ${workspaceId}::uuid AND resource = ${resource}
           AND place = ANY(${places}) AND created_at >= ${since}`,
 
-    async saveCheck(claim, { snapshot, nextCheckInMs, runs }) {
+    async saveCheck(claim, { snapshot, nextCheckInMs, runs, stoppedLoops }) {
       const [answer] = await database.$queryRaw<{ held: boolean }[]>`
         WITH held AS (
           UPDATE checks SET
@@ -120,10 +120,14 @@ export function checkQueries(
               THEN ${jsonFor(snapshot ?? null)}::jsonb ELSE snapshot END,
             looked_at = ${claim.claimedAt},
             next_check_at = ${nextCheck(claim, nextCheckInMs)},
-            failures = 0, error = NULL,
+            failures = 0, error = NULL, told_at = NULL,
             claimed_by = NULL, claim_expires_at = NULL
           WHERE ${isHeld(claim)}
           RETURNING id
+        ),
+        stopped AS (
+          UPDATE triggers t SET loop_stopped_at = now() FROM held
+          WHERE t.check_id = held.id AND t.id::text = ANY(${stoppedLoops})
         ),
         wanted AS (
           SELECT x.* FROM held,

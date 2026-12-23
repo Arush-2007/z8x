@@ -1,3 +1,4 @@
+import { problemWithMasterKey } from "@z8x/adapters/keys";
 import { problemWithSecretKey } from "@z8x/core/triggers";
 
 type Env = Record<string, string | undefined>;
@@ -20,6 +21,7 @@ export function problemsWithSettings(env: Env): string[] {
     // Customers paste these into other apps, so a wrong one is hard to take back.
     problemWithAddress(env, "WEBHOOK_DIRECT_URL", "https://hooks.example.com"),
     problemWithAddress(env, "WEBHOOK_INBOX_URL", "https://inbox.example.com"),
+    problemWithMasterKey(env),
     env.SIGN_UP_EMAILS?.trim()
       ? null
       : "SIGN_UP_EMAILS is not set. List the addresses that may sign up, or * for everyone.",

@@ -1,5 +1,5 @@
 import { readSamples } from "@z8x/adapters/postgres";
-import type { JsonObject } from "@z8x/core/contracts";
+import { ANSWER_LOST, type JsonObject } from "@z8x/core/contracts";
 import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
 import { testDatabase } from "./database";
@@ -103,6 +103,30 @@ test("says that an output was too large for its row", async () => {
   );
   const samples = await readSamples(database(), scope, ["big"]);
   expect(samples?.get("big")).toEqual({ items: [], isTooLarge: true });
+});
+
+test("leaves out what a person said had arrived, and takes others instead", async () => {
+  const scope = await newWorkflow();
+  const lost = (item: number): [string, number, JsonObject] => [
+    "send",
+    item,
+    full({ [ANSWER_LOST]: true }),
+  ];
+  await addRun(scope, [{}], [["send", 0, full({ status: 200 })]]);
+  // More of them than the rows that are read of one step.
+  await addRun(
+    scope,
+    [{}],
+    [
+      ...[0, 1, 2, 3, 4, 5].map(lost),
+      ["send", 6, full({ status: 201 })],
+      ["only-lost", 0, full({ [ANSWER_LOST]: true })],
+    ],
+  );
+  const samples = await readSamples(database(), scope, ["send", "only-lost"]);
+  expect(Object.fromEntries(samples ?? [])).toEqual({
+    send: { items: [{ status: 201 }, { status: 200 }], isTooLarge: false },
+  });
 });
 
 test("a step that failed gave nothing, and old runs do not count", async () => {

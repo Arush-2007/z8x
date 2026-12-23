@@ -1,86 +1,18 @@
 import {
   ensureWorkspace,
   listWorkflows,
-  readVisitor,
+  readProfile,
 } from "@z8x/adapters/postgres";
 import pg from "pg";
-import { beforeAll, beforeEach, expect, test, vi } from "vitest";
-import * as route from "../apps/web/app/api/auth/[...all]/route";
-import { auth } from "../apps/web/auth/better-auth";
-import { testDatabase } from "./database";
-import { testServer } from "./server";
+import { expect, test, vi } from "vitest";
+import { address, password, signInTest } from "./sign-in-setup";
 
-const database = testDatabase();
-const address = "https://app.example.com";
-
-beforeAll(async () => {
-  const [row] = await database().$queryRaw<{ name: string }[]>`
-    SELECT current_database() AS name`;
-  const url = new URL(testServer());
-  url.pathname = row?.name ?? "";
-  // The web app reads these the first time it is called.
-  vi.stubEnv("DATABASE_URL", url.href);
-  vi.stubEnv("BETTER_AUTH_URL", address);
-  vi.stubEnv("BETTER_AUTH_SECRET", "s".repeat(32));
-  vi.stubEnv("GOOGLE_CLIENT_ID", "google-id");
-  vi.stubEnv("GOOGLE_CLIENT_SECRET", "google-secret");
-  vi.stubEnv("GITHUB_CLIENT_ID", "");
-  vi.stubEnv("GITHUB_CLIENT_SECRET", "");
-});
-beforeEach(async () => {
-  vi.stubEnv("SIGN_UP_EMAILS", "*");
-  await database().user.deleteMany();
-  await database().workspace.deleteMany();
-});
-
-/** Sends what a browser sends, and keeps the cookies like one. */
-function browser() {
-  const cookies = new Map<string, string>();
-  const headers = () => ({
-    origin: address,
-    "content-type": "application/json",
-    cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join("; "),
-  });
-  const keep = (response: Response) => {
-    for (const line of response.headers.getSetCookie()) {
-      const [, name = "", value = ""] = line.match(/^([^=]+)=([^;]*)/) ?? [];
-      cookies.set(name, value);
-    }
-    return response;
-  };
-  return {
-    cookies,
-    post: async (path: string, body: object) =>
-      keep(
-        await route.POST(
-          new Request(`${address}/api/auth${path}`, {
-            method: "POST",
-            headers: headers(),
-            body: JSON.stringify(body),
-          }),
-        ),
-      ),
-    open: async (url: string) =>
-      keep(await route.GET(new Request(url, { headers: headers() }))),
-    /** What `requireWorkspace` does for a page. */
-    async visitor() {
-      const token = await auth().api.readSessionToken({
-        headers: new Headers(headers()),
-      });
-      return token ? readVisitor(database(), token) : null;
-    },
-  };
-}
-
-const password = "a long password";
-const signUp = (email: string, by = browser()) =>
-  by.post("/sign-up/email", { name: email, email, password });
+const { database, browser, signUp, signIn, signInWithGoogle, linkTo, join } =
+  signInTest();
 
 test("signing up makes the person a workspace of their own", async () => {
-  const asha = browser();
-  const ravi = browser();
-  expect((await signUp("asha@example.com", asha)).status).toBe(200);
-  expect((await signUp("ravi@example.com", ravi)).status).toBe(200);
+  const asha = await join("asha@example.com");
+  const ravi = await join("ravi@example.com");
 
   const [first, second] = [await asha.visitor(), await ravi.visitor()];
   expect(first).toMatchObject({
@@ -100,8 +32,7 @@ test("the password is not saved as it was typed", async () => {
 });
 
 test("a cookie that was changed, or a session that ended, is nobody", async () => {
-  const asha = browser();
-  await signUp("asha@example.com", asha);
+  const asha = await join("asha@example.com");
   const [[name = "", value = ""] = []] = [...asha.cookies].filter(([key]) =>
     key.includes("session_token"),
   );
@@ -118,8 +49,7 @@ test("a cookie that was changed, or a session that ended, is nobody", async () =
 });
 
 test("signing out ends the session in the database too", async () => {
-  const asha = browser();
-  await signUp("asha@example.com", asha);
+  const asha = await join("asha@example.com");
   const stolen = browser();
   for (const [name, value] of asha.cookies) stolen.cookies.set(name, value);
   expect((await asha.post("/sign-out", {})).status).toBe(200);
@@ -154,7 +84,8 @@ test("a workspace that could not be made at sign-up is made at the next sign-in"
   expect(await database().workspace.count()).toBe(0);
 
   const asha = browser();
-  await asha.post("/sign-in/email", { email: "asha@example.com", password });
+  await asha.open(await linkTo("asha@example.com"));
+  await signIn("asha@example.com", asha);
   // Two pages that open at the same moment make one workspace.
   const seen = await Promise.all(Array.from({ length: 5 }, asha.visitor));
   expect(new Set(seen.map((visitor) => visitor?.workspace.id)).size).toBe(1);
@@ -163,7 +94,7 @@ test("a workspace that could not be made at sign-up is made at the next sign-in"
 });
 
 test("a person who has a workspace keeps it", async () => {
-  await signUp("asha@example.com");
+  await join("asha@example.com");
   const user = await database().user.findFirstOrThrow();
   const [workspace] = await database().workspace.findMany();
   expect(await ensureWorkspace(database(), user.id)).toMatchObject({
@@ -173,8 +104,7 @@ test("a person who has a workspace keeps it", async () => {
 });
 
 test("finding out who asks takes one query", async () => {
-  const asha = browser();
-  await signUp("asha@example.com", asha);
+  const asha = await join("asha@example.com");
   await asha.visitor();
   const query = vi.spyOn(pg.Client.prototype, "query");
   try {
@@ -192,7 +122,7 @@ test("finding out who asks takes one query", async () => {
 test("each person's list holds only their own workflows", async () => {
   const people = [browser(), browser()];
   for (const [at, person] of people.entries()) {
-    await signUp(`person${at}@example.com`, person);
+    await join(`person${at}@example.com`, person);
     const visitor = await person.visitor();
     await database().workflow.create({
       data: {
@@ -215,12 +145,12 @@ test("each person's list holds only their own workflows", async () => {
 });
 
 test("only the listed addresses may sign up, and old accounts still sign in", async () => {
-  await signUp("old@example.com");
+  await join("old@example.com");
   vi.stubEnv("SIGN_UP_EMAILS", "asha@example.com, ravi@example.com");
   expect((await signUp("Asha@Example.com")).status).toBe(200);
 
   const refused = await signUp("eve@example.com");
-  expect(refused.status).toBe(403);
+  expect(refused.status).toBe(422);
   expect(await refused.json()).toMatchObject({
     message: expect.stringContaining("not invited yet"),
   });
@@ -228,56 +158,8 @@ test("only the listed addresses may sign up, and old accounts still sign in", as
     await database().user.count({ where: { email: "eve@example.com" } }),
   ).toBe(0);
 
-  const old = await browser().post("/sign-in/email", {
-    email: "old@example.com",
-    password,
-  });
-  expect(old.status).toBe(200);
+  expect((await signIn("old@example.com")).status).toBe(200);
 });
-
-/** Goes through the sign-in with Google, with Google's answers made up here. */
-async function signInWithGoogle(email: string) {
-  const person = browser();
-  const start = await person.post("/sign-in/social", {
-    provider: "google",
-    callbackURL: "/workflows",
-  });
-  const google = new URL(((await start.json()) as { url: string }).url);
-  const token = (part: object) =>
-    Buffer.from(JSON.stringify(part)).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const idToken = [
-    token({ alg: "none" }),
-    token({
-      iss: "https://accounts.google.com",
-      aud: "google-id",
-      sub: `google-${email}`,
-      email,
-      email_verified: true,
-      name: "Asha",
-      iat: now,
-      exp: now + 600,
-    }),
-    "signature",
-  ].join(".");
-  vi.stubGlobal("fetch", async () =>
-    Response.json({
-      access_token: "google-access-token",
-      id_token: idToken,
-      token_type: "Bearer",
-      expires_in: 3600,
-    }),
-  );
-  try {
-    const back = new URL(`${address}/api/auth/callback/google`);
-    back.searchParams.set("code", "code");
-    back.searchParams.set("state", google.searchParams.get("state") ?? "");
-    const response = await person.open(back.href);
-    return { person, google, location: response.headers.get("location") };
-  } finally {
-    vi.unstubAllGlobals();
-  }
-}
 
 test("Google is asked for the name and email only, and makes a workspace too", async () => {
   const { person, google, location } =
@@ -309,4 +191,27 @@ test("Google does not open an account that has a password", async () => {
   const { person, location } = await signInWithGoogle("asha@example.com");
   expect(location).toContain("/login?error=account_not_linked");
   expect(await person.visitor()).toBeNull();
+});
+
+test("a person who uses Google can add a password", async () => {
+  const email = "asha@example.com";
+  const { person } = await signInWithGoogle(email);
+  const userId = (await person.visitor())?.user.id ?? "";
+  expect(await readProfile(database(), userId)).toMatchObject({
+    hasPassword: false,
+  });
+  await person.post("/request-password-reset", {
+    email,
+    redirectTo: "/reset-password",
+  });
+  const opened = await person.open(await linkTo(email));
+  const place = new URL(opened.headers.get("location") ?? "", address);
+  await person.post("/reset-password", {
+    newPassword: password,
+    token: place.searchParams.get("token"),
+  });
+  expect(await readProfile(database(), userId)).toMatchObject({
+    hasPassword: true,
+  });
+  expect((await signIn(email)).status).toBe(200);
 });

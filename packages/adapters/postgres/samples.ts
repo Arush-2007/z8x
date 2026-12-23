@@ -1,4 +1,4 @@
-import type { JsonObject } from "@z8x/core/contracts";
+import { ANSWER_LOST, type JsonObject } from "@z8x/core/contracts";
 import type { Database } from "./client";
 import type { WorkflowScope } from "./drafts";
 import { Prisma } from "./generated/client";
@@ -12,6 +12,8 @@ const LATEST_RUNS = 10;
 const ROWS_PER_STEP = 5;
 /** Counted from 0, so this keeps three items of each row. */
 const LAST_ITEM = 2;
+/** What a person's “It arrived” saves. The app's real answer is not known. */
+const onlyAnswerLost = JSON.stringify([{ [ANSWER_LOST]: true }]);
 
 /** What a step really gave in the latest runs. */
 export interface StepSample {
@@ -58,6 +60,7 @@ export async function readSamples(
         ON s.run_id = l.id AND s.workspace_id = l.workspace_id
       WHERE s.node_id = ANY(${stepIds}) AND s.node_id <> l.start_node
         AND s.status = 'succeeded' AND s.output IS NOT NULL
+        AND s.output -> 'items' IS DISTINCT FROM ${onlyAnswerLost}::jsonb
     ),
     numbered AS (
       SELECT *, row_number() OVER (

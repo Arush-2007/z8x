@@ -31,7 +31,7 @@ export default async function WorkflowPage({
         workflowId,
         pause: { pausedAt, pauseReason, planEnd },
         events,
-        check: checkForEditor(saved.draft),
+        check: await checkForEditor(saved.draft, workspaceId),
         readAt: Date.now(),
       }}
     />

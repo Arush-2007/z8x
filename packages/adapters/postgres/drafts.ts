@@ -13,6 +13,7 @@ import {
 } from "@z8x/core/references";
 import { triggersOf } from "@z8x/core/triggers";
 import type { Database } from "./client";
+import { readAppsOfLogins } from "./connections/saved";
 import { Prisma } from "./generated/client";
 import { addRunByHand, idOf, type StartAnswer } from "./runs-by-hand";
 import { jsonFor } from "./triggers/json";
@@ -199,9 +200,12 @@ async function prepareDraft(
   if (saved.revision !== revision) {
     return { result: "outdated", revision: saved.revision };
   }
-  const problems = checkDraft(saved.draft, nodes).problems.filter(
-    stopsPublishing,
-  );
+  const logins = await readAppsOfLogins(database, {
+    workspaceId: scope.workspaceId,
+    steps: saved.draft.steps,
+  });
+  const { problems: found } = checkDraft(saved.draft, nodes, logins);
+  const problems = found.filter(stopsPublishing);
   if (problems.length > 0) return { result: "refused", problems };
   return { document: prepareVersion(saved.draft, nodes) };
 }

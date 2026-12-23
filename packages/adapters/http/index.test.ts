@@ -1,4 +1,8 @@
-import { createServer, type RequestListener } from "node:http";
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type RequestListener,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import type { HttpRequest } from "@z8x/core/contracts";
@@ -385,6 +389,143 @@ describe("calls per connected account", () => {
     await expect(send({ url }, google)).rejects.toThrow(BusyError);
     expect(received).toBe(60);
     await send({ url });
+  });
+});
+
+describe("a login for any web address", () => {
+  const KEY = "s3cret-key";
+  const login = (secrets: Record<string, string>) => ({
+    id: "web-1",
+    app: "web-login",
+    secrets,
+  });
+  const bearer = login({ kind: "bearer", token: KEY });
+  const basic = login({ kind: "basic", username: "asha", password: KEY });
+  const header = login({ kind: "header", header: "X-Key", value: KEY });
+  const every = [bearer, basic, header];
+  /** Other headers of these names do go to another host. */
+  const named = ["User-Agent", "Accept", "Content-Type"].map((name) =>
+    login({ kind: "header", header: name, value: KEY }),
+  );
+
+  /** A server that keeps the headers it got. */
+  async function listening(answer: RequestListener = (_, r) => r.end("ok")) {
+    const got: IncomingHttpHeaders[] = [];
+    const url = await serve((request, response) => {
+      got.push(request.headers);
+      answer(request, response);
+    });
+    return { url, got };
+  }
+
+  test("is added to the request, over a header of the same name", async () => {
+    const { url, got } = await listening();
+    for (const each of every) {
+      const headers = { "x-key": "typed", Authorization: "typed" };
+      await client.send({ method: "GET", url, headers }, each);
+    }
+    expect(got).toMatchObject([
+      { authorization: `Bearer ${KEY}`, "x-key": "typed" },
+      { authorization: `Basic ${btoa(`asha:${KEY}`)}`, "x-key": "typed" },
+      { authorization: "typed", "x-key": KEY },
+    ]);
+  });
+
+  test.each([...every, ...named])(
+    "never reaches another host ($secrets.kind $secrets.header)",
+    async (each) => {
+      const second = await listening();
+      for (const status of [301, 302, 303, 307, 308]) {
+        const first = await serve((_request, response) => {
+          response.writeHead(status, { location: second.url }).end();
+        });
+        await client.send({ method: "POST", url: first, body: "a" }, each);
+      }
+      expect(second.got).toHaveLength(5);
+      const seen = JSON.stringify(second.got);
+      expect(seen).not.toContain(KEY);
+      expect(seen).not.toContain(btoa(`asha:${KEY}`));
+    },
+  );
+
+  test("stays with a redirect on the same host", async () => {
+    const { url, got } = await listening((request, response) => {
+      if (request.url === "/") {
+        response.writeHead(307, { location: "/next" });
+      }
+      response.end();
+    });
+    await client.send({ method: "GET", url }, header);
+    expect(got).toMatchObject([{ "x-key": KEY }, { "x-key": KEY }]);
+  });
+
+  test("a 401 says that the login may be wrong, but only from its own host", async () => {
+    const refuse: RequestListener = (_request, response) => {
+      response.writeHead(401).end("no");
+    };
+    const { url } = await listening(refuse);
+    const refused = client.send({ method: "GET", url }, bearer);
+    await expect(refused).rejects.toThrow(SignInExpiredError);
+    await expect(refused).rejects.toThrow(
+      "did not accept the login. It may be wrong or expired",
+    );
+
+    const first = await serve((_request, response) => {
+      response.writeHead(302, { location: url }).end();
+    });
+    expect(
+      await client.send({ method: "GET", url: first }, bearer),
+    ).toMatchObject({ status: 401, body: "no" });
+  });
+
+  test("is taken out of an answer that repeats it", async () => {
+    const { url } = await listening((request, response) => {
+      const { authorization = "", "x-key": own = "" } = request.headers;
+      response.setHeader("x-echo", `${authorization}${own}`);
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify({
+          error: `wrong key: ${KEY}`,
+          list: [{ [KEY]: 1, header: authorization }],
+        }),
+      );
+    });
+    for (const each of every) {
+      const answer = await client.send({ method: "GET", url }, each);
+      const text = JSON.stringify(answer);
+      expect(text).not.toContain(KEY);
+      expect(text).not.toContain(btoa(`asha:${KEY}`));
+      expect(answer.body).toMatchObject({ error: "wrong key: •••" });
+    }
+  });
+
+  test("stays out of logs and errors", async () => {
+    const lines: string[] = [];
+    const logged = createHttpClient({
+      allowedAddresses: ["127.0.0.1"],
+      log: (line) => lines.push(line),
+    });
+    const url = await serve((request, response) => {
+      if (request.url === "/lost") request.socket.destroy();
+      else response.writeHead(401).end();
+    });
+    const broken = login({
+      kind: "header",
+      header: "X-Key",
+      value: `${KEY}\n₹`,
+    });
+    for (const [path, each] of [
+      ["/lost", bearer],
+      ["/refused", basic],
+      ["/", broken],
+    ] as const) {
+      const error = await logged
+        .send({ method: "GET", url: `${url}${path}` }, each)
+        .catch((error) => error);
+      expect(error).toBeInstanceOf(Error);
+      expect(`${error.stack} ${error.cause}`).not.toContain(KEY);
+    }
+    expect(lines.join()).not.toContain(KEY);
   });
 });
 

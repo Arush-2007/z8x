@@ -20,15 +20,18 @@ export function scheduleQueries(
       await database.$queryRaw`
         WITH asked AS (
           SELECT * FROM jsonb_to_recordset(${jsonFor(schedules)}::jsonb)
-            AS a ("triggerId" uuid, "dueAt" timestamptz,
+            AS a ("triggerId" uuid, "dueAt" timestamptz, "timeZone" text,
               "nextRunAt" timestamptz, run jsonb)
         ),
         -- Another worker may have read the same ones. Only one still finds the
-        -- old time in the row.
+        -- old time in the row. If the time zone was changed since, the next look
+        -- works out the next time again.
         mine AS (
           SELECT t.id FROM triggers t
           JOIN asked a ON a."triggerId" = t.id AND a."dueAt" = t.next_run_at
-          FOR UPDATE OF t SKIP LOCKED
+          JOIN workspaces s ON s.id = t.workspace_id
+            AND s.time_zone = a."timeZone"
+          FOR UPDATE OF t SKIP LOCKED FOR SHARE OF s SKIP LOCKED
         ),
         moved AS (
           UPDATE triggers t SET next_run_at = a."nextRunAt"

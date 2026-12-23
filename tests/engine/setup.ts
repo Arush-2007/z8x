@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localFileStore } from "@z8x/adapters/local";
 import { type Database, WORK_CHANNEL } from "@z8x/adapters/postgres";
-import { postgresConnectionStore } from "@z8x/adapters/postgres/connections";
+import {
+  postgresConnectionStore,
+  type Renewal,
+} from "@z8x/adapters/postgres/connections";
 import { postgresRunStore } from "@z8x/adapters/postgres/runs";
 import type {
   Adapters,
@@ -47,29 +50,47 @@ export function engineTest() {
   const files = localFileStore(mkdtempSync(join(tmpdir(), "z8x-test-")));
 
   /** Adapters whose way out to other apps is a function of the test. */
-  const adapters = (answer: Answer = () => undefined): Adapters => {
+  const adapters = (
+    answer: Answer = () => undefined,
+    renewal: Partial<Renewal> = {},
+  ): Adapters => {
     const missing = {} as never;
+    const http: Adapters["http"] = {
+      send: async (request) => ({
+        status: 200,
+        headers: {},
+        body: null,
+        ...(await answer(request)),
+      }),
+    };
+    // Only turns the bytes into text. `packages/adapters/keys` has the real one.
+    const seal = (secret: string) => ({
+      encryptedData: Uint8Array.from(Buffer.from(secret)),
+      lockedKey: new Uint8Array(),
+      masterKeyVersion: "test",
+    });
+    const keys: Adapters["keys"] = {
+      open: async (_workspaceId, { encryptedData }) =>
+        Buffer.from(encryptedData).toString(),
+      seal: async (_workspaceId, secret) => seal(secret),
+      newSeal: async () => seal,
+    };
     return {
       runs: postgresRunStore(database(), databaseUrl()),
-      connections: postgresConnectionStore(database()),
+      connections: postgresConnectionStore(database(), {
+        keys,
+        http,
+        env: {},
+        ...renewal,
+      }),
       files,
-      http: {
-        send: async (request) => ({
-          status: 200,
-          headers: {},
-          body: null,
-          ...(await answer(request)),
-        }),
-      },
-      // The real one is not built yet. This one only turns the bytes into text.
-      keys: {
-        open: async (_workspaceId, { encryptedData }) =>
-          Buffer.from(encryptedData).toString(),
-        seal: missing,
-      },
+      http,
+      keys,
       triggers: missing,
       code: missing,
       memory: missing,
+      emails: missing,
+      emailSender: missing,
     };
   };
 

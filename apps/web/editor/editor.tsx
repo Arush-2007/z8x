@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactFlowProvider, useStore } from "@xyflow/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { later } from "../components/later";
 import "@xyflow/react/dist/style.css";
 import { BottomBar } from "./bottom-bar";
@@ -20,6 +20,7 @@ import { type EditorNodes, keyOfNode, newestNodes } from "./lib/nodes";
 import { useValue, Value } from "./lib/value";
 import { LiveSteps } from "./live-steps";
 import { type EditorPage, openSession } from "./session";
+import type { ReturnedLogin } from "./step-panel-props";
 
 const NodePicker = later(() =>
   import("./node-picker").then((loaded) => loaded.NodePicker),
@@ -104,10 +105,52 @@ function OpenPicker() {
 function OpenStep() {
   const { openStep } = useEditor();
   const id = useValue(openStep);
-  return id === null ? null : <StepSettings key={id} id={id} />;
+  const [returned, setReturned] = useState<ReturnedLogin | null>(null);
+
+  useEffect(() => {
+    const back = returnedLogin(window.location.search);
+    if (!back) return;
+    // Loading the page again must not open the step again.
+    window.history.replaceState(null, "", window.location.pathname);
+    setReturned(back);
+  }, []);
+  // Afterwards, so that the panel has it when it is first drawn.
+  useEffect(() => {
+    if (returned) openStep.set(returned.stepId);
+  }, [returned, openStep]);
+
+  return id === null ? null : (
+    <StepSettings
+      key={id}
+      id={id}
+      returned={returned?.stepId === id ? returned : null}
+      onClosed={() => setReturned(null)}
+    />
+  );
 }
 
-function StepSettings({ id }: { id: string }) {
+/** Where `/connections/callback` brings people back to, and with what. */
+function returnedLogin(search: string): ReturnedLogin | null {
+  const query = new URLSearchParams(search);
+  const stepId = query.get("step");
+  return stepId === null
+    ? null
+    : {
+        stepId,
+        connectionId: query.get("connection"),
+        answer: query.get("login"),
+      };
+}
+
+function StepSettings({
+  id,
+  returned,
+  onClosed,
+}: {
+  id: string;
+  returned: ReturnedLogin | null;
+  onClosed: () => void;
+}) {
   const { session, nodeOf, openStep, workflowId } = useEditor();
   const { change } = useCanvasActions();
   const problems = useValue(session.check, (check) => check.problemsOf[id]);
@@ -118,7 +161,10 @@ function StepSettings({ id }: { id: string }) {
         | undefined,
   );
   const node = data && nodeOf(data);
-  const close = () => openStep.set(null);
+  const close = () => {
+    openStep.set(null);
+    onClosed();
+  };
   // Somebody undid the step, or its node no longer exists.
   if (!node) return null;
   const { draft } = session;
@@ -137,6 +183,8 @@ function StepSettings({ id }: { id: string }) {
       workflowId={workflowId}
       onSave={(changed) => change(id, changed)}
       onClose={close}
+      saveDraft={() => session.saver.flush()}
+      returned={returned}
       onFailed={close}
     />
   );

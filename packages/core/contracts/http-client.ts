@@ -25,7 +25,8 @@ export interface HttpResponse {
  * The client throws the errors that mean the same for every app:
  * - 429 is a `BusyError`, with the delay the app asked for. So is reaching our
  *   own limit of calls per account.
- * - 401 is a `SignInExpiredError`, if the request has a connection.
+ * - 401 is a `SignInExpiredError`, if the request has a connection. After a
+ *   redirect to another host it is not, because that host never got the login.
  * - No answer is a `NoAnswerError`, because the request may have arrived.
  *
  * It returns every other answer, and the node decides what it means. Apps
@@ -33,7 +34,11 @@ export interface HttpResponse {
  * the node knows whether a message may have been sent.
  */
 export interface HttpClient {
-  /** `connection` is the one the request is for, or null if it needs none. */
+  /**
+   * `connection` is the one the request is for, or null if it needs none. The
+   * client itself adds a login for any web address (`web-login`). The node of an
+   * app adds the secrets of its own connection.
+   */
   send(
     request: HttpRequest,
     connection: Connection | null,

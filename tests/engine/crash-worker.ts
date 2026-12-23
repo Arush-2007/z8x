@@ -34,6 +34,8 @@ const adapters: Adapters = {
   triggers: missing,
   code: missing,
   memory: missing,
+  emails: missing,
+  emailSender: missing,
 };
 
 startRunLoop(

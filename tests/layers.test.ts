@@ -61,6 +61,22 @@ test.concurrent.for([
   ["node", 'import "../index";', "nodes-import-only-core"],
   ["node", 'import "@z8x/core/node-format";', "allowed"],
   ["node", 'import "./index";', "allowed"],
+  ["web", 'import "@z8x/adapters";', "only-the-worker-opens-logins"],
+  [
+    "web",
+    'import "@z8x/adapters/postgres/connections";',
+    "only-the-worker-opens-logins",
+  ],
+  ["web", 'import "@z8x/adapters/local";', "only-the-worker-opens-logins"],
+  ...["master-key", "vault", "envelope"].map(
+    (file) =>
+      [
+        "web",
+        `import "../../../packages/adapters/keys/${file}";`,
+        "only-the-worker-opens-logins",
+      ] as const,
+  ),
+  ["web", 'import "@z8x/adapters/keys";', "allowed"],
 ] as const)(
   "%s: %s → %s",
   { timeout },
@@ -68,6 +84,7 @@ test.concurrent.for([
     const folder = {
       core: "packages/core/engine",
       node: "packages/nodes/format-text",
+      web: "apps/web/lib",
     }[layer];
     const name = `layer-check-${crypto.randomUUID()}.ts`;
     expect(await check(`${folder}/${name}`, line)).toContain(expected);

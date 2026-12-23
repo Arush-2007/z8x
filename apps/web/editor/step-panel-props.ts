@@ -17,4 +17,19 @@ export interface StepPanelProps {
     change: Pick<WorkflowStep, "name" | "settings" | "connectionId">,
   ): void;
   onClose(): void;
+  /**
+   * Saves the draft now, before the person leaves for an app to log in there.
+   * False when it could not be saved.
+   */
+  saveDraft(): Promise<boolean>;
+  /** Set when the person has just come back from logging in at an app. */
+  returned: ReturnedLogin | null;
+}
+
+export interface ReturnedLogin {
+  stepId: string;
+  /** The account that is connected now, or null if it did not work. */
+  connectionId: string | null;
+  /** Why it did not work: a `LoginAnswer`, or whatever was in the address. */
+  answer: string | null;
 }

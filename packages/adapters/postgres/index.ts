@@ -1,9 +1,15 @@
-/** Tables, queries, `TriggerStore`, and later `RunStore`, `ConnectionStore` and `Memory`. */
+/**
+ * Tables and queries, for both programs. The stores that only the worker uses are
+ * in `connections` and `runs`.
+ */
 export * from "./address";
 export * from "./channels";
 export * from "./client";
+export * from "./connections/saved";
 export * from "./drafts";
+export * from "./emails";
 export * from "./kept-events";
+export * from "./members";
 export * from "./notices";
 export * from "./pausing";
 export * from "./plans";
@@ -24,4 +30,5 @@ export {
 } from "./triggers/setup";
 export * from "./workflow-versions";
 export * from "./workflows";
+export * from "./workspace-settings";
 export * from "./workspaces";

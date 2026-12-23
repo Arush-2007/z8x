@@ -1,3 +1,4 @@
+import { nameOfApp } from "@z8x/core/connections";
 import type { Connection } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { BusyError } from "@z8x/core/node-format";
@@ -26,7 +27,7 @@ export function callLimit(now: () => number = Date.now) {
     const [oldest] = calls;
     if (oldest !== undefined && calls.length >= allowed) {
       throw new BusyError(
-        `This ${app} account has reached its ${allowed} calls a minute`,
+        `This ${nameOfApp(app)} account has reached its ${allowed} calls a minute`,
         oldest + MINUTE - time,
       );
     }

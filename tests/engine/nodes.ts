@@ -216,6 +216,22 @@ export function testNodes({
         };
       },
     }),
+    /** Gives the token of its login, if one was chosen. */
+    "maybe-signed": defineNode({
+      type: "maybe-signed",
+      version: 1,
+      name: "Maybe signed",
+      ...picture,
+      connection: { app: "example", optional: true },
+      input: number,
+      output: z.object({ token: z.string() }),
+      sideEffect: "read",
+      run: async ({ items, connection }) => ({
+        items: items.map((item) =>
+          item.output({ token: connection?.secrets.token ?? "none" }),
+        ),
+      }),
+    }),
     request: defineNode({
       type: "request",
       version: 1,

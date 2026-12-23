@@ -30,24 +30,31 @@ A workflow automation platform. Read the rules before changing anything.
 
 ```
 apps/web                      Next.js: the website, the editor and incoming webhooks
-apps/worker                   Starts startRunLoop and startTriggerLoop. Needs no change to fill them in
+apps/worker                   Starts startRunLoop, startTriggerLoop and startEmailLoop. Needs no change to fill them in
+apps/web/account              The Settings and Profile pages
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
+packages/core/emails          The email loop: what the owner is told, and sending every email that waits
 packages/core/limits          Every limit, one entry each
+packages/core/connections     The list of logins, and the rules for keys, accounts and renewing
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
 packages/core/references      @<step.field>@: filling them in, and checking them and the lines at publish time
 packages/adapters/index.ts    Chooses which version of each contract the programs use. One line each
 packages/adapters/postgres    Prisma schema, migrations, client, queries and the NOTIFY channel name
 packages/adapters/postgres/runs         The queue and the step results, in single statements
-packages/adapters/postgres/connections  Reads saved sign-ins, still sealed
-packages/adapters/local       Files on disk
+packages/adapters/postgres/connections  Saved logins. The web app's part never returns a secret
+packages/adapters/keys        Seals logins. The part that opens them is only for the worker
+packages/adapters/local       Files on disk, and the key for logins on a developer's computer
 packages/adapters/http        The web client that every node uses
 packages/adapters/sandbox     Runs customer code on threads of its own
-packages/adapters/aws, google   Empty until their adapters are built
+packages/adapters/aws         The key for logins in production (KMS)
+packages/adapters/resend      Sends the emails
+packages/adapters/google      Empty until its adapter is built
 packages/nodes/<type>         One node. The folder's name is the node's type
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
+scripts/start.ts              Starts the built web app and worker on this computer
 tests                         Tests that need a database or several packages
 ```
 
@@ -61,10 +68,15 @@ Other tests sit next to the code they test, as `*.test.ts`.
 | Install, and generate the Prisma client and the node list | `npm install`                                                    |
 | Create the tables                                         | `npm run db:migrate`                                             |
 | Make a new migration                                      | `npm run migrate:new -w @z8x/adapters -- <name>`                 |
+| Run the production version on this computer, on port 3001 | `npm start`                                                      |
 | Check everything CI checks                                | `npm run lint && npm run typecheck && npm test && npm run build` |
 | Fix formatting                                            | `npm run format`                                                 |
 
 To see the settings panels alone, start the web app, run `WEB=http://localhost:3000 npx tsx tests/browser/panel-page.ts` and open http://localhost:3101.
+
+## Adding a login for an app
+
+Add one entry to `packages/core/connections/logins.ts`. The Credentials page, the settings panel, logging in and renewing all read it. Name its `app` in the node's `connection`. For an app people log in at, add its two settings to `.env.example`.
 
 ## Adding a node
 
