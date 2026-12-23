@@ -86,7 +86,6 @@ fill SIGN_UP_EMAILS '*'
 fill DATABASE_URL "postgresql://postgres:secret@$HOST:15433/z8x"
 fill RESEND_API_KEY unused
 fill EMAIL_FROM hello@example.com
-fill KMS_KEY_ARN arn:aws:kms:ap-south-1:111122223333:key/unused
 for name in FILES BACKUP; do
   fill "${name}_REGION" here
   fill "${name}_ENDPOINT" "http://$HOST:15434"
@@ -140,6 +139,13 @@ says "Nothing was changed" "$(cat log)"
 says "The database does not work" "$(details)"
 ok "It refuses a database with a wrong certificate"
 cp tls/ca.crt database-ca.crt
+cp settings.env right.env
+fill LOGIN_LOCKING_KEY "$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -outform DER 2>/dev/null |
+  openssl pkey -inform DER -pubout -outform DER | base64 -w 0)"
+release v1 >log 2>&1 && wrong "It accepted two halves of different keys"
+says "not halves of the same key" "$(cat log)"
+ok "It wants both halves of the key for logins"
+mv right.env settings.env
 release v1 >log 2>&1 || wrong "$(details)"
 ok "The first version runs"
 
@@ -170,6 +176,9 @@ same "The web app does not know the keys of the files" \
   "$(docker exec z8x-web-1 env | grep -cE 'FILES|BACKUP|RESEND' || true)" 0
 same "The worker does not know the keys of the website" \
   "$(docker exec z8x-worker-1 env | grep -cE 'WEBHOOK_SECRET|BETTER_AUTH_SECRET|BACKUP' || true)" 0
+
+same "Only the worker can open saved logins" \
+  "$(docker exec z8x-web-1 env | grep -c LOGIN_OPENING || true) $(docker exec z8x-worker-1 env | grep -c LOGIN_OPENING)" "0 1"
 
 echo "Signing in from one address"
 sign_in() { # <made-up address>

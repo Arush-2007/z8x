@@ -9,7 +9,8 @@ export function prepareSettings() {
     // Next.js reads only `apps/web/.env`, and ours is in the root.
     const file = join(process.cwd(), "../../.env");
     if (existsSync(file)) process.loadEnvFile(file);
-    if (!process.env.LOCAL_MASTER_KEY && !process.env.KMS_KEY_ARN) {
+    const { LOCAL_MASTER_KEY, LOGIN_LOCKING_KEY, KMS_KEY_ARN } = process.env;
+    if (!LOCAL_MASTER_KEY && !LOGIN_LOCKING_KEY && !KMS_KEY_ARN) {
       console.warn(NO_KEY);
     }
     return;

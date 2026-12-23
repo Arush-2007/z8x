@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { sealerFor } from "@z8x/adapters/keys";
 import type { KeyVault, SealedSecret } from "@z8x/core/contracts";
 import { PermanentError, TemporaryError } from "@z8x/core/node-format";
@@ -8,6 +8,19 @@ import { fakeKms } from "./fake-kms";
 
 const SECRET = JSON.stringify({ token: "s3cret-token ₹" });
 const LOCAL_MASTER_KEY = randomBytes(32).toString("hex");
+
+const newPair = (modulusLength = 3072) => {
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", {
+    modulusLength,
+    publicKeyEncoding: { format: "der", type: "spki" },
+    privateKeyEncoding: { format: "der", type: "pkcs8" },
+  });
+  return {
+    LOGIN_LOCKING_KEY: publicKey.toString("base64"),
+    LOGIN_OPENING_KEY: privateKey.toString("base64"),
+  };
+};
+const { LOGIN_LOCKING_KEY, LOGIN_OPENING_KEY } = newPair();
 
 let kms: Awaited<ReturnType<typeof fakeKms>>;
 beforeAll(async () => {
@@ -26,14 +39,23 @@ const damaged = (bytes: Uint8Array<ArrayBuffer>) => {
   return copy;
 };
 
+const same = (env: () => Record<string, string>) => ({ web: env, worker: env });
+
 describe.each([
-  ["in AWS", () => ({ NODE_ENV: "production", ...kms.env })],
-  ["on a developer's computer", () => ({ LOCAL_MASTER_KEY })],
+  [
+    "of our own",
+    {
+      web: () => ({ NODE_ENV: "production", LOGIN_LOCKING_KEY }),
+      worker: () => ({ NODE_ENV: "production", LOGIN_OPENING_KEY }),
+    },
+  ],
+  ["in AWS", same(() => ({ NODE_ENV: "production", ...kms.env }))],
+  ["on a developer's computer", same(() => ({ LOCAL_MASTER_KEY }))],
 ])("a master key %s", (_place, env) => {
-  const vault = (): KeyVault => keyVaultFor(env());
+  const vault = (): KeyVault => keyVaultFor(env.worker());
 
   test("the web app seals, and only the worker opens", async () => {
-    const web = sealerFor(env());
+    const web = sealerFor(env.web());
     expect(Object.keys(web ?? {})).toEqual(["seal"]);
     const sealed = (await web?.seal("one", SECRET)) as SealedSecret;
     expect(Buffer.from(sealed.encryptedData).toString()).not.toContain(
@@ -105,11 +127,36 @@ test("a failing KMS, or a missing permission, can be tried again", async () => {
   }
 });
 
+test("what the web app knows opens nothing, and neither does another pair", async () => {
+  // It does not even start a worker.
+  expect(() =>
+    keyVaultFor({ NODE_ENV: "production", LOGIN_LOCKING_KEY }),
+  ).toThrow("LOGIN_OPENING_KEY is not set");
+  expect(() => keyVaultFor({ LOGIN_OPENING_KEY: LOGIN_LOCKING_KEY })).toThrow(
+    "LOGIN_OPENING_KEY must be the private half",
+  );
+  expect(() => sealerFor({ LOGIN_LOCKING_KEY: LOGIN_OPENING_KEY })).toThrow(
+    "LOGIN_LOCKING_KEY must be the public half",
+  );
+  expect(() => sealerFor(newPair(2048))).toThrow("LOGIN_LOCKING_KEY must be");
+
+  const sealed = await keyVaultFor({ LOGIN_OPENING_KEY }).seal("one", SECRET);
+  const other = keyVaultFor({ LOGIN_OPENING_KEY: newPair().LOGIN_OPENING_KEY });
+  await expect(other.open("one", sealed)).rejects.toThrow(PermanentError);
+  const { masterKeyVersion } = await other.seal("one", SECRET);
+  await expect(
+    other.open("one", { ...sealed, masterKeyVersion }),
+  ).rejects.toThrow(PermanentError);
+});
+
 test("a key that is missing or wrong", async () => {
   // A local key would let the web app open everything.
-  for (const start of [sealerFor, keyVaultFor]) {
+  for (const [start, name] of [
+    [sealerFor, "LOGIN_LOCKING_KEY"],
+    [keyVaultFor, "LOGIN_OPENING_KEY"],
+  ] as const) {
     expect(() => start({ NODE_ENV: "production", LOCAL_MASTER_KEY })).toThrow(
-      "KMS_KEY_ARN is not set",
+      `${name} is not set`,
     );
     expect(() => start({ KMS_KEY_ARN: "alias/logins" })).toThrow("must be");
     expect(() => start({ LOCAL_MASTER_KEY: "short" })).toThrow("64 characters");
@@ -124,7 +171,7 @@ test("a key that is missing or wrong", async () => {
   expect(sealerFor(local)).not.toBeNull();
   expect(() =>
     sealerFor({ ...local, BETTER_AUTH_URL: "https://app.example.com" }),
-  ).toThrow("KMS_KEY_ARN is not set");
+  ).toThrow("LOGIN_LOCKING_KEY is not set");
 
   // An older `.env` has no key. Everything without a login still works.
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

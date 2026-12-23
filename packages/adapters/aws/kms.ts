@@ -11,7 +11,7 @@ import { cannotOpen, type MasterKey } from "../keys/envelope";
 const REFUSED = ["InvalidCiphertextException", "IncorrectKeyException"];
 
 /**
- * The master key in AWS. It never leaves KMS, and each program may only do what
+ * A master key in AWS, instead of our own pair. It never leaves KMS, and each program may only do what
  * its AWS role allows: `kms:GenerateDataKey` for the web app, and also
  * `kms:Decrypt` for the worker. The workspace's id is the encryption context, so
  * KMS itself refuses to unlock a key for another workspace.

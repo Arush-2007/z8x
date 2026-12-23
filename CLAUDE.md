@@ -51,11 +51,11 @@ packages/adapters/postgres/runs         The queue and the step results, in singl
 packages/adapters/postgres/memory       What a workflow has seen before
 packages/adapters/postgres/connections  Saved logins. The web app's part never returns a secret
 packages/adapters/postgres/owner        What only the owner's commands read and change, in every workspace
-packages/adapters/keys        Seals logins. The part that opens them is only for the worker
+packages/adapters/keys        Seals logins with our own pair of keys. The half that opens them is only for the worker
 packages/adapters/local       Files on disk, and the key for logins on a developer's computer
 packages/adapters/http        The web client that every node uses
 packages/adapters/sandbox     Runs customer code on threads of its own
-packages/adapters/aws         The key for logins in production (KMS), and files in S3 or a host like it
+packages/adapters/aws         Files in S3 or a host like it, and a key for logins in KMS, which we do not use
 packages/adapters/resend      Sends the emails
 packages/adapters/google      Empty until its adapter is built. What the browser asks Google is in apps/web/editor/panel/google
 packages/nodes/<type>         One node. The folder's name is the node's type

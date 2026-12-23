@@ -67,13 +67,23 @@ setting() { # <name>
   )
 }
 
+locking_half() { # <opening half>
+  base64 -d <<<"$1" | openssl pkey -inform DER -pubout -outform DER | base64 -w 0
+}
+
 settings() {
   [ ! -e settings.env ] || fail "settings.env is there already, so nothing was changed"
+  local opening locking
+  opening=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null |
+    openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w 0)
+  locking=$(locking_half "$opening")
   (
     umask 077
     sed -e "s/^\(WEBHOOK_SECRET_KEY\)=.*/\1='$(openssl rand -hex 32)'/" \
       -e "s/^\(BETTER_AUTH_SECRET\)=.*/\1='$(openssl rand -hex 32)'/" \
       -e "s/^\(BACKUP_PASSWORD\)=.*/\1='$(openssl rand -hex 32)'/" \
+      -e "s|^\(LOGIN_LOCKING_KEY\)=.*|\1='$locking'|" \
+      -e "s|^\(LOGIN_OPENING_KEY\)=.*|\1='$opening'|" \
       "$(dirname "$script")/settings.example" >settings.env
   )
   echo "Now fill in settings.env, and save the certificate of the database in database-ca.crt"
@@ -86,6 +96,9 @@ wrong_settings() { # Says what is wrong, or nothing.
     echo "database-ca.crt is missing. The host of the database gives it"
   elif [[ "$(setting DATABASE_URL)" == *\?* ]]; then
     echo "DATABASE_URL must end with the name of the database. Remove everything from the ? on"
+  elif [ "$(locking_half "$(setting LOGIN_OPENING_KEY)")" != "$(setting LOGIN_LOCKING_KEY)" ]; then
+    # Logins would be saved that nobody can open.
+    echo "LOGIN_LOCKING_KEY and LOGIN_OPENING_KEY are not halves of the same key"
   fi
   # The programs in the containers are not root, and the file holds no secret.
   chmod a+r database-ca.crt 2>/dev/null || true

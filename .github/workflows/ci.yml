@@ -86,6 +86,12 @@ jobs:
       - run: docker build --platform linux/arm64 -f apps/${{ matrix.app }}/Dockerfile -t z8x-${{ matrix.app }} .
       - name: The image starts and stops cleanly
         run: |
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 |
+            openssl pkcs8 -topk8 -nocrypt -outform DER -out opening.der
+          login_key="LOGIN_OPENING_KEY=$(base64 -w 0 opening.der)"
+          if [ "${{ matrix.app }}" = web ]; then
+            login_key="LOGIN_LOCKING_KEY=$(openssl pkey -inform DER -in opening.der -pubout -outform DER | base64 -w 0)"
+          fi
           docker run -d --name app -p 3000:3000 \
             -e DATABASE_URL=postgresql://unused \
             -e WEBHOOK_SECRET_KEY="$(openssl rand -hex 32)" \
@@ -94,7 +100,7 @@ jobs:
             -e WEBHOOK_DIRECT_URL=https://hooks.example.com \
             -e WEBHOOK_INBOX_URL=https://inbox.example.com \
             -e SIGN_UP_EMAILS='*' \
-            -e KMS_KEY_ARN=arn:aws:kms:ap-south-1:111122223333:key/unused \
+            -e "$login_key" \
             -e RESEND_API_KEY=unused \
             -e EMAIL_FROM=hello@example.com \
             -e FILES_BUCKET=unused \
