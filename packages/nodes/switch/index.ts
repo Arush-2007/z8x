@@ -1,5 +1,5 @@
 import { comparison, matches } from "@z8x/core/compare";
-import { defineNode, shown, z } from "@z8x/core/node-format";
+import { defineNode, NodeError, shown, z } from "@z8x/core/node-format";
 
 /** The branch of items that fit no case. */
 const OTHERWISE = "otherwise";
@@ -65,13 +65,20 @@ export default defineNode({
     ),
     [OTHERWISE]: "Default",
   }),
-  run: ({ items }) => ({
+  run: ({ items, tools }) => ({
     items: items.map((item) => {
-      const found = item.input.cases.find(matches);
-      return item.output(
-        { matched: found?.name ?? OTHERWISE },
-        { branch: found?.id ?? OTHERWISE },
-      );
+      try {
+        const found = item.input.cases.find((one) =>
+          matches(one, tools.timeZone),
+        );
+        return item.output(
+          { matched: found?.name ?? OTHERWISE },
+          { branch: found?.id ?? OTHERWISE },
+        );
+      } catch (error) {
+        if (error instanceof NodeError) return item.fail(error);
+        throw error;
+      }
     }),
   }),
 });

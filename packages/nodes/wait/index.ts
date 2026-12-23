@@ -1,6 +1,6 @@
+import { readMoment } from "@z8x/core/dates";
 import { limits } from "@z8x/core/limits";
 import { defineNode, PermanentError, shown, z } from "@z8x/core/node-format";
-import { readMoment } from "./moment";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -136,7 +136,7 @@ function endOf(
   const end = readMoment(date, timeZone || ownTimeZone);
   if (!end) {
     return new PermanentError(
-      `“${date.slice(0, 100)}” is not a date that can be read. Write it like 2027-01-31 or 2027-01-31 09:30`,
+      `“${date.slice(0, 100)}” is not a date that can be read. Write it like 2027-01-31, 31 Jan 2027 or 2027-01-31 09:30`,
     );
   }
   if (end.getTime() - now.getTime() > most * DAY) {

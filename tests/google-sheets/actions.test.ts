@@ -169,6 +169,26 @@ describe("finding rows", () => {
       "The tab has no column “City”. Its columns are “Name”, “Phone”, “Status”",
     );
   });
+
+  test("finds rows by their date, and names a row whose date cannot be read", async () => {
+    google.tab(SHEET, 77).rows = [
+      ["Company", "Status", "Applied on"],
+      ["Acme", "Applied", "2020-01-31"],
+      ["Bolt", "Applied", ""],
+      ["Coin", "Rejected", "31/01/2020"],
+    ];
+    const old = where("Applied on", "before", "7 days ago");
+    const { data, failed } = await find(
+      { sheetId: 77, conditions: [where("Status", "equals", "Applied"), old] },
+      { sheetId: 77, conditions: [old] },
+    );
+    expect(data.map(({ rowNumber }) => rowNumber)).toEqual([2]);
+    expect(failed.map(({ error }) => error.message)).toEqual([
+      expect.stringMatching(
+        /^Row 4, column “Applied on”: “31\/01\/2020” is not/,
+      ),
+    ]);
+  });
 });
 
 describe("adding rows", () => {
