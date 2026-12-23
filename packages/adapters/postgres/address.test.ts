@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { expect, test } from "vitest";
-import { databaseUrl } from "./address";
+import { databaseUrl, migrationUrl } from "./address";
 
 test("the port of Postgres is set in one place", () => {
   const example = parseEnv(readFileSync(".env.example", "utf8"));
@@ -22,4 +22,16 @@ test("a full address is used as it is", () => {
 test("no settings give no address, so production cannot start on a wrong one", () => {
   expect(databaseUrl({})).toBeUndefined();
   expect(databaseUrl({ DATABASE_URL: "", POSTGRES_PORT: "" })).toBeUndefined();
+});
+
+test("prisma migrate checks the certificate of the database too", () => {
+  const url = "postgresql://a:p%40ss@db.example.com:25060/app";
+  expect(
+    migrationUrl(`${url}?sslmode=verify-full&sslrootcert=/etc/ca.crt`),
+  ).toBe(`${url}?sslmode=require&sslaccept=strict&sslcert=%2Fetc%2Fca.crt`);
+  expect(migrationUrl(`${url}?sslmode=verify-full`)).toBe(
+    `${url}?sslmode=require&sslaccept=strict`,
+  );
+  expect(migrationUrl(url)).toBe(url);
+  expect(migrationUrl("")).toBe("");
 });

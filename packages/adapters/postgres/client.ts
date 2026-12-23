@@ -13,10 +13,16 @@ const LONGEST_QUERY_MS = 10_000;
 /** Postgres itself gives up a little sooner, so a slow query keeps its connection. */
 const LONGEST_STATEMENT_MS = 8_000;
 
-/** Opens the pool of connections. Make one per program, and `$disconnect` it. */
-export function connectDatabase(url: string): Database {
+/**
+ * Opens the pool of connections. Make one per program, and `$disconnect` it.
+ *
+ * @param atMost how many connections it may hold. In a deploy, the old and the new
+ *   program are both connected for a moment, so count each of them twice.
+ */
+export function connectDatabase(url: string, atMost = 10): Database {
   const config: pg.PoolConfig = {
     ...connectionOptions(url),
+    max: atMost,
     // Prisma reads and writes every time as UTC, whatever the server is set
     // to. Without this, times are hours wrong on a server set to India.
     options: "-c timezone=UTC",
