@@ -14,6 +14,7 @@ import type {
   ShownLogin,
 } from "../../apps/web/credentials/shown-logins";
 import { problemsWith } from "../../apps/web/editor/panel/check";
+import { LEADS, playGoogle } from "./google-page";
 import {
   aStep,
   choose,
@@ -25,10 +26,24 @@ import {
 } from "./panels";
 import { expect, test } from "./setup";
 
-const spreadsheetId = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
 async function fillTab(panel: Locator) {
-  await panel.getByLabel("Spreadsheet", { exact: true }).fill(spreadsheetId);
-  await panel.getByLabel("Tab", { exact: true }).fill("0");
+  await panel.getByRole("button", { name: "Spreadsheet: none chosen" }).click();
+  await panel
+    .page()
+    .frameLocator('iframe[title="Google Picker"]')
+    .getByRole("button", { name: "Leads 2026" })
+    .click();
+  await choose(panel, "Tab", "Asha's leads");
+  await expect(panel.getByText("3 columns")).toBeVisible();
+}
+
+/** In the window with one line for each column. */
+async function fillColumn(panel: Locator, column: string, value: string) {
+  await panel.getByRole("button", { name: /configure columns/ }).click();
+  const all = panel.page().getByRole("dialog", { name: /columns/i });
+  await all.getByLabel(column, { exact: true }).fill(value);
+  await all.getByRole("button", { name: "Done" }).click();
+  await expect(all).toBeHidden();
 }
 
 /** How a person fills in each node, and what that must save. */
@@ -103,14 +118,10 @@ const filled: Record<
   "google-sheets-add": {
     async fill(panel) {
       await fillTab(panel);
-      await panel.getByRole("button", { name: "Values: add" }).click();
-      await panel.getByLabel("Values: name 1").fill("Phone no.");
-      await panel
-        .getByLabel("Values: value 1")
-        .fill("@<WEBHOOK_TRIGGER_1.body.phone>@");
+      await fillColumn(panel, "Phone no.", "@<WEBHOOK_TRIGGER_1.body.phone>@");
     },
     settings: {
-      spreadsheetId,
+      spreadsheetId: LEADS,
       sheetId: "0",
       values: { "Phone no.": "@<hook.body.phone>@" },
     },
@@ -118,12 +129,12 @@ const filled: Record<
   "google-sheets-find": {
     async fill(panel) {
       await fillTab(panel);
-      await panel.getByLabel("Column", { exact: true }).fill("Status");
+      await choose(panel, "Column", "Status");
       await panel.getByLabel("Value", { exact: true }).fill("New");
       await choose(panel, "When several rows fit", "Take the first one");
     },
     settings: {
-      spreadsheetId,
+      spreadsheetId: LEADS,
       sheetId: "0",
       conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
       take: "first",
@@ -131,17 +142,17 @@ const filled: Record<
   },
   "google-sheets-read": {
     fill: fillTab,
-    settings: { spreadsheetId, sheetId: "0" },
+    settings: { spreadsheetId: LEADS, sheetId: "0" },
   },
   "google-sheets-trigger": {
     async fill(panel) {
       await fillTab(panel);
       await choose(panel, "Start when a row is", "Changed");
       await panel.getByRole("button", { name: "Add column" }).click();
-      await panel.getByLabel("Column 1", { exact: true }).fill("Status");
+      await choose(panel, "Column 1", "Status");
     },
     settings: {
-      spreadsheetId,
+      spreadsheetId: LEADS,
       sheetId: "0",
       on: "changed",
       columns: ["Status"],
@@ -153,14 +164,12 @@ const filled: Record<
       await panel
         .getByLabel("Row number")
         .fill("@<WEBHOOK_TRIGGER_1.body.row>@");
-      await panel.getByLabel("Column", { exact: true }).fill("Name");
+      await choose(panel, "Column", "Name");
       await panel.getByLabel("Value", { exact: true }).fill("Asha");
-      await panel.getByRole("button", { name: "Values: add" }).click();
-      await panel.getByLabel("Values: name 1").fill("Status");
-      await panel.getByLabel("Values: value 1").fill("Called");
+      await fillColumn(panel, "Status", "Called");
     },
     settings: {
-      spreadsheetId,
+      spreadsheetId: LEADS,
       sheetId: "0",
       rowNumber: "@<hook.body.row>@",
       conditions: [{ column: "Name", operator: "equals", compareTo: "Asha" }],
@@ -248,9 +257,7 @@ test("every node can be filled in, saved and opened again", async ({
     nodes.all.map(({ type }) => type).sort(),
   );
   const page = await signedIn("farah");
-  await page.route("**/api/connections*app=google*", (route) =>
-    route.fulfill({ json: { login: google, saved: [connected] } }),
-  );
+  await playGoogle(page);
   const steps = nodes.all
     .map(({ type }) => aStep(`id-${type}`, type))
     .filter(({ type }) => type !== "webhook-trigger");
@@ -471,10 +478,6 @@ const account = (id: string, change: Partial<SavedChoice> = {}) => ({
   ...change,
 });
 
-const connected = account("asha", {
-  scopes: ["https://www.googleapis.com/auth/drive.file"],
-});
-
 const google = {
   app: "google",
   name: "Google",
@@ -482,6 +485,7 @@ const google = {
   description: "",
   kind: "app",
   isAvailable: true,
+  browser: null,
   page: null,
   ways: [],
   hasOwnName: true,

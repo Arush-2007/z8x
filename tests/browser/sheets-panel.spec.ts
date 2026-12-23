@@ -1,0 +1,360 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+  BILLS,
+  FILES,
+  googleChoice,
+  LEADS,
+  type PlayedGoogle,
+  playGoogle,
+} from "./google-page";
+import {
+  addPublished,
+  aStep,
+  choose,
+  openPage,
+  openPanel,
+  pickerOf,
+  save,
+  savedStep,
+} from "./panels";
+import { expect, test } from "./setup";
+
+const hook = aStep("hook", "webhook-trigger");
+const seen = {
+  spreadsheet: "Leads 2026",
+  tab: "Asha's leads",
+  columns: ["Name", "Phone no.", "Status"],
+  connectionId: "asha",
+};
+const chosen = { spreadsheetId: LEADS, sheetId: "0", seen };
+
+const inPicker = (page: Page) =>
+  page.frameLocator('iframe[title="Google Picker"]');
+const spreadsheet = (panel: Locator) =>
+  panel.getByRole("button", { name: /^Spreadsheet: / });
+
+async function pickFile(page: Page, panel: Locator, name: string) {
+  await spreadsheet(panel).click();
+  await inPicker(page).getByRole("button", { name }).click();
+  await expect(spreadsheet(panel)).toHaveText(name);
+}
+
+async function setUp(
+  page: Page,
+  ...steps: ReturnType<typeof aStep>[]
+): Promise<PlayedGoogle> {
+  const google = await playGoogle(page);
+  await openPage(page, { steps });
+  return google;
+}
+
+test("a person picks a spreadsheet, a tab and what goes into its columns", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("sheet");
+  const google = await setUp(
+    page,
+    hook,
+    aStep("find", "google-sheets-find", chosen),
+    aStep("add", "google-sheets-add"),
+  );
+  const panel = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
+  await expect(panel.getByText("Pick a spreadsheet and tab")).toBeVisible();
+  await expect(panel.getByRole("combobox", { name: "Tab" })).toBeDisabled();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByText("Choose a spreadsheet")).toBeVisible();
+  await expect(panel.getByText("Choose a tab")).toBeVisible();
+
+  // Google's window belongs to another website, and keeps what is typed there.
+  await spreadsheet(panel).click();
+  const search = inPicker(page).getByLabel("Search");
+  await search.click();
+  await page.keyboard.type("leads");
+  await expect(search).toHaveValue("leads");
+  await inPicker(page).getByRole("heading").click();
+  await expect(panel).toBeVisible();
+  await inPicker(page).getByRole("button", { name: "Leads 2026" }).click();
+  await expect(spreadsheet(panel)).toHaveText("Leads 2026");
+  await expect(page.locator(".picker-dialog")).toHaveCount(0);
+  await expect(panel.getByText("Choose a spreadsheet")).toBeHidden();
+
+  // The tab with a chart has no rows.
+  await panel.getByRole("combobox", { name: "Tab" }).click();
+  await expect(page.getByRole("option")).toHaveText(["Asha's leads", "Old"]);
+  await page.getByRole("option", { name: "Asha's leads" }).click();
+  await expect(panel.getByText("3 columns")).toBeVisible();
+  await expect(panel.getByText("0 of 3 mapped")).toBeVisible();
+
+  await panel.getByRole("button", { name: /configure columns/ }).click();
+  const match = page.getByRole("dialog", { name: "Match the columns" });
+  await match.getByLabel("Status").fill("New");
+  await match.getByRole("button", { name: "Auto-map by name" }).click();
+  // The columns of an earlier step are known before anything has run.
+  await expect(match.getByLabel("Name", { exact: true })).toHaveValue(
+    "@<GOOGLE_SHEETS_FIND_1.row.Name>@",
+  );
+  await expect(match.getByLabel("Status")).toHaveValue("New");
+  await match.getByLabel("Phone no.").fill("");
+  await match.getByLabel("Phone no.").pressSequentially("@<google_sheets_f");
+  await expect(
+    pickerOf(page).getByText("@<GOOGLE_SHEETS_FIND_1.row.Phone no.>@"),
+  ).toBeVisible();
+  await match.getByLabel("Phone no.").fill("");
+  await match.getByRole("button", { name: "Done" }).click();
+  await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
+  await save(panel);
+
+  expect((await savedStep(page, "add")).settings).toEqual({
+    spreadsheetId: LEADS,
+    sheetId: "0",
+    seen,
+    // The one without a value is left out.
+    values: { Name: "@<find.row.Name>@", Status: "New" },
+  });
+  expect(google.asked.logins).toEqual([
+    expect.objectContaining({
+      client_id: "123-ours.apps.googleusercontent.com",
+      scope: FILES,
+      login_hint: "asha@example.com",
+      prompt: "",
+    }),
+  ]);
+  expect(google.asked.pickers).toEqual([
+    {
+      // The number of our project. Without it, Google opens no file for us.
+      appId: "123",
+      key: "key-1",
+      token: "token-of-asha@example.com",
+      title: "Choose a spreadsheet",
+      feature: "drives",
+      views: [
+        "spreadsheets application/vnd.google-apps.spreadsheet",
+        "spreadsheets application/vnd.google-apps.spreadsheet drives",
+      ],
+    },
+  ]);
+
+  // It opens again without asking Google anything.
+  google.asked.reads = [];
+  await openPanel(page, "GOOGLE_SHEETS_ADD_1");
+  await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveText(
+    "Asha's leads",
+  );
+  await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
+  expect(google.asked.reads).toEqual([]);
+
+  // Another spreadsheet has other columns. What was filled in stays in sight.
+  await pickFile(page, panel, "Bills");
+  await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveText("All");
+  await expect(
+    panel.getByText("Not in the tab: “Status”, “Name”"),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(
+    panel.getByText("The tab has no column “Status”."),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: /configure columns/ }).click();
+  await match.getByRole("button", { name: "Remove Name" }).click();
+  await choose(match, "New column for Status", "Amount");
+  await match.getByRole("button", { name: "Done" }).click();
+  await save(panel);
+  expect((await savedStep(page, "add")).settings).toMatchObject({
+    spreadsheetId: BILLS,
+    sheetId: "0",
+    values: { Amount: "New" },
+  });
+});
+
+test("a column that was renamed in the sheet is reported when it is read again", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("renamed");
+  const google = await setUp(
+    page,
+    aStep("update", "google-sheets-update", {
+      ...chosen,
+      conditions: [
+        { column: "phone no.", operator: "equals", compareTo: "98" },
+      ],
+      values: { Status: "Called" },
+    }),
+  );
+  const leads = google.files[LEADS]?.tabs[0];
+  if (!leads) throw new Error("No tab");
+  leads.names = ["Name", "Mobile", "State"];
+  leads.title = "Leads";
+
+  const panel = await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
+  const column = panel.getByRole("combobox", { name: "Column" });
+  await expect(column).toHaveText("Phone no.");
+  await panel.getByRole("button", { name: "Reload columns" }).click();
+  await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveText(
+    "Leads",
+  );
+  await expect(column).toHaveText("phone no. (not found)");
+  await expect(column).toHaveAttribute("aria-invalid", "true");
+  await expect(panel.getByText("Not in the tab: “Status”")).toBeVisible();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(
+    panel.getByText("The tab has no column “phone no.”."),
+  ).toBeVisible();
+
+  await choose(panel, "Column", "Mobile");
+  await panel.getByRole("button", { name: /configure columns/ }).click();
+  const write = page.getByRole("dialog", { name: "Columns to write" });
+  await choose(write, "New column for Status", "State");
+  await write.getByRole("button", { name: "Done" }).click();
+  await save(panel);
+  expect((await savedStep(page, "update")).settings).toMatchObject({
+    seen: { tab: "Leads", columns: ["Name", "Mobile", "State"] },
+    conditions: [{ column: "Mobile", compareTo: "98" }],
+    values: { State: "Called" },
+  });
+
+  google.files[LEADS]?.tabs.shift();
+  await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
+  await panel.getByRole("button", { name: "Reload columns" }).click();
+  await expect(
+    panel.getByText("The tab “Leads” no longer exists. Choose another one."),
+  ).toBeVisible();
+  // A name that is there twice, and one that is empty, as the steps know them.
+  await choose(panel, "Tab", "Old");
+  await panel.getByRole("combobox", { name: "Column" }).click();
+  await expect(page.getByRole("option")).toHaveText([
+    "Mobile (not found)",
+    "Name",
+    "Column B",
+    "Name (2)",
+  ]);
+});
+
+test("only the step's own account can choose, and each way of failing says why", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("wrong");
+  const google = await playGoogle(page, {
+    choice: googleChoice("asha@example.com", "ben@example.com"),
+  });
+  await openPage(page, {
+    steps: [
+      { ...aStep("read", "google-sheets-read", chosen), connectionId: "asha" },
+    ],
+  });
+  const panel = await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  const alert = panel.getByRole("alert");
+
+  google.person = "carla@example.com";
+  await spreadsheet(panel).click();
+  await expect(alert).toContainText(
+    "You chose carla@example.com at Google, but this step uses asha@example.com.",
+  );
+  expect(google.asked.pickers).toEqual([]);
+
+  // Somebody who closes the window knows why nothing happened.
+  google.person = null;
+  await spreadsheet(panel).click();
+  await expect(alert).toBeHidden();
+  await expect(spreadsheet(panel)).toBeEnabled();
+  expect(google.asked.logins.map(({ prompt }) => prompt)).toEqual([
+    "",
+    // So that Google does not take the wrong one again.
+    "select_account",
+  ]);
+
+  google.person = "asha@example.com";
+  await spreadsheet(panel).click();
+  await inPicker(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(spreadsheet(panel)).toBeEnabled();
+  await expect(spreadsheet(panel)).toHaveText("Leads 2026");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel).toBeHidden();
+
+  await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  await choose(panel, "Account", "ben@example.com");
+  await expect(
+    panel.getByText("Another account chose this spreadsheet."),
+  ).toContainText("ben@example.com");
+  google.person = "ben@example.com";
+  const { [LEADS]: leads, ...others } = google.files;
+  google.files = others;
+  await panel.getByRole("button", { name: "Reload columns" }).click();
+  await expect(alert).toContainText(
+    "This account cannot open the spreadsheet.",
+  );
+  if (leads) google.files = { ...others, [LEADS]: leads };
+  await pickFile(page, panel, "Leads 2026");
+  await expect(
+    panel.getByText("Another account chose this spreadsheet."),
+  ).toBeHidden();
+  await save(panel);
+  expect(await savedStep(page, "read")).toMatchObject({
+    connectionId: "ben",
+    settings: { sheetId: "0", seen: { connectionId: "ben" } },
+  });
+});
+
+test("without the key for Google's window, the panel says that it is missing", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("unset");
+  const choice = googleChoice("asha@example.com");
+  choice.login.browser = null;
+  await playGoogle(page, { choice });
+  await openPage(page, { steps: [aStep("read", "google-sheets-read")] });
+  const panel = await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  await spreadsheet(panel).click();
+  await expect(panel.getByRole("alert")).toHaveText(
+    "Choosing a spreadsheet is not set up on this platform yet.",
+  );
+});
+
+test("the trigger says what it starts with, and why it is silent", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("watcher");
+  await playGoogle(page);
+  const step = aStep("watch", "google-sheets-trigger", {
+    ...chosen,
+    on: "changed",
+    columns: ["Status"],
+  });
+  const { workspaceId } = await addPublished(database, "watcher", []);
+  const { id } = await database.connection.create({
+    data: {
+      workspaceId,
+      app: "google",
+      name: "asha@example.com",
+      encryptedData: Buffer.from("x"),
+      lockedKey: Buffer.from("x"),
+      masterKeyVersion: "x",
+    },
+  });
+  step.connectionId = id;
+  const { workflowId } = await addPublished(database, "watcher", [step]);
+  await database.check.updateMany({
+    where: { workspaceId },
+    data: {
+      error: { message: "The tab “Leads” has 300,000 cells." },
+    },
+  });
+
+  const shown = { ...step, connectionId: "asha" };
+  await openPage(page, { steps: [shown], workflowId });
+  const panel = await openPanel(page, "GOOGLE_SHEETS_TRIGGER_1");
+  await expect(
+    panel.getByText("Rows that are there now do not start the workflow."),
+  ).toBeVisible();
+  await expect(panel.getByRole("alert")).toContainText(
+    "The tab “Leads” has 300,000 cells.",
+  );
+  await expect(panel.getByRole("combobox", { name: "Column 1" })).toHaveText(
+    "Status",
+  );
+  await panel.getByRole("button", { name: "Add column" }).click();
+  await choose(panel, "Column 2", "Name");
+  await save(panel);
+  expect((await savedStep(page, "watch")).settings).toMatchObject({
+    columns: ["Status", "Name"],
+  });
+});

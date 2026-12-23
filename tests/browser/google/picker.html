@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <title>Google Picker</title>
+  <body style="font-family: sans-serif">
+    <h1 style="font-size: 18px">A stand-in for Google's file picker</h1>
+    <input aria-label="Search" placeholder="Search" />
+    <ul></ul>
+    <button type="button" id="cancel">Cancel</button>
+    <script>
+      const search = document.querySelector("input");
+      const say = (answer) => parent.postMessage(answer, "*");
+      let files = [];
+      const show = () => {
+        const typed = search.value.toLowerCase();
+        const found = files.filter(({ name }) => name.toLowerCase().includes(typed));
+        document.querySelector("ul").replaceChildren(
+          ...found.map((file) => {
+            const button = document.createElement("button");
+            button.textContent = file.name;
+            button.onclick = () => say({ action: "picked", docs: [file] });
+            const item = document.createElement("li");
+            item.append(button);
+            return item;
+          }),
+        );
+      };
+      window.onmessage = ({ data }) => {
+        files = data;
+        show();
+      };
+      search.oninput = show;
+      document.querySelector("#cancel").onclick = () => say({ action: "cancel" });
+    </script>
+  </body>
+</html>
