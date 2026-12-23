@@ -74,6 +74,7 @@ export const people = [
   "stop",
   "switch",
   "tara",
+  "theo",
   "tina",
   "uday",
   "uma",

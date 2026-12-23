@@ -27,7 +27,7 @@ import { useCanvasWatcher } from "./canvas-watcher";
 import { DeletableEdge } from "./deletable-edge";
 import { useEditor } from "./editor-context";
 import { ExecuteButton } from "./execute-button";
-import { MAX_ZOOM, MIN_ZOOM, SNAP_GRID } from "./lib/canvas-metrics";
+import { MAX_ZOOM, MIN_ZOOM } from "./lib/canvas-metrics";
 import { invalidConnectionReason } from "./lib/connection-validation";
 import type { StepNode } from "./lib/draft";
 import { useValue } from "./lib/value";
@@ -50,7 +50,6 @@ const defaultEdgeOptions = {
   markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
 };
 const deleteKeys = ["Delete", "Backspace"];
-const snapGrid: [number, number] = [SNAP_GRID, SNAP_GRID];
 const openingViewport = { x: 0, y: 0, zoom: OPENING_VIEW.maxZoom };
 /** Keys that are pressed in a dialog must not delete a step behind it. */
 const mayDelete = async () => !hasOpenDialog();
@@ -96,8 +95,6 @@ export function Canvas({
         fitViewOptions={OPENING_VIEW}
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
-        snapGrid={snapGrid}
-        snapToGrid
         panOnScroll
         panOnDrag={false}
         selectionOnDrag
@@ -108,7 +105,8 @@ export function Canvas({
           variant={BackgroundVariant.Lines}
           gap={24}
           size={1}
-          className="opacity-35"
+          // On a layer of its own, so that moving a step does not draw it again.
+          className="opacity-35 will-change-transform"
           color="color-mix(in oklch, var(--primary) 22%, transparent)"
         />
         <Panel position="top-left">
