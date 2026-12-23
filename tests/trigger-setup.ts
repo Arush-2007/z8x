@@ -147,13 +147,14 @@ export async function publish(
   options: {
     isPrivate?: boolean;
     inputs?: JsonObject[];
+    lines?: { from: string; to: string; branch?: string }[];
     nodes?: NodeList;
   } = {},
 ): Promise<Scope & { versionId: string }> {
   const nodes = options.nodes ?? testNodes();
   const draft = workflowDraft.parse({
     inputs: options.inputs ?? [],
-    lines: [],
+    lines: options.lines ?? [],
     steps: Object.entries(steps).map(([id, step]) => ({
       settings: {},
       ...step,

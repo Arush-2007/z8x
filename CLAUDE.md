@@ -85,5 +85,5 @@ Add one entry to `packages/core/connections/logins.ts`. The Credentials page, th
 1. Make the folder `packages/nodes/<type>` with an `index.ts` that exports `defineNode({...})` by default. `format-text` is an example.
 2. Import only from `@z8x/core`, including `z`, and from `../shared/<app>`. The build fails otherwise.
 3. Name every setting that is a formula or code in `neverFilled`, and take the values it uses in separate settings.
-4. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app.
+4. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, or what a trigger that watches something sees when it `looks`.
 5. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.

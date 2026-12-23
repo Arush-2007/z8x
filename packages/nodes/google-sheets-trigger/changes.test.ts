@@ -1,0 +1,84 @@
+import { expect, test } from "vitest";
+import { tableOf } from "../shared/google-sheets/table";
+import { changesBetween } from "./changes";
+import { fromText, hashOf, seenIn, toText } from "./seen";
+
+const names = ["Name", "Phone", "City", "Status"];
+const seen = (rows: string[][]) => seenIn(tableOf([names, ...rows]));
+const places = (before: string[][], now: string[][]) =>
+  changesBetween(seen(before), seen(now)).map(({ index, columns }) =>
+    columns === null ? `added ${index}` : `changed ${index}:${columns}`,
+  );
+
+/** Always the same numbers, so a failure can be repeated. */
+function randomly(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
+    return state % below;
+  };
+}
+
+const lead = (n: number, status = "New") => [
+  `lead ${n}`,
+  `98${n}`,
+  ["Pune", "Goa"][n % 2] ?? "",
+  status,
+];
+
+test("finds exactly the rows that were added or edited, whatever else moved", () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const random = randomly(seed);
+    const before = Array.from({ length: 5 + random(40) }, (_, n) => lead(n));
+    const now = before.map((row) => [...row]);
+    if (seed % 3 === 0)
+      now.sort((a, b) => (a[1] ?? "").localeCompare(b[1] ?? ""));
+    if (seed % 4 === 0) now.splice(random(now.length), 1);
+
+    const edited = now[random(now.length)] as string[];
+    edited[3] = "Called";
+    const added = Array.from({ length: random(4) }, (_, n) =>
+      lead(1_000 + n, "Fresh"),
+    );
+    for (const row of added) now.splice(random(now.length + 1), 0, row);
+
+    const expected = now.flatMap((row, index) =>
+      added.includes(row)
+        ? `added ${index}`
+        : row === edited
+          ? `changed ${index}:3`
+          : [],
+    );
+    expect(places(before, now), `seed ${seed}`).toEqual(expected);
+  }
+});
+
+test("filling in a row that was half typed changes it", () => {
+  const rows = [lead(1), ["Tara", "", "", ""]];
+  const now = [lead(1), ["Tara", "123", "Goa", "New"], lead(2)];
+  expect(places(rows, now)).toEqual(["changed 1:1,2,3", "added 2"]);
+});
+
+test("a large tab that is sorted, and one that changed everywhere, take little time", () => {
+  const before = Array.from({ length: 50_000 }, (_, n) => lead(n));
+  const start = performance.now();
+  expect(places(before, before.toReversed())).toEqual([]);
+  const now = before.map(([name = "", , city = ""], n) => [
+    name,
+    `${n}`,
+    city,
+    "Called",
+  ]);
+  expect(places(before, now)).toHaveLength(50_000);
+  expect(places(before, now.toReversed())).toHaveLength(50_000);
+  expect(performance.now() - start).toBeLessThan(5_000);
+});
+
+test("hashes survive being saved, and only an empty cell is 0", () => {
+  const { cells } = seen([lead(1), ["", "ü", "漢字", "0"]]);
+  expect(fromText(toText(cells))).toEqual(cells);
+  expect(cells[4]).toBe(0);
+  expect(hashOf("0")).not.toBe(0);
+  // The published value of FNV-1a for two bytes, `a` and 0.
+  expect(hashOf("a")).toBe(0x2b24d044);
+});
