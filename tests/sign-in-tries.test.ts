@@ -153,6 +153,7 @@ test("the mark of a browser counts for one address, and only unchanged", async (
     ravi.cookies.get(MARK) ?? "",
     `${crypto.randomUUID()}.${signature}`,
     `${id}.${"0".repeat(64)}`,
+    `${id}.${"é".repeat(64)}`,
     `${id}.`,
     id,
     "",
