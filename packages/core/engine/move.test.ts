@@ -210,3 +210,89 @@ test("a skipped step may be deleted, but gets no new items", () => {
     reason: "Already past “NO”, and the lines that lead to it have changed.",
   });
 });
+
+/** `form > read > split > apply > wait > follow`, and `form > beside`. */
+const SPLIT: Steps = {
+  form: {},
+  read: {},
+  split: {},
+  apply: {},
+  wait: {},
+  follow: { text: "uses read" },
+  beside: {},
+};
+const SPLIT_LINES = [
+  "form > read",
+  "read > split",
+  "split > apply",
+  "apply > wait",
+  "wait > follow",
+  "form > beside",
+];
+const movePart = (
+  steps: Steps,
+  lines = SPLIT_LINES,
+  usedBy: PublishedWorkflow["usedBy"] = {},
+  readIsWhole = true,
+) =>
+  checkMove(
+    {
+      startStepId: "split",
+      steps: asleep,
+      earlier: {
+        startStepId: "form",
+        steps: [
+          trace("read", "done", readIsWhole),
+          trace("split", "done", false),
+          trace("beside"),
+        ],
+      },
+    },
+    workflow(SPLIT, SPLIT_LINES),
+    workflow(steps, lines, usedBy),
+  );
+
+test("a run of a split also needs what lies behind the split to stay", () => {
+  expect(movePart({ ...SPLIT, read: { text: "other" } })).toEqual({
+    canMove: true,
+    toCome: [WAIT, FOLLOW],
+    tooLate: ["READ"],
+  });
+
+  const { read: _, ...withoutRead } = SPLIT;
+  expect(
+    movePart(withoutRead, [
+      "form > split",
+      "split > apply",
+      "apply > wait",
+      "wait > follow",
+    ]),
+  ).toEqual({
+    canMove: false,
+    reason: "Already past “READ”, which no longer exists.",
+  });
+  expect(movePart({ ...SPLIT, form: { type: "other" } })).toEqual({
+    canMove: false,
+    reason: "Started by “FORM”, which is another kind of step now.",
+  });
+  expect(movePart(SPLIT, [...SPLIT_LINES, "form > split"])).toEqual({
+    canMove: false,
+    reason: "Already past “SPLIT”, and the lines that lead to it have changed.",
+  });
+  expect(movePart(SPLIT, SPLIT_LINES, { read: ["follow"] }, false)).toEqual({
+    canMove: false,
+    reason:
+      "“FOLLOW” now uses what “READ” gave, and only a part of that was saved.",
+  });
+  // It holds its own item of the split.
+  expect(movePart(SPLIT, SPLIT_LINES, { split: ["follow"] })).toMatchObject({
+    canMove: true,
+  });
+});
+
+test("another path of the run that was split does not matter to its runs", () => {
+  const { beside: _, ...without } = SPLIT;
+  expect(movePart(without, SPLIT_LINES.slice(0, -1))).toMatchObject({
+    canMove: true,
+  });
+});

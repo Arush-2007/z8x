@@ -16,7 +16,7 @@ export function useLiveRun(
   // The page was read again after a change. While the run goes on, the stream
   // tells of that too, and may already have told of something newer.
   useEffect(() => {
-    if (first.isOver) setRun(first);
+    if (first.isAllOver) setRun(first);
   }, [first]);
   useEffect(
     () => (address === null ? undefined : watchRun(address, setRun)),

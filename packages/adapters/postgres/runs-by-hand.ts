@@ -29,6 +29,8 @@ export async function addRunByHand(
     versionId: string;
     startNode: string;
     triggerData: Prisma.Sql;
+    /** The first run of the same event, if this one does it again. */
+    repeatOf?: string;
   },
 ): Promise<StartAnswer | null> {
   const adding = database.$queryRaw<{ runId: string | null }[]>`
@@ -47,9 +49,9 @@ export async function addRunByHand(
     ),
     added AS (
       INSERT INTO runs (workspace_id, workflow_id, workflow_version_id,
-        start_node, trigger_data)
+        start_node, trigger_data, repeat_of)
       SELECT workspace_id, workflow_id, ${run.versionId}::uuid,
-        ${run.startNode}, ${run.triggerData}
+        ${run.startNode}, ${run.triggerData}, ${run.repeatOf ?? null}::uuid
       FROM wanted
       WHERE coalesce((SELECT runs FROM used), 0) < per_month
       RETURNING id, workspace_id
@@ -98,6 +100,7 @@ export async function runAgain(
         workflowVersionId: true,
         startNode: true,
         parentRunId: true,
+        repeatOf: true,
         status: true,
       },
     }));
@@ -113,6 +116,7 @@ export async function runAgain(
     startNode: old.startNode,
     triggerData: sql`(SELECT trigger_data FROM runs
       WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid)`,
+    repeatOf: old.repeatOf ?? id,
   });
 }
 
@@ -129,30 +133,85 @@ export const stopNow = sql`
   claim_expires_at = CASE WHEN ${hasWorker} THEN r.claim_expires_at END`;
 
 /**
- * Asks a run to stop. A worker that has the run stops it after the step it is
- * working on: `stopping`. A run that no worker has ends at once: `stopped`. It
- * might wait for days, or for a person, so nobody else would end it. `over` means
- * that it had ended already. Null if the workspace has no such run.
+ * Stops the open runs among `chosen`, a query that gives ids. A run that splits
+ * at the same moment ends before it can be stopped, and only then are there runs
+ * to stop. So it looks again until a look finds none that nobody has stopped.
+ */
+export async function stopAll(
+  database: Database,
+  chosen: Prisma.Sql,
+): Promise<{ isAny: boolean; stopped: number; stopping: number }> {
+  const asked = new Map<string, string>();
+  for (;;) {
+    // If a worker takes a run at this moment, Postgres looks at the row again.
+    const [look] = await database.$queryRaw<
+      {
+        chosen: number;
+        missed: number;
+        asked: { id: string; status: string }[];
+      }[]
+    >`
+      WITH chosen AS (${chosen}),
+      -- By id, as everything that changes several runs at once.
+      open AS (
+        SELECT r.id FROM runs r
+        WHERE r.id IN (SELECT id FROM chosen) AND ${isOpen}
+        ORDER BY r.id FOR UPDATE
+      ),
+      asked AS (
+        UPDATE runs r SET ${stopNow} FROM open
+        WHERE r.id = open.id AND ${isOpen}
+        RETURNING r.id, r.status
+      ),
+      told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text) FROM asked)
+      SELECT (SELECT count(*)::int FROM chosen) AS chosen,
+        (SELECT count(*)::int FROM runs r
+          WHERE r.id IN (SELECT id FROM chosen) AND ${isOpen}
+            AND NOT r.stop_requested) AS missed,
+        coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'id', id, 'status', status)) FROM asked), '[]') AS asked,
+        (SELECT count(*)::int FROM told) AS told`;
+    if (!look) throw new Error("Stopping runs gave no answer");
+    for (const { id, status } of look.asked) asked.set(id, status);
+    // This is what was there before the look, so one more has to find nothing.
+    if (look.missed > 0) continue;
+    const isStopping = (status: string) => status === "running";
+    const stopping = [...asked.values()].filter(isStopping).length;
+    return {
+      isAny: look.chosen > 0,
+      stopped: asked.size - stopping,
+      stopping,
+    };
+  }
+}
+
+/**
+ * Asks a run to stop, and the runs that a split made from it. A worker that has
+ * the run stops it after the step it is working on: `stopping`. A run that no
+ * worker has ends at once: `stopped`. It might wait for days, or for a person, so
+ * nobody else would end it. `over` means that all had ended already. Null if the
+ * workspace has no such run.
  */
 export async function stopRun(
   database: Database,
   { workspaceId, runId }: { workspaceId: string; runId: string },
 ): Promise<"stopping" | "stopped" | "over" | null> {
-  const isThisRun = sql`(
-    r.id = ${idOf(runId)}::uuid AND r.workspace_id = ${workspaceId}::uuid)`;
-  // If a worker takes the run at this moment, Postgres looks at the row again.
-  const [answer] = await database.$queryRaw<{ status: string | null }[]>`
-    WITH asked AS (
-      UPDATE runs r SET
-        ${stopNow}
-      WHERE ${isThisRun} AND ${isOpen}
-      RETURNING r.id, r.status
-    ),
-    told AS (SELECT pg_notify(${RUN_CHANNEL}, id::text) FROM asked)
-    SELECT (SELECT status::text FROM asked) AS status,
-      (SELECT count(*)::int FROM told) AS told
-    FROM runs r WHERE ${isThisRun}`;
-  if (!answer) return null;
-  if (answer.status === null) return "over";
-  return answer.status === "running" ? "stopping" : "stopped";
+  const { isAny, stopped, stopping } = await stopAll(
+    database,
+    withItsParts(sql`
+      r.id = ${idOf(runId)}::uuid AND r.workspace_id = ${workspaceId}::uuid`),
+  );
+  if (!isAny) return null;
+  if (stopping > 0) return "stopping";
+  return stopped > 0 ? "stopped" : "over";
 }
+
+/** The ids of the runs that `isWanted`, and of all that splits made from them. */
+export const withItsParts = (isWanted: Prisma.Sql) => sql`
+  WITH RECURSIVE family AS (
+    SELECT r.id, r.workspace_id FROM runs r WHERE ${isWanted}
+    UNION ALL
+    SELECT r.id, r.workspace_id FROM family JOIN runs r
+      ON r.parent_run_id = family.id AND r.workspace_id = family.workspace_id
+  )
+  SELECT id FROM family`;

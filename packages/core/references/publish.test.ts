@@ -17,6 +17,7 @@ function action(
   items: AnyNode["items"],
   more: Pick<AnyNode, "neverFilled"> & {
     branches?: string[] | ((settings: JsonObject) => string[]);
+    splits?: true;
     branchNames?: (settings: JsonObject) => Record<string, string>;
   } = {},
 ) {
@@ -53,6 +54,7 @@ const nodes = nodeList({
     branches: (settings) => Object.keys(settings.cases ?? {}),
     branchNames: () => ({ paid: "Paid in full" }),
   }),
+  split: action("split", "one", { splits: true }),
   calculate: action("calculate", "one", { neverFilled: ["formula"] }),
 });
 
@@ -356,4 +358,44 @@ test("gives the branches of each step with their names", () => {
     ],
     odd: [],
   });
+});
+
+test("refuses a line that leads around a split", () => {
+  const steps = {
+    form: ["form"],
+    find: ["find"],
+    split: ["split"],
+    send: ["send"],
+    again: ["split"],
+    last: ["send"],
+  } as Record<string, [string]>;
+  const inARow = "form > find > split > send > again > last";
+  expect(problems(draft(steps, inARow))).toEqual([]);
+
+  const wrong = (step: string, split: string, from: string) =>
+    `“${step}” comes after “${split}”, which goes on in a run of its own for each item. So nothing can arrive there from “${from}”. Remove that line, or put “${from}” before “${split}”.`;
+  expect(problems(draft(steps, inARow, "find > send"))).toEqual([
+    wrong("send", "split", "find"),
+  ]);
+  expect(problems(draft(steps, inARow, "send > last"))).toEqual([
+    wrong("last", "again", "send"),
+  ]);
+  // Two splits beside each other cannot meet either.
+  expect(
+    problems(
+      draft(steps, "form > split > send > last", "form > find > again > last"),
+    ),
+  ).toEqual([wrong("last", "split", "again"), wrong("last", "again", "send")]);
+});
+
+test("another trigger may lead to a step after a split", () => {
+  const steps = {
+    form: ["form"],
+    split: ["split"],
+    other: ["form"],
+    send: ["send"],
+  } as Record<string, [string]>;
+  expect(problems(draft(steps, "form > split > send", "other > send"))).toEqual(
+    [],
+  );
 });

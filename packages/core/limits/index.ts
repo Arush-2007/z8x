@@ -23,7 +23,12 @@ export const limits = {
   /** A longer look is given up and tried again later. */
   secondsPerCheck: 60,
   minutesBetweenChecks: { basic: 5, paid: 1 },
+  /** Also how many runs one split may make. */
   stepsPerRun: 5_000,
+  /** A split counts as one run of the month for each hundred items. */
+  splitItemsPerRun: 100,
+  /** The longest that a step may wait, for a time or for a person. */
+  daysPerWait: 365,
   /** Time spent working. Waiting for a date or a person does not count. */
   activeMinutesPerRun: 30,
   /** How often a step, or one item it sends, is tried when something passing goes wrong. */
@@ -104,6 +109,8 @@ interface Limits {
   secondsPerCheck: number;
   minutesBetweenChecks: Record<Plan, number>;
   stepsPerRun: number;
+  splitItemsPerRun: number;
+  daysPerWait: number;
   activeMinutesPerRun: number;
   triesPerStep: number;
   crashesPerRun: number;

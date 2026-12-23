@@ -127,6 +127,57 @@ test("killed at random moments, no worker repeats or loses a saved send", async 
   expect(paused).toBeGreaterThan(0);
 }, 90_000);
 
+test("killed around a split, a run is still split once", async () => {
+  const ITEMS = 25;
+  const w = await t.workflow(
+    await t.workspace(),
+    [
+      ["apart", "split", n("begin")],
+      ["each", "safe", n("apart")],
+      ["beside", "safe", n("begin")],
+    ],
+    ["begin > apart", "apart > each", "begin > beside"],
+    { runsAtOnce: 5 },
+  );
+  const parents: string[] = [];
+  const ended = () =>
+    t.database().run.count({
+      where: { id: { in: parents }, status: "succeeded" },
+    });
+  for (let round = 0; round < 6; round += 1) {
+    parents.push(...(await t.start(w, numbers(ITEMS), 2)));
+    // Every other worker would turn the items around, if it split them again.
+    const worker = await startWorker(round % 2 === 1);
+    const before = await ended();
+    // At a random moment of the statement that ends one of them.
+    await until(async () => (await ended()) > before);
+    worker.kill("SIGKILL");
+    await once(worker, "exit");
+  }
+  const last = await startWorker(false);
+  await until(async () => (await ended()) === parents.length);
+  const where = { parentRunId: { in: parents } };
+  await until(
+    async () =>
+      (await t.database().run.count({
+        where: { ...where, status: "succeeded" },
+      })) ===
+      parents.length * ITEMS,
+  );
+  last.kill("SIGKILL");
+
+  const parts = await t.database().run.findMany({ where });
+  expect(parts).toHaveLength(parents.length * ITEMS);
+  const sent = await t.database().$queryRaw<{ runId: string; n: number }[]>`
+    SELECT DISTINCT split_part(key, ':', 1) AS "runId", n FROM sent`;
+  for (const { id, triggerData } of parts) {
+    // Each sent its own item, and nothing else.
+    expect(sent.filter(({ runId }) => runId === id)).toEqual([
+      { runId: id, n: (triggerData as { n: number }[])[0]?.n },
+    ]);
+  }
+}, 60_000);
+
 test("frozen workers that wake up later write and send nothing more", async () => {
   const w = await makeWorkflow("safe");
   const others = await Promise.all([1, 2, 3].map(() => makeWorkflow("safe")));

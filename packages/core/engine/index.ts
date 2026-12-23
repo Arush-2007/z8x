@@ -1,9 +1,16 @@
-export { checkMove, type MoveAnswer, type StepTrace } from "./move";
+export {
+  checkMove,
+  type MoveAnswer,
+  type RunTrace,
+  type StepTrace,
+} from "./move";
 export {
   arrivingItems,
+  divideAtSplits,
   type PlannedStep,
   planRun,
   type RunOutput,
 } from "./plan";
+export * from "./question";
 export * from "./run-loop";
 export * from "./settings";

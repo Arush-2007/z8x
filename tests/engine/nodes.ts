@@ -183,7 +183,7 @@ export function testNodes({
       run: ({ items }) => {
         switch (items[0]?.input.outcome) {
           case "wait":
-            return { outcome: "wait", until: new Date() };
+            return { outcome: "wait", until: new Date("soon") };
           case "ask":
             return { outcome: "ask", content: "?", expiresAt: new Date() };
           case "split":
@@ -194,6 +194,20 @@ export function testNodes({
             return { outcome: "stop" };
         }
       },
+    }),
+    split: defineNode({
+      type: "split",
+      version: 1,
+      name: "Split",
+      ...picture,
+      input: number,
+      output: number,
+      sideEffect: "none",
+      splits: true,
+      run: ({ items }) => ({
+        outcome: "split",
+        items: ordered(items).map((item) => item.output(item.input)),
+      }),
     }),
     signed: defineNode({
       type: "signed",

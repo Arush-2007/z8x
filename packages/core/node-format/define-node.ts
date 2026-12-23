@@ -34,6 +34,8 @@ export interface NodeTools {
     /** Returns the keys that this step has remembered before. */
     seen(keys: string[]): Promise<Set<string>>;
   };
+  /** The workspace's own, for a time that names no other. Such as `Asia/Kolkata`. */
+  timeZone: string;
 }
 
 /** Why a step that waited is called again. */
@@ -42,7 +44,10 @@ export type Resumed =
   | {
       after: "ask";
       answer: "approved" | "rejected" | "expired";
-      /** The content as the person changed it, or null if they changed nothing. */
+      /**
+       * What the person approved, with their changes. Null if they did not. Go on
+       * with this and not with the settings, which may be others by now.
+       */
       edits: Json;
     };
 
@@ -80,9 +85,12 @@ export interface ItemsResult<Output> {
 export type Outcome<Output> =
   /** Sleeps until then, and calls the node again with `resumed`. */
   | { outcome: "wait"; until: Date }
-  /** Asks a person, and calls the node again with their answer. */
+  /**
+   * Asks a person, and calls the node again with their answer. The content is a
+   * `Question` from `packages/core/engine`.
+   */
   | { outcome: "ask"; content: Json; expiresAt: Date }
-  /** Each item continues as its own run. */
+  /** Each item continues as its own run. Only for a node with `splits`. */
   | { outcome: "split"; items: OutputItem<Output>[] }
   /** There is nothing to do. The run ends quietly, not as a failure. */
   | { outcome: "stop" };
@@ -243,6 +251,7 @@ type Trigger<Input, Output, Need extends Needed> = {
   sideEffect?: never;
   ifUnsure?: never;
   atOnce?: never;
+  splits?: never;
   branches?: never;
   branchNames?: never;
 };
@@ -271,12 +280,18 @@ type Action<Input, Output, Need extends Needed> = ActionCommon &
         sideEffect: "none" | "read";
         ifUnsure?: never;
         atOnce?: never;
+        /**
+         * Everything after this node happens in runs of their own, one for each
+         * item. Publishing checks that no other path leads there.
+         */
+        splits?: true;
       } & RequestOrRun<Input, Output, Need>)
     /** Costs money or cannot be repeated, such as AI. Always returns its cost. */
     | {
         sideEffect: "paid";
         ifUnsure?: never;
         atOnce?: never;
+        splits?: never;
         request?: never;
         run: Run<Input, Output, Need, { costUsd: number }>;
       }
@@ -289,6 +304,7 @@ type Action<Input, Output, Need extends Needed> = ActionCommon &
         ifUnsure: "resend" | "ask";
         /** Items sent together. Use 1 when a duplicate would embarrass the customer. */
         atOnce?: number;
+        splits?: never;
       } & RequestOrRun<Input, Output, Need, { changed?: ResourceChange[] }>)
   );
 

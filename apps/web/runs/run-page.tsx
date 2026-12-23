@@ -21,6 +21,7 @@ import {
 import { useChange } from "../lib/use-change";
 import { runAgainAction, stopRunAction, tryAgainAction } from "./actions";
 import { EventButtons } from "./events/event-buttons";
+import { addressOf } from "./run-address";
 import type { RunView } from "./run-view";
 import { RunStatusIcon } from "./status-icon";
 import { StepRow } from "./step-row";
@@ -36,7 +37,7 @@ export function RunPage({
   icons: Record<string, ReactNode>;
 }) {
   const run = useLiveRun(
-    first.isOver ? null : `/executions/${first.id}/live`,
+    first.isAllOver ? null : `/executions/${first.id}/live`,
     first,
   );
   if (!run) {
@@ -75,7 +76,7 @@ export function RunPage({
                     canRun={run.event.canRun}
                   />
                 )}
-                {!run.isOver && !run.event && <StopButton run={run} />}
+                {!run.isAllOver && !run.event && <StopButton run={run} />}
                 {run.canRunAgain && <RunAgainButton runId={run.id} />}
               </div>
             </div>
@@ -89,6 +90,29 @@ export function RunPage({
                 waits until you say so below.
               </Notice>
             )}
+            {run.question && (
+              <Notice>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p>The run waits for your answer.</p>
+                  <Button asChild size="sm">
+                    <Link href={run.question}>Read and answer</Link>
+                  </Button>
+                </div>
+              </Notice>
+            )}
+            {run.part && (
+              <Notice>
+                This run goes on with item {run.part.number} of{" "}
+                <Link
+                  href={`/executions/${run.part.of}`}
+                  className="text-primary hover:underline"
+                >
+                  the run that was split
+                </Link>
+                .
+              </Notice>
+            )}
+            {run.parts && <PartsNotice run={run} parts={run.parts} />}
             {run.needsSignIn && <SignInNotice runId={run.id} />}
             <div className="grid grid-cols-2 gap-4">
               <Detail title="Workflow">
@@ -220,6 +244,32 @@ function StopButton({ run: { id, isStopping } }: { run: RunView }) {
       )}
       {isBusy ? "Stopping…" : "Stop"}
     </Button>
+  );
+}
+
+function PartsNotice({
+  run: { id },
+  parts: { all, open, failed },
+}: {
+  run: RunView;
+  parts: NonNullable<RunView["parts"]>;
+}) {
+  const link = (text: string, status: RunView["status"] | null = null) => (
+    <Link
+      href={addressOf({ status, workflowId: null, parentRunId: id })}
+      className="text-primary hover:underline"
+    >
+      {text}
+    </Link>
+  );
+  return (
+    <Notice>
+      Split into {link(all === 1 ? "1 run" : `${all} runs`)}, one for each item.{" "}
+      {open > 0
+        ? `${open} still ${open === 1 ? "goes" : "go"} on.`
+        : "All have ended."}
+      {failed > 0 && ` ${failed} had errors.`}
+    </Notice>
   );
 }
 

@@ -139,8 +139,9 @@ export async function deleteWorkflow(
     ]);
   const [, , { count }] = await deleteAll().catch((error) => {
     // Publishing locks them the other way round. Postgres then stops one of the
-    // two, and the other is done by now.
-    if (isDeadlock(error)) return deleteAll();
+    // two, and the other is done by now. Or a run was split meanwhile, and the
+    // runs that it made were not among those to delete.
+    if (isDeadlock(error) || isStillUsed(error)) return deleteAll();
     throw error;
   });
   return count > 0;
@@ -190,6 +191,7 @@ const asTyped = (search: string) =>
 const isUuid = (id: string) =>
   /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
-const isDeadlock = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === "P2034";
+const hasCode = (error: unknown, code: string) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
+const isDeadlock = (error: unknown) => hasCode(error, "P2034");
+const isStillUsed = (error: unknown) => hasCode(error, "P2003");

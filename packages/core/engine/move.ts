@@ -11,6 +11,19 @@ export interface StepTrace {
   isWhole: boolean;
 }
 
+export interface RunTrace {
+  /** The trigger that started the run, or the split step it continues from. */
+  startStepId: string;
+  steps: StepTrace[];
+  /** What was done before the split, if a split made this run. */
+  earlier?: {
+    /** The trigger that started the first run of all. */
+    startStepId: string;
+    /** The steps of the parent run and its own parents, with the split among them. */
+    steps: StepTrace[];
+  } | null;
+}
+
 export type MoveAnswer =
   | {
       canMove: true;
@@ -31,7 +44,7 @@ export type MoveAnswer =
  * word. And a step to come may only use a result that was saved in full.
  */
 export function checkMove(
-  run: { startStepId: string; steps: StepTrace[] },
+  run: RunTrace,
   from: PublishedWorkflow,
   to: PublishedWorkflow,
 ): MoveAnswer {
@@ -41,21 +54,27 @@ export function checkMove(
     `“${(before.get(id) ?? now.get(id))?.name ?? id}”`;
   const refuse = (reason: string): MoveAnswer => ({ canMove: false, reason });
 
-  const start = now.get(run.startStepId);
+  const startStepId = run.earlier?.startStepId ?? run.startStepId;
+  const start = now.get(startStepId);
   if (!start) {
-    return refuse(
-      `Started by ${nameOf(run.startStepId)}, which no longer exists.`,
-    );
+    return refuse(`Started by ${nameOf(startStepId)}, which no longer exists.`);
   }
-  if (!isSameNode(before.get(run.startStepId), start)) {
+  if (!isSameNode(before.get(startStepId), start)) {
     return refuse(
-      `Started by ${nameOf(run.startStepId)}, which is another kind of step now.`,
+      `Started by ${nameOf(startStepId)}, which is another kind of step now.`,
     );
   }
 
-  const planBefore = planOf(from, run.startStepId);
-  const planNow = planOf(to, run.startStepId);
-  for (const { stepId, state } of run.steps) {
+  const planBefore = planOf(from, startStepId);
+  const planNow = planOf(to, startStepId);
+  // Other paths of the parent run are its own business.
+  const leadingHere = stepsBefore(run.startStepId, planBefore);
+  const steps = [
+    ...(run.earlier?.steps.filter(({ stepId }) => leadingHere.has(stepId)) ??
+      []),
+    ...run.steps,
+  ];
+  for (const { stepId, state } of steps) {
     // It got nothing to do, so nobody misses it.
     if (state === "skipped" && !planNow.has(stepId)) continue;
     const passed = `${state === "begun" ? "In the middle of" : "Already past"} ${nameOf(stepId)}`;
@@ -73,13 +92,15 @@ export function checkMove(
     }
   }
 
-  const states = new Map(run.steps.map((step) => [step.stepId, step.state]));
+  const states = new Map(steps.map((step) => [step.stepId, step.state]));
+  const planLeft = planOf(to, run.startStepId);
   const isToCome = (id: string) =>
     id !== run.startStepId &&
-    planNow.has(id) &&
+    planLeft.has(id) &&
     (states.get(id) ?? "begun") === "begun";
-  for (const { stepId, state, isWhole } of run.steps) {
-    if (state !== "done" || isWhole) continue;
+  for (const { stepId, state, isWhole } of steps) {
+    // The run holds its own item of the split.
+    if (state !== "done" || isWhole || stepId === run.startStepId) continue;
     const user = to.usedBy[stepId]?.find(isToCome);
     if (user === undefined) continue;
     return refuse(
@@ -89,10 +110,10 @@ export function checkMove(
 
   return {
     canMove: true,
-    toCome: [...planNow.values()]
+    toCome: [...planLeft.values()]
       .filter(({ step }) => isToCome(step.id))
       .map(({ step: { id, name } }) => ({ name, isBegun: states.has(id) })),
-    tooLate: run.steps.flatMap(({ stepId, state }) => {
+    tooLate: steps.flatMap(({ stepId, state }) => {
       const step = now.get(stepId);
       return state === "done" &&
         step &&
@@ -110,6 +131,17 @@ const planOf = (workflow: PublishedWorkflow, startStepId: string) =>
   new Map(
     planRun(workflow, startStepId).map((planned) => [planned.step.id, planned]),
   );
+
+/** The step itself, and everything that leads to it. */
+function stepsBefore(
+  stepId: string,
+  plan: ReadonlyMap<string, PlannedStep>,
+): Set<string> {
+  const found = new Set([stepId]);
+  for (const id of found)
+    for (const { from } of plan.get(id)?.incoming ?? []) found.add(from);
+  return found;
+}
 
 const isSameNode = (a: WorkflowStep | undefined, b: WorkflowStep) =>
   a?.type === b.type && a.version === b.version;

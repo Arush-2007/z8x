@@ -34,6 +34,16 @@ export type News =
       hasFailed: boolean;
       error: string;
     }
+  /** Steps of one workflow ask a person. There is at least one question. */
+  | {
+      kind: "approval";
+      workflowName: string;
+      /** `path` leads to the page that shows the question and takes the answer. */
+      questions: { title: string; path: string }[];
+      /** When the first of them expires. */
+      expiresAt: Date;
+      timeZone: string;
+    }
   /** The runs of this month passed this share of the plan's limit. */
   | { kind: "usage"; percent: number; runs: number; runsPerMonth: number }
   | { kind: "plan-ends" | "plan-ended"; at: Date; timeZone: string };
@@ -43,7 +53,8 @@ export interface EmailStore {
   /**
    * Finds what nobody was told yet, and saves the emails that `write` makes of
    * it. Both happen in one transaction, so a crash neither loses nor repeats
-   * any. There is at most one email an hour about the same workflow.
+   * any. There is at most one email an hour about what went wrong with the same
+   * workflow. A question to a person never waits for that.
    */
   saveNews(write: (news: News) => EmailContent): Promise<void>;
 

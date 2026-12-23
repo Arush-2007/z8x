@@ -1,4 +1,5 @@
 import {
+  approvalLink,
   type RunGlance,
   type RunPlace,
   type RunProgress,
@@ -22,6 +23,8 @@ export interface RunView {
   status: RunProgress["status"];
   statusName: string;
   isOver: boolean;
+  /** Neither this run nor any that a split made of it still goes on. */
+  isAllOver: boolean;
   isTest: boolean;
   /** Whether Stop was pressed and the last step still goes on. */
   isStopping: boolean;
@@ -30,6 +33,12 @@ export interface RunView {
   /** It paused because a sign-in expired, and nothing else is open. */
   needsSignIn: boolean;
   canRunAgain: boolean;
+  /** The page where a person answers what the run waits for. */
+  question: string | null;
+  /** The run that was split, and which item this one goes on with, from 1. */
+  part: { of: string; number: number } | null;
+  /** The runs that a split has made of this one. Null when there are none. */
+  parts: RunProgress["parts"] | null;
   /** An event that waits for a person. Null for everything that is a run. */
   event: { canRun: boolean } | null;
   /** Such as “Started with version 3, went on with version 4”. */
@@ -87,7 +96,7 @@ export async function readRunView(
     knownVersionId: known,
   });
   if (!run) return null;
-  const { versionId } = run;
+  const { versionId, parts } = run;
   const document = run.document ?? versions.get(versionId);
   // It was forgotten while the database answered.
   if (!document) return readRunView(place);
@@ -95,7 +104,12 @@ export async function readRunView(
   versions.set(versionId, document);
   const [oldest] = versions.keys();
   if (versions.size > VERSIONS_KEPT && oldest) versions.delete(oldest);
-  return { view: viewOf(run, document), document, versionId, glance: run };
+  return {
+    view: viewOf(run, document),
+    document,
+    versionId,
+    glance: { ...run, openParts: parts.open },
+  };
 }
 
 export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
@@ -121,6 +135,7 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
     ({ status, error }) =>
       status !== "succeeded" && error?.kind === "sign-in-expired",
   );
+  const { parentRunId, splitItem, openApprovalId, parts } = run;
   const needsSignIn = status === "paused" && unsure === 0 && isSignIn;
   return {
     id: run.id,
@@ -128,11 +143,17 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
     status,
     statusName: STATUS_NAMES[status],
     isOver: isRunOver,
+    isAllOver: isRunOver && parts.open === 0,
     isTest: run.isTest,
     isStopping: status === "running" && run.stopRequested,
     note: noteOf(run),
     needsSignIn,
-    canRunAgain: !run.isPart && status !== "kept",
+    canRunAgain: parentRunId === null && status !== "kept",
+    question: openApprovalId && approvalLink(openApprovalId),
+    part: parentRunId
+      ? { of: parentRunId, number: (splitItem ?? 0) + 1 }
+      : null,
+    parts: parts.all > 0 ? parts : null,
     event: status === "kept" ? { canRun: !run.held && !run.isLost } : null,
     versions:
       run.firstVersion === null
@@ -145,7 +166,10 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
       startedAt && finishedAt
         ? formatDuration(finishedAt.getTime() - startedAt.getTime())
         : null,
-    states: Object.fromEntries(states),
+    states: {
+      ...Object.fromEntries(run.doneBefore.map((id) => [id, "success"])),
+      ...Object.fromEntries(states),
+    },
     steps: reached,
     skipped,
   };
@@ -154,9 +178,14 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
 const ago = (date: Date) => formatDistanceToNow(date, { addSuffix: true });
 
 function noteOf(run: RunProgress) {
-  const { status, startedAt, wakeAt } = run;
+  const { status, startedAt, wakeAt, openApprovalId } = run;
   const note = eventNote(run) ?? whyHeld(run);
   if (note) return note;
+  if (status === "waiting" && !openApprovalId) {
+    return wakeAt > new Date()
+      ? `This run waits, and goes on ${ago(wakeAt)}.`
+      : "This run has waited, and goes on in a moment.";
+  }
   if (status !== "queued" || !startedAt || wakeAt <= new Date()) return null;
   return `A step will be tried again ${ago(wakeAt)}.`;
 }

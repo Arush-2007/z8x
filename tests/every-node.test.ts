@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { createCodeRunner } from "@z8x/adapters/sandbox";
 import { findLogin } from "@z8x/core/connections";
 import type { Json, JsonObject } from "@z8x/core/contracts";
+import { question } from "@z8x/core/engine";
 import {
   type AnyNode,
   BusyError,
@@ -15,6 +16,7 @@ import {
   type NodeResult,
   type NodeTools,
   PermanentError,
+  type Resumed,
   SignInExpiredError,
   TemporaryError,
   z,
@@ -35,8 +37,17 @@ const answer = z.strictObject({
 const example = z.strictObject({
   /** Settings that work. */
   settings: z.record(z.string(), z.unknown()),
-  /** The item they give, for an action or a webhook trigger. */
+  /**
+   * The item they give, for an action or a webhook trigger. Leave it out only if
+   * it holds the time of the test.
+   */
   output: z.record(z.string(), z.unknown()).optional(),
+  /** What the node asks of the engine, if it does not simply give its items. */
+  outcome: z.enum(["wait", "ask", "split", "stop"]).optional(),
+  /** What a step that waited is called again with. It then gives the item. */
+  resumed: z
+    .custom<Resumed>((value) => typeof value === "object" && value !== null)
+    .optional(),
   /** Settings that are refused. Needed unless the node has no settings. */
   badSettings: z.record(z.string(), z.unknown()).optional(),
   /**
@@ -166,7 +177,12 @@ const connectionOf = ({ connection }: AnyNode) =>
   connection ? { id: "connection-1", app: connection.app, secrets: {} } : null;
 
 /** Runs an action on one item, as the engine does. */
-async function run(node: AnyNode, settings: unknown, send: Send) {
+async function run(
+  node: AnyNode,
+  settings: unknown,
+  send: Send,
+  resumed: Resumed | null = null,
+) {
   if (!node.run) throw new Error(`${node.type} has no run function`);
   const notHere = () => {
     throw new Error("This shared test has no such tool yet. Add it here.");
@@ -179,8 +195,9 @@ async function run(node: AnyNode, settings: unknown, send: Send) {
       code,
       files: { read: notHere, save: notHere },
       memory: { seen: async () => new Set() },
+      timeZone: "Asia/Kolkata",
     },
-    resumed: null,
+    resumed,
   });
   return result;
 }
@@ -189,7 +206,7 @@ async function run(node: AnyNode, settings: unknown, send: Send) {
 async function errorOf(running: ReturnType<typeof run>): Promise<unknown> {
   const result = await running.catch((error: unknown) => ({ error }));
   if ("error" in result) return result.error;
-  if (result.outcome) return null;
+  if (!("items" in result)) return null;
   return result.items.flatMap((item) => ("error" in item ? item.error : []))[0];
 }
 
@@ -309,13 +326,26 @@ describe.each(newest.map((node) => [node.type, node] as const))(
 
     if (node.run) {
       test("the example gives the item it promises", async () => {
-        const { settings, output, answer } = await exampleOf(node);
-        const result = await run(node, settings, answering(answer));
-        if (result.outcome) return;
+        const { settings, output, answer, outcome, resumed } =
+          await exampleOf(node);
+        let result = await run(node, settings, answering(answer));
+        expect(result.outcome, "add `outcome` to example.ts").toBe(outcome);
+        expect(node.splits === true).toBe(outcome === "split");
+        if (result.outcome === "stop") return;
+        if (result.outcome === "wait" || result.outcome === "ask") {
+          const until =
+            result.outcome === "wait" ? result.until : result.expiresAt;
+          expect(until.getTime()).toBeGreaterThan(Date.now());
+          if (result.outcome === "ask") question.parse(result.content);
+          if (!resumed) throw new Error("Add `resumed` to example.ts");
+          expect(resumed.after).toBe(result.outcome);
+          result = await run(node, settings, answering(answer), resumed);
+        }
 
+        if (!("items" in result)) throw new Error("It gave no items");
         const [item] = result.items;
         if (!item || !("data" in item)) throw new Error("It gave no item");
-        expect(item.data).toEqual(output);
+        if (output || !resumed) expect(item.data).toEqual(output);
         expect(node.output.parse(item.data)).toEqual(item.data);
 
         const ways =

@@ -6,6 +6,7 @@ import type {
   SavedError,
 } from "@z8x/core/contracts";
 import { limits, planOf } from "@z8x/core/limits";
+import { approvalLink, isOpenApproval } from "./approvals";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
 import { toPostgresJson } from "./runs/json";
@@ -62,6 +63,7 @@ export function emailStore(database: Database): EmailStore {
           OR EXISTS (SELECT 1 FROM workflows w WHERE ${isUntoldPause})
           OR EXISTS (SELECT 1 FROM triggers t WHERE ${isUntoldLoop})
           OR EXISTS (SELECT 1 FROM checks c WHERE ${isUntoldCheck})
+          OR EXISTS (SELECT 1 FROM approvals a WHERE a.told_at IS NULL)
           OR EXISTS (${untoldUsage}) OR EXISTS (${untoldPlans}) AS "isAny"`;
       if (!look?.isAny) return;
 
@@ -75,6 +77,7 @@ export function emailStore(database: Database): EmailStore {
           ...(await checkNews(tx)),
           ...(await usageNews(tx)),
           ...(await planNews(tx)),
+          ...(await approvalNews(tx)),
         ];
         await saveEmails(tx, found, write);
       });
@@ -414,6 +417,52 @@ async function planNews(tx: Transaction): Promise<Found[]> {
     about,
     isAboutFailure: false,
     news,
+  }));
+}
+
+/**
+ * Every question is told once, however many emails there were about its workflow.
+ * The ones that a workflow asks at about the same time share one email. After the
+ * runs, because whoever answers locks the run first and then its question.
+ */
+async function approvalNews(tx: Transaction): Promise<Found[]> {
+  const asked = await tx.$queryRaw<
+    {
+      workspaceId: string;
+      workflowName: string;
+      timeZone: string;
+      questions: { id: string; title: string }[];
+      expiresAt: Date;
+    }[]
+  >`
+    WITH told AS (
+      UPDATE approvals a SET told_at = now() WHERE a.told_at IS NULL
+      RETURNING a.*
+    )
+    -- Whoever tests a draft sees what happens.
+    SELECT a.workspace_id::text AS "workspaceId", w.name AS "workflowName",
+      s.time_zone AS "timeZone", min(a.expires_at) AS "expiresAt",
+      jsonb_agg(jsonb_build_object(
+        'id', a.id, 'title', a.content ->> 'title')
+        ORDER BY a.created_at, r.split_item, a.id) AS questions
+    FROM told a JOIN runs r ON r.id = a.run_id
+    JOIN workflows w ON w.id = r.workflow_id
+    JOIN workspaces s ON s.id = a.workspace_id
+    JOIN workflow_versions v ON v.id = r.workflow_version_id
+    WHERE ${isOpenApproval} AND NOT v.is_private
+    GROUP BY a.workspace_id, w.id, s.id`;
+  return asked.map(({ workspaceId, questions, ...news }) => ({
+    workspaceId,
+    about: `approval ${questions[0]?.id}`,
+    isAboutFailure: false,
+    news: {
+      kind: "approval",
+      ...news,
+      questions: questions.map(({ id, title }) => ({
+        title,
+        path: approvalLink(id),
+      })),
+    },
   }));
 }
 

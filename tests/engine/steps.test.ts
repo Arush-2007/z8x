@@ -645,7 +645,7 @@ test("saves keys, changes and cost together with the result", async () => {
   ]);
 });
 
-test("stop ends the run quietly, and other outcomes say they are not built", async () => {
+test("stop ends the run quietly, and an outcome that cannot work says why", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const workspace = await t.workspace();
   work();
@@ -665,11 +665,16 @@ test("stop ends the run quietly, and other outcomes say they are not built", asy
   expect(stopped.run.status).toBe("succeeded");
   expect(stopped.steps.map(({ nodeId }) => nodeId)).toEqual(["halt"]);
 
-  for (const outcome of ["wait", "ask", "split"]) {
+  for (const [outcome, why] of [
+    ["wait", "waits for a time that does not exist"],
+    ["ask", "asks something that no page can show"],
+    ["split", "splits the run without saying that it `splits`"],
+  ] as const) {
     const { run, whole } = await halt(outcome);
     expect(run.status).toBe("failed");
-    expect(whole("halt")?.error).toMatchObject({
-      message: `The outcome “${outcome}” is not supported yet`,
+    expect(whole("halt")?.error).toEqual({
+      kind: "permanent",
+      message: `“Halt” ${why}, which is a mistake in the node`,
     });
   }
   const broken = await halt("break");
@@ -1046,7 +1051,12 @@ test("a run that keeps breaking its worker fails in the end", async () => {
   work({ nodes: testNodes() });
   await t.settled([id]);
   expect((await t.run(id)).status).toBe("failed");
-  expect((await t.steps(id))[0]?.error).toMatchObject({
-    message: "The worker stopped 5 times while it was running this step",
-  });
+  expect(await t.steps(id)).toMatchObject([
+    {
+      nodeId: "pass",
+      error: {
+        message: "The worker stopped 5 times while it was running this step",
+      },
+    },
+  ]);
 });

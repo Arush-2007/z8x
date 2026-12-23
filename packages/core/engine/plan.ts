@@ -13,6 +13,8 @@ export interface PlannedStep {
 /** A step's result in memory, with the branch each item left by. */
 export interface RunOutput extends StepOutput {
   branches: ItemBranches | null;
+  /** After a split, the one item that goes on in this run. The others have theirs. */
+  only?: number;
 }
 
 /**
@@ -84,11 +86,40 @@ export function arrivingItems(
     const output = outputs.get(from);
     if (!output) return [];
     return output.origins.flatMap((_origin, index): ItemOrigin[] =>
-      branch === null || output.branches?.[index] === branch
+      (output.only === undefined || output.only === index) &&
+      (branch === null || output.branches?.[index] === branch)
         ? [[from, index]]
         : [],
     );
   });
+}
+
+/**
+ * Divides a plan at its splits. What comes after a split is done by the runs that
+ * the split makes, and never by this one.
+ */
+export function divideAtSplits(
+  plan: PlannedStep[],
+  isSplit: (step: WorkflowStep) => boolean,
+): { own: PlannedStep[]; splits: PlannedStep[] } {
+  const own: PlannedStep[] = [];
+  const splits: PlannedStep[] = [];
+  const handedOver = new Set<string>();
+  // Every step comes after all that lead into it, so one look at each is enough.
+  for (const [place, planned] of plan.entries()) {
+    const { step, incoming, leavesBy } = planned;
+    if (incoming.some(({ from }) => handedOver.has(from))) {
+      handedOver.add(step.id);
+      continue;
+    }
+    own.push(planned);
+    // The first step is where the run starts. A run made by a split has it behind it.
+    if (place > 0 && leavesBy.size > 0 && isSplit(step)) {
+      splits.push(planned);
+      handedOver.add(step.id);
+    }
+  }
+  return { own, splits };
 }
 
 /**
