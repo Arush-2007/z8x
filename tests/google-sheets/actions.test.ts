@@ -1,4 +1,5 @@
 import {
+  AnswerTooLargeError,
   BusyError,
   NoAnswerError,
   PermanentError,
@@ -267,10 +268,14 @@ describe("adding rows", () => {
 describe("updating rows", () => {
   const update = (...settings: object[]) =>
     run("google-sheets-update", google, ...settings);
+  const asha = {
+    rowNumber: "2",
+    conditions: [where("Name", "equals", "Asha")],
+  };
 
   test("a group takes one read and one write, and other columns stay", async () => {
     const { given, changed } = await update(
-      { rowNumber: "2", values: { Status: "Called" } },
+      { ...asha, values: { Status: "Called" } },
       {
         conditions: [where("Name", "equals", "Mina")],
         values: { Phone: "007", Status: "" },
@@ -279,7 +284,7 @@ describe("updating rows", () => {
         conditions: [where("Name", "equals", "Nobody")],
         values: { Status: "x" },
       },
-      { rowNumber: 99, values: { Status: "x" } },
+      { ...asha, rowNumber: 99, values: { Status: "x" } },
     );
     expect(google.taken()).toEqual(["read", "update"]);
     expect(
@@ -298,8 +303,8 @@ describe("updating rows", () => {
 
   test("items that change the same row all know what it holds in the end", async () => {
     const { given, changed } = await update(
-      { rowNumber: "2", values: { Status: "Called" } },
-      { rowNumber: "2", values: { Status: "Won", Phone: "007" } },
+      { ...asha, values: { Status: "Called" } },
+      { ...asha, values: { Status: "Won", Phone: "007" } },
     );
     const row = { Name: "Asha", Phone: "007", Status: "Won" };
     expect(given.map(({ from, data }) => [from[0], data])).toEqual([
@@ -310,16 +315,28 @@ describe("updating rows", () => {
     expect(changed).toEqual({ "0:2:1": "007", "0:2:2": "Won" });
   });
 
-  test("a row number with a condition never touches a row that moved", async () => {
-    const settings = {
-      rowNumber: "2",
-      conditions: [where("Name", "equals", "Asha")],
-      values: { Status: "Called" },
-    };
+  test("a row number never leads to the row of somebody else", async () => {
     google.tab(SHEET).rows.splice(1, 0, ["Zoe", "", "New"]);
-    const { given } = await update(settings);
+    const { given } = await update({ ...asha, values: { Status: "Called" } });
     expect(given[0]?.branch).toBe("not-found");
     expect(google.taken()).toEqual(["read"]);
+  });
+
+  test("rows that move while the step writes are reported, and stay somebody else's", async () => {
+    google.intercept = ({ what }) => {
+      if (what === "update") {
+        google.tab(SHEET).rows.splice(1, 0, ["Zoe", "5", "New"]);
+      }
+      return undefined;
+    };
+    const { failed, changed } = await update({
+      ...asha,
+      values: { Status: "Called" },
+    });
+    expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+    expect(failed[0]?.error.message).toContain("it changed row 2");
+    // Zoe is new, so a trigger still has to see that row.
+    expect(changed).toEqual({ "0:2:2": "Called" });
   });
 
   test("several rows that fit fail, unless the first one is asked for", async () => {
@@ -345,7 +362,7 @@ describe("updating rows", () => {
     };
     const { changed } = await update({
       sheetId: 77,
-      rowNumber: 2,
+      conditions: [where("Total", "equals", "11.8")],
       values: { Price: "20" },
     });
     expect(changed).toEqual({ "77:2:0": "20", "77:2:1": "23.6" });
@@ -363,16 +380,21 @@ describe("updating rows", () => {
         values: { Status: "Done" },
       }),
     ).toEqual([expect.stringContaining("cannot find the row by it")]);
-    expect(problems({ values: { Status: "Done" } })).toEqual([
-      expect.stringContaining("to say which row"),
-    ]);
-    expect(problems({ rowNumber: "2", values: {} })).toEqual([
+    // Rows move, so a number alone could mean another row by now.
+    expect(
+      problems({ rowNumber: "2", conditions: [], values: { Status: "Done" } }),
+    ).toEqual(["Add a condition that says which row"]);
+    expect(problems({ ...asha, values: {} })).toEqual([
       "Add at least one column",
     ]);
   });
 
   test("row 1 is never written to", async () => {
-    const { failed } = await update({ rowNumber: 1, values: { Name: "x" } });
+    const { failed } = await update({
+      ...asha,
+      rowNumber: 1,
+      values: { Status: "x" },
+    });
     expect(failed[0]?.error).toBeInstanceOf(PermanentError);
   });
 });
@@ -402,6 +424,24 @@ describe("what Google says", () => {
     const broken = refusal(503, "The service is currently unavailable.");
     expect(await failing("read", broken)).toBeInstanceOf(TemporaryError);
     expect(await failing("append", broken)).toBeInstanceOf(NoAnswerError);
+    const slow = refusal(408, "Request timeout");
+    expect(await failing("read", slow)).toBeInstanceOf(TemporaryError);
+    expect(await failing("append", slow)).toBeInstanceOf(NoAnswerError);
+  });
+
+  test("a row that is there never counts as failed because of a long answer", async () => {
+    google.afterwards = ({ what }) => {
+      if (what !== "read") throw new AnswerTooLargeError("more than 5 MB");
+    };
+    const conditions = [where("Name", "equals", "Asha")];
+    for (const [type, settings] of [
+      ["google-sheets-add", { values }],
+      ["google-sheets-update", { conditions, values: { Status: "Called" } }],
+    ] as const) {
+      const { failed } = await run(type, google, settings);
+      expect(failed[0]?.error, type).toBeInstanceOf(NoAnswerError);
+    }
+    expect(google.tab(SHEET).rows).toHaveLength(6);
   });
 
   test("a read whose answer is lost is no doubt", async () => {

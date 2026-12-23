@@ -5,6 +5,7 @@ export default {
     spreadsheetId,
     sheetId: "0",
     rowNumber: "2",
+    conditions: [{ column: "Name", operator: "equals", compareTo: "Asha" }],
     values: { Status: "Called" },
   },
   answer: [
@@ -41,5 +42,10 @@ export default {
     },
   ],
   output: { rowNumber: 2, row: { Name: "Asha", Status: "Called" } },
-  badSettings: { spreadsheetId, sheetId: "0", values: { Status: "Called" } },
+  badSettings: {
+    spreadsheetId,
+    sheetId: "0",
+    rowNumber: "2",
+    values: { Status: "Called" },
+  },
 };

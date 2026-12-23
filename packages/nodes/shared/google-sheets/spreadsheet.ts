@@ -1,5 +1,6 @@
 import type { HttpResponse, Json } from "@z8x/core/contracts";
 import {
+  AnswerTooLargeError,
   BusyError,
   type Connection,
   NoAnswerError,
@@ -11,6 +12,7 @@ import { quoted } from "./places";
 
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 const BUSY_MS = 30_000;
+const MAY_BE_WRITTEN = "It may have written the rows";
 
 /** A part of a tab. Counted from 0, and without its end. An open side has no limit. */
 export type GridRange = {
@@ -196,9 +198,14 @@ export class Spreadsheet {
       })
       .catch((error) => {
         // A lost read changed nothing, so there is no need to ask a person.
-        throw onlyReads && error instanceof NoAnswerError
-          ? new TemporaryError(error.message)
-          : error;
+        if (onlyReads && error instanceof NoAnswerError) {
+          throw new TemporaryError(error.message);
+        }
+        // Google did what it answers to, also when the answer is too long.
+        if (!onlyReads && error instanceof AnswerTooLargeError) {
+          throw new NoAnswerError(`${error.message}. ${MAY_BE_WRITTEN}`);
+        }
+        throw error;
       });
     if (answer.status >= 200 && answer.status < 300) {
       // An empty answer means that nothing is there.
@@ -254,11 +261,11 @@ function errorFor({ status, body }: HttpResponse, onlyReads: boolean): Error {
       status,
     );
   }
-  if (status >= 500) {
+  if (status >= 500 || status === 408) {
     const message = `Google answered with the error ${status}${said}`;
     return onlyReads
       ? new TemporaryError(message)
-      : new NoAnswerError(`${message}. It may have written the rows`);
+      : new NoAnswerError(`${message}. ${MAY_BE_WRITTEN}`);
   }
   return new GoogleRefusal(`Google refused this${said}`, status);
 }

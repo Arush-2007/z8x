@@ -153,6 +153,8 @@ const filled: Record<
       await panel
         .getByLabel("Row number")
         .fill("@<WEBHOOK_TRIGGER_1.body.row>@");
+      await panel.getByLabel("Column", { exact: true }).fill("Name");
+      await panel.getByLabel("Value", { exact: true }).fill("Asha");
       await panel.getByRole("button", { name: "Values: add" }).click();
       await panel.getByLabel("Values: name 1").fill("Status");
       await panel.getByLabel("Values: value 1").fill("Called");
@@ -161,6 +163,7 @@ const filled: Record<
       spreadsheetId,
       sheetId: "0",
       rowNumber: "@<hook.body.row>@",
+      conditions: [{ column: "Name", operator: "equals", compareTo: "Asha" }],
       values: { Status: "Called" },
     },
   },

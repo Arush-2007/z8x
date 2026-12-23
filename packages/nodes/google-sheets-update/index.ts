@@ -9,6 +9,7 @@ import { connection } from "../shared/google-sheets/connection";
 import {
   eachGroup,
   eachItem,
+  type Tab,
   tablesOf,
   type Written,
 } from "../shared/google-sheets/items";
@@ -46,15 +47,15 @@ const input = z
         shown({
           title: "Row number",
           description:
-            "From an earlier step, such as Find Rows. Leave it empty to find the row by its values only.",
+            "From an earlier step, such as Find Rows. Leave it empty to find the row by the conditions only.",
           field: { kind: "text", placeholder: "@<FIND_ROWS_1.rowNumber>@" },
         }),
       ),
-    conditions: conditions.default([]).meta(
+    conditions: conditions.min(1, "Add a condition that says which row").meta(
       shown({
         title: "Conditions",
         description:
-          "Finds the row by its values. Together with a row number, they make sure that it is still the right row, because rows move when somebody adds or sorts some.",
+          "The row must fit all of them, such as “Phone equals” the number from an earlier step. A row number needs one too: rows move when somebody adds or sorts some, and the number then belongs to another row.",
         field: { kind: "list", itemName: "condition" },
       }),
     ),
@@ -72,14 +73,7 @@ const input = z
       ),
     values: newValues,
   })
-  .superRefine(({ rowNumber, conditions, values }, problems) => {
-    if (rowNumber === "" && conditions.length === 0) {
-      problems.addIssue({
-        code: "custom",
-        path: ["conditions"],
-        message: "Give a row number or add a condition, to say which row",
-      });
-    }
+  .superRefine(({ conditions, values }, problems) => {
     // This step may be sent twice. The second time, such a row would no longer
     // fit, and the step would find none or take another one.
     const written = new Set(Object.keys(values).map(plain));
@@ -88,7 +82,7 @@ const input = z
       problems.addIssue({
         code: "custom",
         path: ["conditions", index, "column"],
-        message: `This step changes “${column}”, so it cannot find the row by it. Find the row with Find Rows first, and give its row number here`,
+        message: `This step changes “${column}”, so it cannot find the row by it. Use a column that stays as it is, such as a phone number. To choose rows by “${column}”, put Find Rows before this step, and use the row number and such a column from there`,
       });
     }
   })
@@ -127,7 +121,7 @@ export default defineNode({
         const tabs = group.map(({ input }) => input);
         return update(
           new Spreadsheet(spreadsheetId, tools.http, connection),
-          await tablesOf(tabs, connection, tools.http),
+          () => tablesOf(tabs, connection, tools.http),
           group,
         );
       },
@@ -157,9 +151,10 @@ const rangeOf = ({
 
 async function update(
   spreadsheet: Spreadsheet,
-  tableOf: (input: Input) => Table,
+  read: () => Promise<(input: Tab) => Table>,
   items: Item[],
 ): Promise<Written<Output>> {
+  const tableOf = await read();
   const changes = new Map<string, Change>();
   const others = eachItem(items, (item) => {
     const { input } = item;
@@ -200,25 +195,35 @@ async function update(
       textOf(written[n]?.values[0]?.[column]),
     ),
   }));
+  const moved = await movedMeanwhile(spreadsheet.id, now, read);
   return {
     items: [
       ...others,
-      ...now.flatMap(({ items, table, index, cells }) =>
-        items.map((item) =>
-          item.output(
+      ...now.flatMap(({ items, table, index, cells }, n) =>
+        items.map((item) => {
+          if (moved.has(n)) {
+            return item.fail(
+              new PermanentError(
+                `Somebody moved rows at the moment this step wrote, so it changed row ${index + FIRST_ROW}, which is now another one. Put that row right, and run the step again`,
+              ),
+            );
+          }
+          return item.output(
             {
               rowNumber: index + FIRST_ROW,
               row: asRecord(table.columns, cells),
             },
             { branch: "updated" },
-          ),
-        ),
+          );
+        }),
       ),
     ],
-    changed: now.flatMap(({ sheetId, table, index, values, cells }) =>
+    changed: now.flatMap(({ sheetId, table, index, values, cells }, n) =>
       cells.flatMap((value, column) => {
+        // Another cell that changed holds a formula, unless it is another row.
         const isOurs =
-          values[column] !== null || value !== table.rows[index]?.[column];
+          values[column] !== null ||
+          (!moved.has(n) && value !== table.rows[index]?.[column]);
         return isOurs
           ? cellChange(
               spreadsheet.id,
@@ -233,6 +238,39 @@ async function update(
   };
 }
 
+/**
+ * Finds the changes that landed in the wrong row, by their place in the list.
+ * Google writes to a place and not to a row, so rows can move between the reading
+ * and the writing. The answer then shows a row that does not fit the conditions.
+ * A formula can cause that as well, so it reads once more to see which one it is.
+ */
+async function movedMeanwhile(
+  spreadsheetId: string,
+  written: (Change & { cells: string[] })[],
+  read: () => Promise<(input: Tab) => Table>,
+): Promise<Set<number>> {
+  const fits = ({ items, table: { columns }, cells }: (typeof written)[0]) =>
+    items.every(
+      ({ input }) =>
+        rowsThatFit({ columns, rows: [cells] }, input.conditions).length > 0,
+    );
+  if (written.every(fits)) return new Set();
+  const tableOf = await read();
+  return new Set(
+    written.flatMap((change, n) => {
+      if (fits(change)) return [];
+      const { sheetId, table, index, values } = change;
+      const isOurRow = (cells: string[] | undefined) =>
+        values.every(
+          (value, column) =>
+            value !== null || cells?.[column] === table.rows[index]?.[column],
+        );
+      const { rows } = tableOf({ spreadsheetId, sheetId });
+      return !isOurRow(rows[index]) && rows.some(isOurRow) ? [n] : [];
+    }),
+  );
+}
+
 /** The place of the row in the table, or null when there is none. */
 function rowFor(
   table: Table,
@@ -244,9 +282,7 @@ function rowFor(
       throw new PermanentError("Row 1 holds the names of the columns");
     }
     if (index >= table.rows.length) return null;
-    const fits =
-      conditions.length === 0 || rowsThatFit(table, conditions).includes(index);
-    return fits ? index : null;
+    return rowsThatFit(table, conditions).includes(index) ? index : null;
   }
   const found = rowsThatFit(table, conditions);
   if (found.length > 1 && ifSeveral === "fail") {
