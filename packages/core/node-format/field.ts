@@ -90,8 +90,11 @@ export interface SeenTab {
   /** The names, for people. The ids are in settings of their own. */
   spreadsheet: string;
   tab: string;
-  /** In the order they stand there. Empty until a tab is chosen. */
-  columns: string[];
+  /**
+   * In the order they stand there. Empty if the tab names none, and null if they
+   * were not read, such as before a tab is chosen.
+   */
+  columns: string[] | null;
   /** The connection of the account that chose it. */
   connectionId: string;
 }

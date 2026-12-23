@@ -175,7 +175,9 @@ export async function stepDataOf(
     const settings = data.rows.get(
       keyOf({ stepId: step.id, itemIndex }),
     )?.failedSettings;
-    return settings ? byField([settings], 1, describe(step)?.input) : null;
+    if (!settings) return null;
+    const schema = describe(step)?.input;
+    return byField([withoutHidden(settings, schema)], 1, schema);
   };
   const sentItem = ({ itemIndex, error }: (typeof sent)[number]): SentItem => {
     const settings = settingsOf(itemIndex);
@@ -198,6 +200,18 @@ export async function stepDataOf(
     unsure: unsure.map(sentItem),
   };
 }
+
+/** Without what only the panel uses, such as the columns that it saw. */
+const withoutHidden = (
+  settings: JsonObject,
+  schema: DescribedSchema | undefined,
+): JsonObject =>
+  Object.fromEntries(
+    Object.entries(settings).filter(([name]) => {
+      const setting = schema?.properties?.[name];
+      return !setting || setting.field;
+    }),
+  );
 
 function outputOf(
   step: WorkflowStep,

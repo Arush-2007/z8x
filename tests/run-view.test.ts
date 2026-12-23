@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   answerUnsure,
   listNotices,
@@ -146,6 +147,34 @@ test("a step whose items partly failed says so and lists them", async () => {
   expect(later.input).toMatchObject({
     sources: [{ rows: [[1], [3]], count: 2 }, {}],
   });
+});
+
+test("what only the settings panel uses is not shown for a failed step", async () => {
+  const seen = {
+    spreadsheet: "Leads",
+    tab: "2026",
+    columns: ["Name"],
+    connectionId: "0b9e",
+  };
+  const spreadsheetId = "1LeadsLeadsLeadsLeadsLeadsLeadsLeads";
+  const r = await runOf(
+    [
+      [
+        "read",
+        "google-sheets-read",
+        { spreadsheetId, sheetId: "0", seen },
+        randomUUID(),
+      ],
+    ],
+    ["order > read"],
+    () => ({}),
+    orders(1),
+  );
+  const { input, failed } = await r.step("read");
+  const settings = input.kind === "settings" ? input.settings : null;
+  expect((settings ?? failed[0]?.settings)?.raw).toEqual([
+    { spreadsheetId, sheetId: "0" },
+  ]);
 });
 
 test("steps that a run did not reach are apart, and names replace ids", async () => {

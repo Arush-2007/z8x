@@ -2,20 +2,27 @@ import type { BrowserClient } from "@z8x/core/connections";
 import { GoogleProblem } from "./problem";
 import { loadPicker, type PickerAnswer } from "./scripts";
 
+/** Everything else that Google tells leaves its window open. */
+const ANSWERS = ["picked", "cancel", "error"];
+
 /**
  * Opens Google's own window for choosing a file. Choosing one there is also what
- * lets us open it: we ask for no other file. Null if the person chose none.
+ * lets us open it: we ask for no other file. Null if the person chose none, or left
+ * the panel.
  */
 export async function pickSpreadsheet(
   { clientId, key }: BrowserClient,
   token: string,
+  left: AbortSignal,
 ): Promise<{ id: string; name: string } | null> {
   const library = await loadPicker();
-  const { DocsView, Feature, PickerBuilder, ViewId } = library;
+  if (left.aborted) return null;
+  const { DocsView, DocsViewMode, Feature, PickerBuilder, ViewId } = library;
   const view = () =>
-    new DocsView(ViewId.SPREADSHEETS).setMimeTypes(
-      "application/vnd.google-apps.spreadsheet",
-    );
+    new DocsView(ViewId.SPREADSHEETS)
+      .setMimeTypes("application/vnd.google-apps.spreadsheet")
+      // We may not see the files yet, so Google shows no pictures of them.
+      .setMode(DocsViewMode.LIST);
   const letGo = letGoOfPage();
   let dispose = () => {};
   try {
@@ -31,9 +38,10 @@ export async function pickSpreadsheet(
         .addView(view().setIncludeFolders(true).setEnableDrives(true))
         .enableFeature(Feature.SUPPORT_DRIVES)
         .setCallback((answer) => {
-          if (answer.action !== "loaded") resolve(answer);
+          if (ANSWERS.includes(answer.action)) resolve(answer);
         })
         .build();
+      left.addEventListener("abort", () => resolve({ action: "cancel" }));
       dispose = () => picker.dispose();
       picker.setVisible(true);
     });
@@ -66,6 +74,7 @@ function letGoOfPage(): () => void {
   for (const name of events) window.addEventListener(name, keep, true);
   return () => {
     for (const name of events) window.removeEventListener(name, keep, true);
-    style.pointerEvents = before;
+    // The panel may have closed meanwhile, and has given the page back itself.
+    if (style.pointerEvents === "auto") style.pointerEvents = before;
   };
 }

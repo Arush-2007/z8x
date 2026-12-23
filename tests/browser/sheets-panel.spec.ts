@@ -17,12 +17,13 @@ import {
   save,
   savedStep,
 } from "./panels";
-import { expect, test } from "./setup";
+import { addWorkflow, draftOf, expect, test } from "./setup";
 
 const hook = aStep("hook", "webhook-trigger");
+/** In another order than the panel's, as Postgres gives it back. */
 const seen = {
-  spreadsheet: "Leads 2026",
   tab: "Asha's leads",
+  spreadsheet: "Leads 2026",
   columns: ["Name", "Phone no.", "Status"],
   connectionId: "asha",
 };
@@ -68,11 +69,17 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   // Google's window belongs to another website, and keeps what is typed there.
   await spreadsheet(panel).click();
   const search = inPicker(page).getByLabel("Search");
-  await search.click();
+  // The frame takes a click only once Chromium has drawn it.
+  await expect(async () => {
+    await search.click();
+    await expect(search).toBeFocused({ timeout: 500 });
+  }).toPass();
   await page.keyboard.type("leads");
   await expect(search).toHaveValue("leads");
   await inPicker(page).getByRole("heading").click();
   await expect(panel).toBeVisible();
+  // Google also tells of things that are no answer.
+  await search.evaluate('parent.postMessage({ action: "viewUpdated" }, "*")');
   await inPicker(page).getByRole("button", { name: "Leads 2026" }).click();
   await expect(spreadsheet(panel)).toHaveText("Leads 2026");
   await expect(page.locator(".picker-dialog")).toHaveCount(0);
@@ -128,8 +135,8 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
       title: "Choose a spreadsheet",
       feature: "drives",
       views: [
-        "spreadsheets application/vnd.google-apps.spreadsheet",
-        "spreadsheets application/vnd.google-apps.spreadsheet drives",
+        "spreadsheets application/vnd.google-apps.spreadsheet list",
+        "spreadsheets application/vnd.google-apps.spreadsheet list drives",
       ],
     },
   ]);
@@ -266,6 +273,10 @@ test("only the step's own account can choose, and each way of failing says why",
   await inPicker(page).getByRole("button", { name: "Cancel" }).click();
   await expect(spreadsheet(panel)).toBeEnabled();
   await expect(spreadsheet(panel)).toHaveText("Leads 2026");
+  // Reading the same again is no change, so nothing asks about saving it.
+  await panel.getByRole("button", { name: "Reload columns" }).click();
+  await expect.poll(() => google.asked.reads.length).toBe(2);
+  await expect(panel.getByText("3 columns")).toBeVisible();
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   await expect(panel).toBeHidden();
 
@@ -291,6 +302,66 @@ test("only the step's own account can choose, and each way of failing says why",
     connectionId: "ben",
     settings: { sheetId: "0", seen: { connectionId: "ben" } },
   });
+});
+
+test("going back while Google's window is open leaves a page that works", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("back");
+  await playGoogle(page);
+  await addWorkflow(
+    database,
+    "back",
+    draftOf([["read", "google-sheets-read", "GOOGLE_SHEETS_READ_1"]]),
+  );
+  await page.goto("/workflows");
+  await page.getByRole("link", { name: /Unpaid bills/ }).click();
+  await page.locator('[data-slot="base-node"]').dblclick();
+  const panel = page.getByRole("dialog", { name: "GOOGLE_SHEETS_READ_1" });
+  await spreadsheet(panel).click();
+  await expect(inPicker(page).getByLabel("Search")).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole("link", { name: /Unpaid bills/ })).toBeVisible();
+  await expect(page.locator(".picker-dialog")).toHaveCount(0);
+  await page.getByRole("link", { name: /Unpaid bills/ }).click();
+  await expect(page.locator('[data-slot="base-node"]')).toBeVisible();
+});
+
+test("a tab that could not be read takes no values, and nobody's account", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("unread");
+  const google = await playGoogle(page, {
+    choice: googleChoice("asha@example.com", "ben@example.com"),
+  });
+  const step = aStep("add", "google-sheets-add", {
+    ...chosen,
+    values: { Status: "New" },
+  });
+  await openPage(page, { steps: [{ ...step, connectionId: "asha" }] });
+  const panel = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
+  await choose(panel, "Tab", "Show all tabs…");
+  await expect(panel.getByText("3 columns")).toBeVisible();
+
+  await choose(panel, "Account", "ben@example.com");
+  google.person = "ben@example.com";
+  google.files = {};
+  await choose(panel, "Tab", "Old");
+  await expect(panel.getByRole("alert")).toContainText(
+    "This account cannot open the spreadsheet.",
+  );
+  await expect(
+    panel.getByText("Another account chose this spreadsheet."),
+  ).toBeVisible();
+  await expect(
+    panel.getByText("The columns of this tab were not read."),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(
+    panel.getByText("The columns of the tab “Old” were not read."),
+  ).toBeVisible();
 });
 
 test("without the key for Google's window, the panel says that it is missing", async ({

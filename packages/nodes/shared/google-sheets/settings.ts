@@ -40,7 +40,7 @@ export const tabSettings = {
     .object({
       spreadsheet: z.string(),
       tab: z.string(),
-      columns: z.array(z.string()),
+      columns: z.array(z.string()).nullable(),
       connectionId: z.string(),
     } satisfies Record<keyof SeenTab, z.ZodType>)
     .optional(),
@@ -61,14 +61,18 @@ export function reportMissing(
   named: Named[],
   problems: Pick<z.core.$RefinementCtx, "addIssue">,
 ): void {
-  // Nobody has looked yet.
-  if (!seen || seen.columns.length === 0) return;
+  // Nobody has looked yet, or the tab is missing too, which is reported by itself.
+  if (!seen?.tab) return;
+  const { tab, columns } = seen;
   for (const { name, path } of named) {
-    if (name.trim() === "" || findColumn(seen.columns, name) !== -1) continue;
+    if (name.trim() === "" || (columns && findColumn(columns, name) !== -1))
+      continue;
     problems.addIssue({
       code: "custom",
       path,
-      message: `The tab has no column “${name}”. If it was renamed, choose the new name`,
+      message: columns
+        ? `The tab has no column “${name}”. If it was renamed, choose the new name`
+        : `The columns of the tab “${tab}” were not read. Reload the columns`,
     });
   }
 }

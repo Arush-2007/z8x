@@ -257,7 +257,12 @@ describe.each(newest.map((node) => [node.type, node] as const))(
             (schema, name) => schema?.properties?.[name],
             input,
           );
-        expect(names?.type, `no list at ${namesFrom}`).toBe("array");
+        // Or null, until the panel has seen them.
+        const kinds = [
+          names,
+          ...((names?.anyOf ?? []) as DescribedSchema[]),
+        ].map((kind) => kind?.type);
+        expect(kinds, `no list at ${namesFrom}`).toContain("array");
       }
     });
 

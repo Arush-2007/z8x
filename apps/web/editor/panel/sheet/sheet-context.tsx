@@ -82,12 +82,15 @@ export function SheetProvider({
   });
   /** Counts what was asked for. An answer to something older comes too late. */
   const asked = useRef(0);
-  useEffect(
-    () => () => {
+  /** Closes Google's window when somebody leaves the panel, such as by going back. */
+  const left = useRef(new AbortController());
+  useEffect(() => {
+    left.current = new AbortController();
+    return () => {
       asked.current++;
-    },
-    [],
-  );
+      left.current.abort();
+    };
+  }, []);
 
   const answer = account?.answer;
   const browser = answer && "login" in answer ? answer.login.browser : null;
@@ -115,7 +118,11 @@ export function SheetProvider({
     const { form, onChange } = latest.current;
     const next: Form = {
       values: { ...form.values, ...chosen },
-      hidden: { ...form.hidden, [seenSetting]: { ...seen } },
+      hidden: {
+        ...form.hidden,
+        // In the order of what is saved, or the same would count as a change.
+        [seenSetting]: { ...seenIn(form.hidden[seenSetting]), ...seen },
+      },
     };
     latest.current.form = next;
     // Whether a column is there decides about every setting.
@@ -198,7 +205,7 @@ export function SheetProvider({
     choose: () =>
       ask(async (token, isLate) => {
         if (!browser) return;
-        const file = await pickSpreadsheet(browser, token);
+        const file = await pickSpreadsheet(browser, token, left.current.signal);
         if (!file || isLate()) return;
         const { spreadsheetId, tabId, seen } = now();
         const isSame = file.id === spreadsheetId;
@@ -207,7 +214,7 @@ export function SheetProvider({
           { [setting.name]: file.id, [tabSetting]: isSame ? tabId : "" },
           {
             tab: "",
-            columns: [],
+            columns: null,
             ...(isSame && seen),
             spreadsheet: file.name,
             connectionId,
@@ -220,7 +227,14 @@ export function SheetProvider({
       const spreadsheet = seen?.spreadsheet ?? "";
       write(
         { [tabSetting]: tab.id },
-        { spreadsheet, tab: tab.name, columns: [], connectionId },
+        // Whether this account can open it is known only when Google answers.
+        {
+          connectionId,
+          ...seen,
+          spreadsheet,
+          tab: tab.name,
+          columns: null,
+        },
       );
       void ask((token, isLate) => readTab(token, isLate, spreadsheet, tab));
     },
@@ -230,6 +244,5 @@ export function SheetProvider({
 }
 
 function seenIn(saved: Json | undefined): SeenTab | null {
-  const seen = saved as (JsonObject & Partial<SeenTab>) | null | undefined;
-  return seen && Array.isArray(seen.columns) ? (seen as SeenTab) : null;
+  return (saved as (JsonObject & SeenTab) | null | undefined) ?? null;
 }

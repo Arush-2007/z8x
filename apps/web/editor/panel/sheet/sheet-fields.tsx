@@ -102,11 +102,7 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
       {value === "" ? null : (
         <div className="flex items-center justify-between gap-3">
           <p className="text-muted-foreground text-sm">
-            {isReading
-              ? "Loading columns…"
-              : seen?.columns.length
-                ? `${seen.columns.length} ${seen.columns.length === 1 ? "column" : "columns"}`
-                : "No column names found in the first row of this tab."}
+            {isReading ? "Loading columns…" : foundIn(seen?.columns ?? null)}
           </p>
           <Button
             type="button"
@@ -122,6 +118,14 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
       )}
     </div>
   );
+}
+
+function foundIn(columns: string[] | null): string {
+  if (!columns) return "The columns of this tab were not read.";
+  if (columns.length === 0) {
+    return "No column names found in the first row of this tab.";
+  }
+  return columns.length === 1 ? "1 column" : `${columns.length} columns`;
 }
 
 /** Not the name of any column, because names have no spaces around them. */

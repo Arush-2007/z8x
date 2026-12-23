@@ -548,7 +548,10 @@ test("a column that was gone when somebody last looked is reported by its place"
   expect(problemsOf("google-sheets-trigger", { on: "added", columns })).toEqual(
     [],
   );
-  // Nobody has seen the columns yet.
-  const unseen = { ...seen, columns: [] };
-  expect(problemsOf("google-sheets-add", { values }, unseen)).toEqual([]);
+  // Another tab was chosen, and its columns could not be read.
+  const unread = { ...seen, columns: null };
+  expect(problemsOf("google-sheets-add", { values }, unread)).toEqual([
+    "values. name",
+    "values.Mobile",
+  ]);
 });

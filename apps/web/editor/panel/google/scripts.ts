@@ -35,11 +35,13 @@ export interface PickerLibrary {
   PickerBuilder: new () => PickerBuilder;
   DocsView: new (view: string) => DocsView;
   ViewId: { SPREADSHEETS: string };
+  DocsViewMode: { LIST: string };
   Feature: { SUPPORT_DRIVES: string };
 }
 
 interface DocsView {
   setMimeTypes(types: string): DocsView;
+  setMode(mode: string): DocsView;
   setIncludeFolders(included: boolean): DocsView;
   setEnableDrives(enabled: boolean): DocsView;
 }
@@ -56,8 +58,8 @@ interface PickerBuilder {
 }
 
 export interface PickerAnswer {
-  /** Also `loaded`, which is not an answer yet. */
-  action: "picked" | "cancel" | "error" | "loaded";
+  /** `picked`, `cancel` or `error`. Google also tells of others, such as `loaded`. */
+  action: string;
   docs?: { id: string; name: string }[];
 }
 

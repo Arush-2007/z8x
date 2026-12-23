@@ -7,6 +7,10 @@ class DocsView {
     this.told.push(types);
     return this;
   }
+  setMode(mode) {
+    this.told.push(mode);
+    return this;
+  }
   setIncludeFolders() {
     return this;
   }
@@ -80,6 +84,7 @@ window.gapi = {
       picker: {
         PickerBuilder,
         DocsView,
+        DocsViewMode: { LIST: "list" },
         ViewId: { SPREADSHEETS: "spreadsheets" },
         Feature: { SUPPORT_DRIVES: "drives" },
       },
