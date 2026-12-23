@@ -13,7 +13,7 @@ import {
 } from "@z8x/core/references";
 import { triggersOf } from "@z8x/core/triggers";
 import type { Database } from "./client";
-import { readAppsOfLogins } from "./connections/saved";
+import { readLoginsOf } from "./connections/saved";
 import { Prisma } from "./generated/client";
 import { addRunByHand, idOf, type StartAnswer } from "./runs-by-hand";
 import { jsonFor } from "./triggers/json";
@@ -200,7 +200,7 @@ async function prepareDraft(
   if (saved.revision !== revision) {
     return { result: "outdated", revision: saved.revision };
   }
-  const logins = await readAppsOfLogins(database, {
+  const logins = await readLoginsOf(database, {
     workspaceId: scope.workspaceId,
     steps: saved.draft.steps,
   });

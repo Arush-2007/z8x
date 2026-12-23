@@ -2,6 +2,8 @@
 const TEXTS = {
   refused: "The app says that you did not allow it, so nothing was connected.",
   failed: "The app did not complete the login. Try again.",
+  incomplete:
+    "A permission was left out that every login needs. Try again, and allow everything on that page.",
   "not-reached": "The app could not be reached. Try again in a moment.",
   expired:
     "This login took too long, or it was started in another browser. Try again.",

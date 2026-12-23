@@ -128,6 +128,27 @@ const filled: Record<
       change: "upper",
     },
   },
+  "gmail-send": {
+    async fill(panel) {
+      await panel.getByRole("button", { name: "Add recipient" }).click();
+      await panel
+        .getByLabel("Recipient 1", { exact: true })
+        .fill("@<WEBHOOK_TRIGGER_1.body.email>@");
+      await panel.getByRole("button", { name: "Add recipient" }).click();
+      await panel
+        .getByLabel("Recipient 2", { exact: true })
+        .fill("hr@example.com");
+      await panel.getByLabel("Subject").fill("New internship");
+      await panel
+        .getByLabel("Body")
+        .fill("Hi @<WEBHOOK_TRIGGER_1.body.name>@,\nhave a look");
+    },
+    settings: {
+      to: ["@<hook.body.email>@", "hr@example.com"],
+      subject: "New internship",
+      body: "Hi @<hook.body.name>@,\nhave a look",
+    },
+  },
   "google-form": { fill: async () => {}, settings: {} },
   "google-sheets-add": {
     async fill(panel) {
@@ -532,6 +553,7 @@ const google = {
   browser: null,
   page: null,
   ways: [],
+  scopeNames: { "sheets.read": "Read your spreadsheets" },
   hasOwnName: true,
 } satisfies ShownLogin;
 
@@ -629,7 +651,9 @@ test("of several accounts one is chosen before the settings show", async ({
 
   await choose(panel, "Account", "asha@example.com");
   await expect(panel.getByLabel("Short text")).toBeVisible();
-  await expect(panel.getByRole("listitem")).toHaveText(["sheets.read"]);
+  await expect(panel.getByRole("listitem")).toHaveText([
+    "Read your spreadsheets",
+  ]);
   await expect(panel.getByRole("button", { name: "Allow" })).toBeVisible();
   await choose(panel, "Account", "ben@example.com");
   await expect(

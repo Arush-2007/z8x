@@ -2,6 +2,7 @@ import { type JsonObject, workflowDraft } from "@z8x/core/contracts";
 import {
   checkDraft,
   checkSettings,
+  type KnownConnections,
   prepareVersion,
 } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
@@ -186,12 +187,12 @@ test("a login must exist, and be for the right app", () => {
       ],
       lines: [{ from: "1", to: "2", branch: null }],
     });
-  const wrongWith = (id: string | null, saved?: Map<string, string>) =>
+  const wrongWith = (id: string | null, saved?: KnownConnections) =>
     checkDraft(withLogin(id), nodes, saved).problems;
 
   const saved = new Map([
-    ["ours", "web-login"],
-    ["bot", "telegram"],
+    ["ours", { app: "web-login", scopes: [] }],
+    ["bot", { app: "telegram", scopes: [] }],
   ]);
   // The login of this node is optional.
   expect(wrongWith(null, saved)).toEqual([]);
@@ -212,4 +213,34 @@ test("a login must exist, and be for the right app", () => {
   ]);
   // Without the list it cannot know.
   expect(wrongWith("gone")).toEqual([]);
+});
+
+test("the account of a step must allow what the step does", () => {
+  const wrongWith = (...scopes: string[]) =>
+    checkDraft(
+      workflowDraft.parse({
+        inputs: [],
+        steps: [
+          step("1", "manual-trigger", "START"),
+          {
+            ...step("2", "gmail-send", "MAIL", {
+              to: ["asha@example.com"],
+              subject: "a",
+              body: "b",
+            }),
+            connectionId: "asha",
+          },
+        ],
+        lines: [{ from: "1", to: "2", branch: null }],
+      }),
+      nodes,
+      new Map([["asha", { app: "google", scopes }]]),
+    ).problems.map(({ message }) => message);
+  const files = "https://www.googleapis.com/auth/drive.file";
+  expect(wrongWith(files)).toEqual([
+    "The Google account of “MAIL” has not allowed all that this step does. Open the step and press “Allow”.",
+  ]);
+  expect(
+    wrongWith(files, "https://www.googleapis.com/auth/gmail.send"),
+  ).toEqual([]);
 });

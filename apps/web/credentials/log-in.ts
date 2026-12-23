@@ -121,6 +121,7 @@ export async function receiveLogin(
     return back({ login: "failed" });
   }
 
+  let isIncomplete = false;
   try {
     const { secrets, scopes, answer } = await askForTokens(
       tools.http,
@@ -132,6 +133,10 @@ export async function receiveLogin(
         redirect_uri: callbackAt(tools),
         code_verifier: started.verifier,
       },
+    );
+    // Google lets people leave out any of what we ask.
+    isIncomplete = login.scopes.some(
+      (scope) => scopes?.includes(scope) === false,
     );
     const account = await readAccount(
       tools.http,
@@ -159,7 +164,8 @@ export async function receiveLogin(
     log(login, error.message);
     const isRefusal =
       error instanceof PermanentError || error.name === "SignInExpiredError";
-    return back({ login: isRefusal ? "failed" : "not-reached" });
+    if (!isRefusal) return back({ login: "not-reached" });
+    return back({ login: isIncomplete ? "incomplete" : "failed" });
   }
 }
 
@@ -168,9 +174,10 @@ const log = ({ name }: AppLogin, why: string) =>
   console.error(`Logging in at ${name} failed: ${why}`);
 
 /**
- * What the step needs, or every step of this app for the Credentials page. What
- * the workspace has been allowed already is asked again, because an app may
- * replace the old permissions, and other workflows would lose theirs.
+ * What the step needs. The Credentials page asks for no more than every login
+ * needs, so nobody has to allow what only some steps do. What the workspace has
+ * been allowed already is asked again, because an app may replace the old
+ * permissions, and other workflows would lose theirs.
  */
 async function scopesFor(
   { database, nodes }: LoginTools,
@@ -183,14 +190,12 @@ async function scopesFor(
     asked.get("type") ?? "",
     Number(asked.get("version")),
   );
-  const users = node?.connection?.app === app ? [node] : nodes.all;
+  const needed = node?.connection?.app === app ? node.connection.scopes : [];
   const saved = await listLogins(database, { workspaceId, app });
   return [
     ...new Set([
       ...login.scopes,
-      ...users.flatMap(({ connection }) =>
-        connection?.app === app ? (connection.scopes ?? []) : [],
-      ),
+      ...(needed ?? []),
       ...saved.flatMap(({ scopes }) => scopes),
     ]),
   ];

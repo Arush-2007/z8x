@@ -26,8 +26,13 @@ export interface AppLogin extends Common {
   authorizeUrl: string;
   /** Where the answer is exchanged for tokens, and where they are renewed. */
   tokenUrl: string;
-  /** Asked for by every login, such as to read the account's name. */
+  /**
+   * Asked for by every login, such as to read the account's name. What only some
+   * nodes need stands in their `connection`, and is asked for at such a step.
+   */
   scopes: string[];
+  /** What each permission allows, for people. Unnamed ones are shown as they are. */
+  scopeNames?: Record<string, string>;
   /** Between the permissions in the address. A space, if it is left out. */
   scopeSeparator?: string;
   /** More to ask for in the address, such as `access_type` at Google. */
@@ -110,12 +115,18 @@ export const logins: readonly Login[] = [
     app: "google",
     name: "Google",
     icon: "google.svg",
-    description: "Google Sheets",
+    description: "Google Sheets and Gmail",
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: "https://oauth2.googleapis.com/token",
     // Only files that the person has chosen. Reading the account's name needs one
     // permission of Drive, and this is the smallest.
     scopes: ["https://www.googleapis.com/auth/drive.file"],
+    scopeNames: {
+      "https://www.googleapis.com/auth/drive.file":
+        "Open the spreadsheets that you choose",
+      "https://www.googleapis.com/auth/gmail.send":
+        "Send emails from your Gmail account",
+    },
     // Without these two, Google gives no refresh token, or only the first time.
     authorizeWith: { access_type: "offline", prompt: "consent" },
     clientAuth: "body",

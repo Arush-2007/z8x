@@ -1,4 +1,4 @@
-import { readAppsOfLogins } from "@z8x/adapters/postgres";
+import { readLoginsOf } from "@z8x/adapters/postgres";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import { checkDraft, type DraftCheck } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
@@ -17,7 +17,7 @@ export async function checkForEditor(
   workspaceId: string,
 ): Promise<EditorCheck> {
   const { steps } = draft;
-  const logins = await readAppsOfLogins(database(), { workspaceId, steps });
+  const logins = await readLoginsOf(database(), { workspaceId, steps });
   return {
     ...checkDraft(draft, nodes, logins),
     needsEvent: needsRealEvent(
