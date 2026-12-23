@@ -40,7 +40,7 @@ npm run db:migrate
 npm run dev
 ```
 
-Open exactly http://localhost:3000 and sign up with any email address and a password of 8 characters or more. No email is sent. At `127.0.0.1`, or at the "Network" address that `npm run dev` also prints, signing in only says "Invalid origin".
+Open exactly http://localhost:3000 and sign up with any email address and a password of 8 characters or more. No email is sent on your own computer. Instead, the terminal of `npm run dev` shows each one, so open the link there that confirms your address, and then log in. At `127.0.0.1`, or at the "Network" address that `npm run dev` also prints, signing in only says "Invalid origin".
 
 `Ctrl+C` stops both programs. If Windows asks "Terminate batch job (Y/N)?", answer `Y`. `docker compose down` stops Postgres and keeps its data.
 
@@ -49,6 +49,18 @@ The next time, only `docker compose up -d --wait` and `npm run dev` are needed. 
 If Docker says "ports are not available" or "port is already allocated", another program has port 5432, or Windows keeps it for itself. Set `POSTGRES_PORT=15432` in `.env`, or another free number, and start Postgres again. Everything else reads the port from there, unless `.env` also has a `DATABASE_URL` or `TEST_DATABASE_URL`, which come first. Remove those two lines.
 
 If something else already uses port 3000, Next.js picks another one and signing in fails, because `BETTER_AUTH_URL` in `.env` names port 3000. Stop the other program, and start again.
+
+### See how fast it really is
+
+`npm run dev` checks and rebuilds the code while you work, so every page is slower there than for customers. To judge the speed, stop it with `Ctrl+C`, leave Postgres running, and start the finished version:
+
+```
+npm start
+```
+
+The first time it builds for a minute or so. Then open exactly http://127.0.0.1:3001 and sign in with the same email address and password. The workflows are the same ones.
+
+It makes new secrets at every start, so you sign in again each time, and webhooks set up in `npm run dev` do not work here. It is only for this computer, not for customers. It does not see changes to the code until you start it again.
 
 ## Settings
 
@@ -60,6 +72,8 @@ If something else already uses port 3000, Next.js picks another one and signing 
 - `KMS_KEY_ARN`, the key in AWS that locks the logins people save. In AWS, the web app may only do `kms:GenerateDataKey` with it, so it can save a login and never read one. The worker may also do `kms:Decrypt`.
 - `SIGN_UP_EMAILS`, who may sign up.
 
+The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either.
+
 This makes a real secret:
 
 ```
@@ -68,14 +82,23 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 "Continue with Google" and "Continue with GitHub" show once both keys of that app are set.
 
-On your own computer, `LOCAL_MASTER_KEY` takes the place of the key in AWS. Without it everything else works, and saving a login says what is missing.
+On your own computer, also with `npm start`, `LOCAL_MASTER_KEY` takes the place of the key in AWS. Without it everything else works, and saving a login says what is missing.
 
 People log in to other apps with our client id and secret for that app, two settings whose names stand in `packages/core/connections/logins.ts`. Without them, the app is "not available yet". Every app sends people back to `<BETTER_AUTH_URL>/connections/callback`.
+
+## Emails
+
+The worker sends every email through [Resend](https://resend.com). The free plan sends 100 a day and 3,000 a month. To set it up, once, before going live:
+
+1. Make an account at https://resend.com.
+2. Under Domains, add a domain that you own. Resend shows a few DNS records. Add them where you bought the domain, and wait until Resend says "Verified".
+3. Under API Keys, make a key with "Sending access" for that domain. This is `RESEND_API_KEY`.
+4. Set `EMAIL_FROM` to a name and an address on that domain, such as `Guideboard <hello@example.com>`.
+
+Every email is first a row in the table `emails`, so none is lost when Resend or the worker is down. If one does not arrive, its row says why in `error`.
 
 ## Tests
 
 `npm test` runs the tests of the logic. They need Postgres, and make and drop databases of their own.
 
 `npm run test:browser` builds the web app and clicks through it in a real browser, on a database of its own. It also fails when a page downloads more JavaScript than the limit in `tests/browser/page-size.spec.ts`. Install the browser once with `npx playwright install chromium`.
-
-The settings page is not built yet.

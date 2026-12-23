@@ -125,6 +125,7 @@ test("deleting a workflow that a schedule starts leaves the trigger loop going",
     {
       triggerId: trigger?.id ?? "",
       dueAt: trigger?.nextRunAt ?? new Date(),
+      timeZone: "Asia/Kolkata",
       nextRunAt: new Date(),
       run: null,
     },

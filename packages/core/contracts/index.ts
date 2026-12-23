@@ -1,6 +1,8 @@
 export type * from "./adapters";
 export type * from "./code-runner";
 export type * from "./connection-store";
+export type * from "./email-sender";
+export type * from "./email-store";
 export type * from "./file-store";
 export type * from "./http-client";
 export * from "./items";

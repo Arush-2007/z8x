@@ -89,6 +89,8 @@ export function engineTest() {
       triggers: missing,
       code: missing,
       memory: missing,
+      emails: missing,
+      emailSender: missing,
     };
   };
 

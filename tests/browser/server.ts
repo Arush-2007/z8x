@@ -1,6 +1,6 @@
 import { execSync, spawn } from "node:child_process";
-import { cpSync } from "node:fs";
 import pg from "pg";
+import { prepareBuiltWeb } from "../../scripts/built-web";
 import { fakeKms } from "../fake-kms";
 
 /**
@@ -17,12 +17,8 @@ await server.end();
 // Makes the database as well.
 execSync("npm run db:migrate", { stdio: "ignore" });
 
-const built = "apps/web/.next/standalone/apps/web";
-cpSync("apps/web/.next/static", `${built}/.next/static`, { recursive: true });
-cpSync("apps/web/public", `${built}/public`, { recursive: true });
-
 const kms = await fakeKms();
-const web = spawn(process.execPath, [`${built}/server.js`], {
+const web = spawn(process.execPath, [prepareBuiltWeb()], {
   stdio: "inherit",
   env: { ...process.env, ...kms.env },
 });

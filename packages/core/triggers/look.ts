@@ -48,7 +48,11 @@ export async function look(
   check: ClaimedCheck,
   adapters: Tools,
   nodes: NodeList,
-): Promise<{ snapshot: Json | undefined; runs: WantedRun[] }> {
+): Promise<{
+  snapshot: Json | undefined;
+  runs: WantedRun[];
+  stoppedLoops: string[];
+}> {
   const call = await nodeCaller(check, adapters);
   const before = (check.snapshot ?? {}) as JsonObject;
   const after: JsonObject = {};
@@ -76,7 +80,7 @@ export async function look(
   );
   return {
     snapshot: sameJson(before, after) ? undefined : after,
-    runs: await runsFor(found, recent, check.claimedAt),
+    ...(await runsFor(found, recent, check.claimedAt)),
   };
 }
 
@@ -171,7 +175,8 @@ async function runsFor(
   found: Found[],
   recent: ReadonlyMap<string, OwnChange[]>,
   lookedAt: Date,
-): Promise<WantedRun[]> {
+): Promise<{ runs: WantedRun[]; stoppedLoops: string[] }> {
+  const stoppedLoops = new Set<string>();
   const wanted = new Map<
     string,
     { items: JsonObject[]; keys: string[]; depth: number }
@@ -183,6 +188,7 @@ async function runsFor(
       console.warn(
         `Trigger ${trigger.id} did not start: workflows have started each other ${depth} times`,
       );
+      stoppedLoops.add(trigger.id);
       continue;
     }
     const run = wanted.get(trigger.id) ?? { items: [], keys: [], depth: 0 };
@@ -191,7 +197,7 @@ async function runsFor(
     run.depth = Math.max(run.depth, depth);
     wanted.set(trigger.id, run);
   }
-  return Promise.all(
+  const runs = await Promise.all(
     [...wanted].map(async ([triggerId, { items, keys, depth }]) => ({
       triggerId,
       items,
@@ -202,4 +208,5 @@ async function runsFor(
       depth,
     })),
   );
+  return { runs, stoppedLoops: [...stoppedLoops] };
 }

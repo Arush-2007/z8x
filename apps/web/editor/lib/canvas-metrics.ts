@@ -1,6 +1,3 @@
-/** Steps snap to this grid, and the tidy layout puts them on it. */
-export const SNAP_GRID = 10;
-
 /** The box of a step, `size-20`. It is what React Flow measures. */
 export const NODE_SIZE = 80;
 

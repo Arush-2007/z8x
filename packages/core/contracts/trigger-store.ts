@@ -110,12 +110,15 @@ export interface TriggerStore {
 
   /**
    * Moves each schedule to its next time and adds its run, or no run when `run`
-   * is null. Skips one that another worker has moved, or is moving.
+   * is null. Skips one that another worker has moved, or is moving, and one whose
+   * workspace has another time zone by now.
    */
   startSchedules(
     schedules: {
       triggerId: string;
       dueAt: Date;
+      /** The one that `nextRunAt` was worked out in. */
+      timeZone: string;
       nextRunAt: Date;
       run: WantedRun | null;
     }[],
@@ -155,6 +158,8 @@ export interface TriggerStore {
       snapshot: Json | undefined;
       nextCheckInMs: number;
       runs: WantedRun[];
+      /** Triggers that did not start, because workflows kept starting each other. */
+      stoppedLoops: string[];
     },
   ): Promise<boolean>;
 

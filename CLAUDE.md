@@ -30,11 +30,13 @@ A workflow automation platform. Read the rules before changing anything.
 
 ```
 apps/web                      Next.js: the website, the editor and incoming webhooks
-apps/worker                   Starts startRunLoop and startTriggerLoop. Needs no change to fill them in
+apps/worker                   Starts startRunLoop, startTriggerLoop and startEmailLoop. Needs no change to fill them in
+apps/web/account              The Settings and Profile pages
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
+packages/core/emails          The email loop: what the owner is told, and sending every email that waits
 packages/core/limits          Every limit, one entry each
 packages/core/connections     The list of logins, and the rules for keys, accounts and renewing
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
@@ -48,9 +50,11 @@ packages/adapters/local       Files on disk, and the key for logins on a develop
 packages/adapters/http        The web client that every node uses
 packages/adapters/sandbox     Runs customer code on threads of its own
 packages/adapters/aws         The key for logins in production (KMS)
+packages/adapters/resend      Sends the emails
 packages/adapters/google      Empty until its adapter is built
 packages/nodes/<type>         One node. The folder's name is the node's type
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
+scripts/start.ts              Starts the built web app and worker on this computer
 tests                         Tests that need a database or several packages
 ```
 
@@ -64,6 +68,7 @@ Other tests sit next to the code they test, as `*.test.ts`.
 | Install, and generate the Prisma client and the node list | `npm install`                                                    |
 | Create the tables                                         | `npm run db:migrate`                                             |
 | Make a new migration                                      | `npm run migrate:new -w @z8x/adapters -- <name>`                 |
+| Run the production version on this computer, on port 3001 | `npm start`                                                      |
 | Check everything CI checks                                | `npm run lint && npm run typecheck && npm test && npm run build` |
 | Fix formatting                                            | `npm run format`                                                 |
 

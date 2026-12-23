@@ -48,6 +48,15 @@ export const limits = {
   charactersPerSecret: 8_000,
   /** A larger draft is not saved. Checking it takes longer with the square of its steps. */
   draft: { steps: 300, bytes: 1_000_000 },
+  /** About the same workflow, or the same watched resource. */
+  minutesBetweenEmails: 60,
+  /** Emails about signing in, such as a new password, to one address. */
+  accountEmailsPerHour: 5,
+  /** A look may fail this often before an email says so, if it may pass by itself. */
+  failedLooksBeforeEmail: 3,
+  /** The runs of a month that an email warns about, in percent of the plan. */
+  usageWarningPercent: 80,
+  daysOfWarningBeforePlanEnds: 3,
 } as const satisfies Limits;
 
 export type Plan = "basic" | "paid";
@@ -84,4 +93,9 @@ interface Limits {
   megabytesPerCodeResult: number;
   charactersPerSecret: number;
   draft: { steps: number; bytes: number };
+  minutesBetweenEmails: number;
+  accountEmailsPerHour: number;
+  failedLooksBeforeEmail: number;
+  usageWarningPercent: number;
+  daysOfWarningBeforePlanEnds: number;
 }

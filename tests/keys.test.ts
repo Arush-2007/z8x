@@ -115,6 +115,17 @@ test("a key that is missing or wrong", async () => {
     expect(() => start({ LOCAL_MASTER_KEY: "short" })).toThrow("64 characters");
   }
 
+  // `npm start` runs the production version on this computer.
+  const local = {
+    NODE_ENV: "production",
+    BETTER_AUTH_URL: "http://127.0.0.1:3001",
+    LOCAL_MASTER_KEY,
+  };
+  expect(sealerFor(local)).not.toBeNull();
+  expect(() =>
+    sealerFor({ ...local, BETTER_AUTH_URL: "https://app.example.com" }),
+  ).toThrow("KMS_KEY_ARN is not set");
+
   // An older `.env` has no key. Everything without a login still works.
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   expect(sealerFor({})).toBeNull();

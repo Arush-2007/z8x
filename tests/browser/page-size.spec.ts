@@ -11,6 +11,8 @@ const limits = [
   { path: "/workflows", limit: 245, person: "size" },
   { path: "/executions", limit: 245, person: "sizes" },
   { path: "/credentials", limit: 245, person: "weight" },
+  { path: "/settings", limit: 245, person: "widen" },
+  { path: "/profile", limit: 245, person: "widens" },
 ] as const;
 const EDITOR_LIMIT = 250;
 

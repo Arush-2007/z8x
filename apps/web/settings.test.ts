@@ -23,6 +23,16 @@ test.each(Object.keys(good))("%s must be set", (name) => {
   expect(problemsWithSettings({ ...good, [name]: "" })).toEqual(problems);
 });
 
+test("only on this computer it starts without a key in AWS", () => {
+  const { KMS_KEY_ARN: _, ...local } = good;
+  const at = (address: string) =>
+    problemsWithSettings({ ...local, BETTER_AUTH_URL: address });
+  expect(at("http://127.0.0.1:3001")).toEqual([]);
+  expect(at("https://localhost.example.com")).toEqual([
+    expect.stringContaining("KMS_KEY_ARN"),
+  ]);
+});
+
 test("the public values of .env.example may not start", () => {
   const example = parseEnv(readFileSync(".env.example", "utf8"));
   expect(problemsWithSettings(example)).toEqual([
@@ -31,7 +41,6 @@ test("the public values of .env.example may not start", () => {
     expect.stringContaining("BETTER_AUTH_URL is still the example"),
     expect.stringContaining("WEBHOOK_DIRECT_URL is still the example"),
     expect.stringContaining("WEBHOOK_INBOX_URL is still the example"),
-    expect.stringContaining("KMS_KEY_ARN must be"),
   ]);
 });
 

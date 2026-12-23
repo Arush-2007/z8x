@@ -1,15 +1,25 @@
+import { cn } from "../lib/utils";
+
 export function UserAvatar({
   name,
   email,
   image,
+  className,
 }: {
   name: string;
   email: string;
   image: string | null;
+  /** Its size and the size of its letters, when they are not the usual ones. */
+  className?: string;
 }) {
   return (
-    <span className="relative flex size-8 shrink-0 overflow-hidden rounded-full">
-      <span className="flex size-full items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+    <span
+      className={cn(
+        "relative flex size-8 shrink-0 overflow-hidden rounded-full text-xs",
+        className,
+      )}
+    >
+      <span className="flex size-full items-center justify-center rounded-full bg-primary/10 font-semibold text-primary">
         {initials(name || email)}
       </span>
       {/* It covers the letters. A picture that cannot be loaded draws nothing. */}

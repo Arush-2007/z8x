@@ -5,8 +5,8 @@ import {
   type NodeProps,
   NodeToolbar,
   Position,
+  useNodeConnections,
   useReactFlow,
-  useStore,
   useStoreApi,
   useUpdateNodeInternals,
 } from "@xyflow/react";
@@ -185,14 +185,11 @@ function WaysOut({ id, data }: Pick<NodeProps<StepNode>, "id" | "data">) {
     newStepBranchesOf(data);
   // A branch may be gone while a line still leaves by it. It is drawn until the
   // line is deleted, because nobody could find the line otherwise.
-  const drawn = useStore(({ edges }) =>
-    JSON.stringify(
-      edges.flatMap(({ source, sourceHandle }) =>
-        source === id && sourceHandle ? [sourceHandle] : [],
-      ),
-    ),
+  const lines = useNodeConnections({ id, handleType: "source" });
+  const drawn = new Set(
+    lines.flatMap(({ sourceHandle }) => sourceHandle ?? []),
   );
-  const gone = [...new Set<string>(JSON.parse(drawn))]
+  const gone = [...drawn]
     .filter((branch) => !branches.some((known) => known.id === branch))
     .map((branch) => ({ id: branch, name: "Deleted" }));
   const ways = gone.length > 0 ? [...branches, ...gone] : branches;

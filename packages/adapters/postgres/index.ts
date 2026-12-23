@@ -7,6 +7,8 @@ export * from "./channels";
 export * from "./client";
 export * from "./connections/saved";
 export * from "./drafts";
+export * from "./emails";
+export * from "./members";
 export * from "./notices";
 export * from "./plans";
 export * from "./run-answers";
@@ -25,4 +27,5 @@ export {
 } from "./triggers/setup";
 export * from "./workflow-versions";
 export * from "./workflows";
+export * from "./workspace-settings";
 export * from "./workspaces";
