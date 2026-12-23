@@ -2,13 +2,11 @@ import type { Health, OldRun, TriggerStore } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
+import { longAgo } from "../long-ago";
 import { triesForgotten } from "../sign-in-tries";
 import { mayGoOn } from "../stopped";
 
 const { sql } = Prisma;
-
-/** A run that ended before this is old. One that has not ended has no date. */
-const longAgo = sql`(now() - ${limits.daysRunsAreKept}::int * interval '1 day')`;
 
 export function upkeepQueries(
   database: Database,
@@ -66,6 +64,7 @@ export function upkeepQueries(
         )
         SELECT first.workspace_id::text AS "workspaceId",
           first.id::text AS "runId", first.finished_at AS "finishedAt",
+          -- A run that has not ended has no date.
           CASE WHEN bool_and(coalesce(family.finished_at < ${longAgo}, false))
             -- A run cannot go while there are still runs that a split made of it.
             THEN array_agg(family.id::text ORDER BY family.depth DESC)

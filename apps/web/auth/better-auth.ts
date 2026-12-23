@@ -6,7 +6,11 @@ import {
   markEmailVerified,
 } from "@z8x/adapters/postgres";
 import { limits } from "@z8x/core/limits";
-import { type BetterAuthPlugin, betterAuth } from "better-auth";
+import {
+  type AuthContext,
+  type BetterAuthPlugin,
+  betterAuth,
+} from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import {
   APIError,
@@ -15,6 +19,7 @@ import {
 } from "better-auth/api";
 import { database, setting } from "../database";
 import { accountEmails } from "./emails";
+import { newMark, readMark } from "./known-browser";
 import { LINK_SECONDS } from "./links";
 import { RESET_PASSWORD } from "./pages";
 import { providers } from "./providers";
@@ -42,6 +47,15 @@ const tokenReader = {
 /** The requests that give a person another address. */
 const newAddresses = new WeakSet<object>();
 
+/** The requests that chose a new password through a link, and for whom. */
+const newPasswords = new WeakMap<Request, string>();
+
+/** The cookie of `known-browser.ts`. Browsers keep one for 400 days at most. */
+const knownBrowser = ({
+  createAuthCookie,
+}: Pick<AuthContext, "createAuthCookie">) =>
+  createAuthCookie("known_browser", { maxAge: 400 * DAY_SECONDS });
+
 const create = () =>
   betterAuth({
     baseURL: setting("BETTER_AUTH_URL"),
@@ -58,10 +72,10 @@ const create = () =>
       // Whoever knew the old password is signed out.
       revokeSessionsOnPasswordReset: true,
       // The link was in an email to this address, so it is theirs.
-      onPasswordReset: async ({ user }) => {
+      onPasswordReset: async ({ user }, request) => {
         await markEmailVerified(database(), user.id);
         await endPasswordLinks(database(), user.id);
-        await forgetSignInTries(database(), user.email);
+        if (request) newPasswords.set(request, user.email);
       },
       // The page says “check your inbox” either way, so it never tells who has
       // an account. If the first person never confirmed the address, they may
@@ -103,18 +117,30 @@ const create = () =>
     // Better Auth itself limits only the tries from each visitor's address, and
     // whoever has many of those could go on for ever.
     hooks: {
-      before: createAuthMiddleware(async ({ path, body }) => {
-        if (path !== SIGN_IN || typeof body?.email !== "string") return;
+      before: createAuthMiddleware(async (context) => {
+        const email = context.body?.email;
+        if (context.path !== SIGN_IN || typeof email !== "string") return;
+        const { name } = knownBrowser(context.context);
+        const browser = await readMark(context.getCookie(name), email);
         // The same for an address without an account, so it never tells.
-        if (await countSignInTry(database(), body.email)) return;
+        if (await countSignInTry(database(), email, browser)) return;
         throw new APIError("TOO_MANY_REQUESTS", {
           code: "TOO_MANY_TRIES",
           message: `Too many tries for this email address. Wait ${limits.signInTries.minutes} minutes, or choose a new password with “Forgot password?”.`,
         });
       }),
-      after: createAuthMiddleware(async ({ path, body, context }) => {
-        if (path !== SIGN_IN || !context.newSession) return;
-        await forgetSignInTries(database(), body.email);
+      after: createAuthMiddleware(async (context) => {
+        const { newSession } = context.context;
+        const email =
+          newSession?.user.email ??
+          (context.request && newPasswords.get(context.request));
+        if (!email) return;
+        const { name, attributes } = knownBrowser(context.context);
+        const browser = await readMark(context.getCookie(name), email);
+        await forgetSignInTries(database(), email, browser);
+        if (browser) return;
+        const mark = await newMark(email);
+        if (mark) context.setCookie(name, mark, attributes);
       }),
     },
     onAPIError: { errorURL: "/login" },

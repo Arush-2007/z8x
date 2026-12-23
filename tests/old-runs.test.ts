@@ -6,6 +6,7 @@ import { runAgain, triggerStore } from "@z8x/adapters/postgres";
 import type { FileStore } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { removeOldRuns as removeRuns } from "../packages/core/triggers/old-runs";
 import { testDatabase } from "./database";
 import {
   eventually,
@@ -155,12 +156,11 @@ test("a run that was split stays until all that came of it ended long ago", asyn
 
 test("a run that a person started again stays while the new one needs it", async () => {
   const form = await makeForm();
-  const first = await addRun(form, old);
+  const first = await addRun(form, recent);
+  const press = () =>
+    runAgain(db(), { workspaceId: form.workspaceId, runId: first });
   const again = async () => {
-    const answer = await runAgain(db(), {
-      workspaceId: form.workspaceId,
-      runId: first,
-    });
+    const answer = await press();
     return answer && "runId" in answer ? answer.runId : "";
   };
   const second = await again();
@@ -170,6 +170,9 @@ test("a run that a person started again stays while the new one needs it", async
       where: { id },
       data: { status: "succeeded", finishedAt },
     });
+  await end(first, old);
+  // The worker may be about to delete it.
+  expect(await press()).toEqual({ result: "too-old" });
   // The third may skip items, if it cannot tell that these two were the same event.
   await end(second, old);
   await removeOldRuns();
@@ -225,7 +228,88 @@ test("two workers at once do not get in each other's way", async () => {
   expect(errors).not.toHaveBeenCalled();
 });
 
-test("when a file cannot be removed, its run stays and is found again", async () => {
+test("what cannot be deleted stays, and holds up nothing else", async () => {
+  const [mine, theirs] = [await makeForm(), await makeForm()];
+  // The oldest come first, so these are before all the others.
+  const older = (days: number) => daysAgo(limits.daysRunsAreKept + days);
+  const badFolder = await addRun(mine, older(4));
+  const badRow = await addRun(mine, older(3));
+  const parent = await addRun(mine, older(2));
+  const badPart = await addRun(mine, old, {
+    parentRunId: parent,
+    splitItem: 0,
+  });
+  for (let at = 0; at < 60; at += 1) await addRun(theirs, old);
+
+  const triggers = triggerStore(db());
+  const round = removeRuns(
+    {
+      triggers: {
+        ...triggers,
+        async deleteRuns(ids) {
+          if (ids.includes(badRow)) throw new Error("It took too long");
+          await triggers.deleteRuns(ids);
+        },
+      },
+      files: {
+        ...files,
+        async removeFolder(workspaceId, folder) {
+          if (folder.includes(badFolder) || folder.includes(badPart)) {
+            throw new Error("The folder is locked");
+          }
+          await files.removeFolder(workspaceId, folder);
+        },
+      },
+    },
+    () => false,
+  );
+  await expect(round).rejects.toThrow("The folder is locked");
+  expect((await left()).toSorted()).toEqual(
+    [badFolder, badRow, parent, badPart].toSorted(),
+  );
+  await removeOldRuns();
+  expect(await left()).toEqual([]);
+});
+
+test("a worker that stops deletes no more than what it has begun", async () => {
+  const form = await makeForm();
+  const parent = await addRun(form, daysAgo(limits.daysRunsAreKept + 2));
+  await db().run.createMany({
+    data: Array.from({ length: 250 }, (_, splitItem) => ({
+      workspaceId: form.workspaceId,
+      workflowId: form.workflowId,
+      workflowVersionId: form.versionId,
+      startNode: "form",
+      triggerData: [],
+      status: "succeeded" as const,
+      finishedAt: old,
+      parentRunId: parent,
+      splitItem,
+    })),
+  });
+  await addRun(form, old);
+  const triggers = triggerStore(db());
+  let isStopping = false;
+  await removeRuns(
+    {
+      files,
+      triggers: {
+        ...triggers,
+        async deleteRuns(ids) {
+          await triggers.deleteRuns(ids);
+          isStopping = true;
+        },
+      },
+    },
+    () => isStopping,
+  );
+  expect(await left()).toHaveLength(152);
+  // The next worker goes on.
+  await removeOldRuns();
+  expect(await left()).toEqual([]);
+});
+
+test("the worker says it when a file cannot be removed", async () => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => errors.mockRestore());
   const form = await makeForm();

@@ -88,9 +88,10 @@ export const limits = {
   /** Emails about signing in, such as a new password, to one address. */
   accountEmailsPerHour: 5,
   /**
-   * Passwords tried for one email address, from wherever they come. Then nobody
-   * can sign in with a password there until the minutes since the first try are
-   * over, or the person chooses a new one. A sign-in that works starts again at 0.
+   * Passwords tried for one email address, from wherever they come. After that,
+   * none is looked at until the minutes since the first try are over. A browser
+   * in which the person has signed in before, or chosen a new password, has as
+   * many tries of its own.
    */
   signInTries: { atMost: 10, minutes: 15 },
   /** A look may fail this often before an email says so, if it may pass by itself. */

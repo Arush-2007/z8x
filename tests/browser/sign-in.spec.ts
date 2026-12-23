@@ -146,18 +146,21 @@ test("many visitors together cannot guess one person's password", async ({
   database,
 }) => {
   await signedIn("guessed");
-  const statuses: number[] = [];
-  for (let tries = 0; tries <= limits.signInTries.atMost; tries += 1) {
-    const answer = await request.post("/api/auth/sign-in/email", {
-      data: { email: emailOf("guessed"), password: `guess ${tries}` },
-      headers: { origin: address, "x-forwarded-for": someAddress() },
-    });
-    statuses.push(answer.status());
-  }
-  expect(statuses.slice(0, -1)).toEqual(
-    Array.from({ length: limits.signInTries.atMost }, () => 401),
-  );
-  expect(statuses.at(-1)).toBe(429);
+  const guessOften = async () => {
+    const statuses: number[] = [];
+    for (let tries = 0; tries <= limits.signInTries.atMost; tries += 1) {
+      const answer = await request.post("/api/auth/sign-in/email", {
+        data: { email: emailOf("guessed"), password: `guess ${tries}` },
+        headers: { origin: address, "x-forwarded-for": someAddress() },
+      });
+      statuses.push(answer.status());
+    }
+    expect(statuses).toEqual([
+      ...Array.from({ length: limits.signInTries.atMost }, () => 401),
+      429,
+    ]);
+  };
+  await guessOften();
 
   const login = async (typed: string) => {
     await page.getByLabel("Email").fill(emailOf("guessed"));
@@ -182,6 +185,8 @@ test("many visitors together cannot guess one person's password", async ({
   await page.getByLabel("Confirm password").fill(newPassword);
   await page.getByRole("button", { name: "Reset password" }).click();
   await expect(page).toHaveURL(/\/login/);
+  // The strangers go on, and still do not keep the person out.
+  await guessOften();
   await login(newPassword);
   await expect(page).toHaveURL("/workflows");
 });

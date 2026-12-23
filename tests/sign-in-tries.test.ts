@@ -1,7 +1,7 @@
 import { countSignInTry, triggerStore } from "@z8x/adapters/postgres";
 import { limits } from "@z8x/core/limits";
 import { expect, test } from "vitest";
-import { address, signInTest } from "./sign-in-setup";
+import { address, password, signInTest } from "./sign-in-setup";
 
 const { database, browser, signIn, signUp, linkTo, join } = signInTest();
 
@@ -94,24 +94,100 @@ test("a sign-in that works starts the count again", async () => {
   expect(await database().signInTries.count()).toBe(0);
 });
 
-test("a new password lets the person in at once", async () => {
-  await join(asha);
-  await guessOften(1);
-  await setTries(atMost);
-  expect((await signIn(asha)).status).toBe(429);
-  const person = browser();
+/** Chooses a new password through the link in an email, and returns the browser. */
+async function choosePassword(newPassword: string, person = browser()) {
   await person.post("/request-password-reset", {
     email: asha,
     redirectTo: "/reset-password",
   });
   const opened = await person.open(await linkTo(asha));
   const place = new URL(opened.headers.get("location") ?? "", address);
+  const token = place.searchParams.get("token");
+  const answer = await person.post("/reset-password", { newPassword, token });
+  expect(answer.status).toBe(200);
+  return person;
+}
+/** As if strangers had used up the tries of the address. */
+async function closeForStrangers() {
+  await guess();
+  await setTries(atMost);
+  expect((await guess()).status).toBe(429);
+}
+const MARK = "__Secure-better-auth.known_browser";
+
+test("a stranger cannot keep the person out after a new password", async () => {
+  await join(asha);
+  await closeForStrangers();
   const newPassword = "a new password";
-  await person.post("/reset-password", {
-    newPassword,
-    token: place.searchParams.get("token"),
-  });
+  const person = await choosePassword(newPassword);
+  await closeForStrangers();
   expect((await signIn(asha, person, newPassword)).status).toBe(200);
+  // Nor is the sign-in open to others now.
+  expect((await signIn(asha, browser(), newPassword)).status).toBe(429);
+});
+
+test("a stranger cannot close a browser that the person has used before", async () => {
+  const person = await join(asha);
+  await person.post("/sign-out", {});
+  await closeForStrangers();
+  expect((await signIn(asha, person, "a wrong one")).status).toBe(401);
+  expect((await signIn(asha, person)).status).toBe(200);
+});
+
+test("a browser that was used before has a limit too, and only its own", async () => {
+  const person = await join(asha);
+  expect((await signIn(asha, person, "a wrong one")).status).toBe(401);
+  await setTries(atMost);
+  expect((await signIn(asha, person)).status).toBe(429);
+  expect((await signIn(asha)).status).toBe(200);
+});
+
+test("the mark of a browser counts for one address, and only unchanged", async () => {
+  const person = await join(asha);
+  const mark = person.cookies.get(MARK) ?? "";
+  expect(mark).toMatch(/^[0-9a-f-]{36}\.[0-9a-f]{64}$/);
+  const ravi = await join("ravi@example.com");
+  const [id = "", signature = ""] = mark.split(".");
+  await closeForStrangers();
+  const marks = [
+    ravi.cookies.get(MARK) ?? "",
+    `${crypto.randomUUID()}.${signature}`,
+    `${id}.${"0".repeat(64)}`,
+    `${id}.`,
+    id,
+    "",
+  ];
+  for (const changed of marks) {
+    const stranger = browser();
+    stranger.cookies.set(MARK, changed);
+    expect((await signIn(asha, stranger)).status, changed).toBe(429);
+  }
+  const same = browser();
+  same.cookies.set(MARK, mark);
+  expect((await signIn(asha, same)).status).toBe(200);
+});
+
+test("a new password ends the marks from before, but not in the same browser", async () => {
+  const old = await join(asha);
+  const person = await join(asha);
+  const newPassword = "a new password";
+  const change = await person.post("/change-password", {
+    currentPassword: password,
+    newPassword,
+    revokeOtherSessions: true,
+  });
+  expect(change.status).toBe(200);
+  await closeForStrangers();
+  expect((await signIn(asha, old, newPassword)).status).toBe(429);
+  expect((await signIn(asha, person, newPassword)).status).toBe(200);
+});
+
+test("a wrong password gives no mark", async () => {
+  await join(asha);
+  const stranger = browser();
+  await signIn(asha, stranger, "a wrong one");
+  await signIn("nobody@example.com", stranger);
+  expect(stranger.cookies.has(MARK)).toBe(false);
 });
 
 test("the right password of an address that is not confirmed still counts", async () => {
@@ -128,7 +204,7 @@ test("what was typed is not saved, and old tries are deleted", async () => {
     "nobody",
   );
   await makeOlder(minutes + 1);
-  await countSignInTry(database(), asha);
+  await countSignInTry(database(), asha, null);
   await triggerStore(database()).removeOld();
   expect(await database().signInTries.count()).toBe(1);
 });
