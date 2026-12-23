@@ -13,6 +13,8 @@ export const limits = {
   keptEventsPerWorkflow: 1_000,
   /** An unpaid workspace's resources are watched for as long. */
   daysEventsAreKept: 30,
+  /** Counted from their end. A run stays while another one still needs it. */
+  daysRunsAreKept: 30,
   /** Above this, the sender hears “try later”. */
   webhooksPerMinutePerAddress: 60,
   /** A larger webhook is refused. */
@@ -102,6 +104,7 @@ interface Limits {
   runsPerMonth: Record<Plan, number>;
   keptEventsPerWorkflow: number;
   daysEventsAreKept: number;
+  daysRunsAreKept: number;
   webhooksPerMinutePerAddress: number;
   webhookBodyBytes: number;
   checksAtOncePerWorker: number;

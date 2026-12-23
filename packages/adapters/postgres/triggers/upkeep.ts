@@ -1,11 +1,20 @@
-import type { Health, TriggerStore } from "@z8x/core/contracts";
+import type { Health, OldRun, TriggerStore } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
+import { Prisma } from "../generated/client";
 import { mayGoOn } from "../stopped";
+
+const { sql } = Prisma;
+
+/** A run that ended before this is old. One that has not ended has no date. */
+const longAgo = sql`(now() - ${limits.daysRunsAreKept}::int * interval '1 day')`;
 
 export function upkeepQueries(
   database: Database,
-): Pick<TriggerStore, "workerAlive" | "removeOld" | "health"> {
+): Pick<
+  TriggerStore,
+  "workerAlive" | "removeOld" | "oldRuns" | "deleteRuns" | "health"
+> {
   return {
     async workerAlive(workerId) {
       await database.$executeRaw`
@@ -28,6 +37,55 @@ export function upkeepQueries(
           SELECT c.id FROM checks c
           WHERE NOT EXISTS (SELECT 1 FROM triggers t WHERE t.check_id = c.id)
           FOR UPDATE SKIP LOCKED)`;
+    },
+
+    // The first run of an event may be gone already, if somebody repeated it at
+    // that very moment. Its repeat then counts as the first one.
+    async oldRuns({ after, atMost }) {
+      const look = database.$queryRaw<OldRun[]>`
+        WITH RECURSIVE first AS MATERIALIZED (
+          SELECT f.id, f.workspace_id, f.finished_at FROM runs f
+          WHERE f.finished_at < ${longAgo} AND f.parent_run_id IS NULL
+            AND (SELECT r.id FROM runs r WHERE r.id = f.repeat_of) IS NULL
+            ${after ? sql`AND (f.finished_at, f.id) > (${after.finishedAt}, ${after.runId}::uuid)` : Prisma.empty}
+          ORDER BY f.finished_at, f.id LIMIT ${atMost}
+        ),
+        family AS (
+          SELECT id AS first_id, id, finished_at, 0 AS depth FROM first
+          UNION ALL
+          SELECT family.first_id, r.id, r.finished_at, family.depth + 1
+          FROM family, LATERAL (
+            -- Postgres would use no index for an OR of the two.
+            SELECT id, finished_at FROM runs WHERE parent_run_id = family.id
+            UNION ALL
+            SELECT id, finished_at FROM runs WHERE repeat_of = family.id
+          ) r
+        )
+        SELECT first.workspace_id::text AS "workspaceId",
+          first.id::text AS "runId", first.finished_at AS "finishedAt",
+          CASE WHEN bool_and(coalesce(family.finished_at < ${longAgo}, false))
+            -- A run cannot go while there are still runs that a split made of it.
+            THEN array_agg(family.id::text ORDER BY family.depth DESC)
+            END AS family
+        FROM first JOIN family ON family.first_id = first.id
+        GROUP BY first.id, first.workspace_id, first.finished_at
+        ORDER BY first.finished_at, first.id`;
+      // Postgres cannot tell how few runs belong together. So it would compile
+      // this query first, which takes a hundred times as long as running it.
+      const [, found] = await database.$transaction([
+        database.$queryRaw`SELECT set_config('jit', 'off', true)`,
+        look,
+      ]);
+      return found;
+    },
+
+    async deleteRuns(runIds) {
+      // By id, as everything that changes several runs at once.
+      await database.$executeRaw`
+        DELETE FROM runs WHERE id IN (
+          SELECT r.id FROM runs r
+          WHERE r.id = ANY(${runIds}::uuid[])
+          ORDER BY r.id FOR UPDATE)`;
     },
 
     async health({ waitingTooLongMs }) {
