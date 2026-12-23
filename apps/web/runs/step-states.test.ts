@@ -46,7 +46,13 @@ const states = (
   inFlight: Run["inFlight"] = null,
 ) =>
   Object.fromEntries(
-    stepStates(document, { status, startStepId: "begin", inFlight, steps }),
+    stepStates(document, {
+      status,
+      startStepId: "begin",
+      inFlight,
+      steps,
+      parts: { all: 0, open: 0, failed: 0 },
+    }),
   );
 
 test("before the first save, the step after the trigger is the one that runs", () => {

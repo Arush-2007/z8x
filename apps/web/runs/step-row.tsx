@@ -129,7 +129,11 @@ function StepDataView({
           <Output output={output} step={step} isRunOver={run.isOver} />
         </DataSection>
         <DataSection label="Output">
-          <p className="text-sm">Workflow was triggered.</p>
+          <p className="text-sm">
+            {input.isPart
+              ? "The run was split here, and goes on with this item."
+              : "Workflow was triggered."}
+          </p>
         </DataSection>
       </>
     );

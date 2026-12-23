@@ -45,6 +45,7 @@ function RunItem({ run }: { run: RunSummary }) {
   const why = whyHeld(run);
   const details = [
     run.workflowName,
+    ...(run.splitItem === null ? [] : [`Item ${run.splitItem + 1} of a split`]),
     startedAt ? `Started ${when}` : `Added ${when}`,
     ...(startedAt && finishedAt
       ? [`Took ${formatDuration(finishedAt.getTime() - startedAt.getTime())}`]

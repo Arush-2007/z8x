@@ -16,7 +16,7 @@ const live = new LiveRuns({
       read && {
         runId: read.view.id,
         versionId: read.versionId,
-        isOver: read.view.isOver,
+        isOver: read.view.isAllOver,
         glance: textOf(read.glance),
         json: JSON.stringify(read.view),
       }
@@ -28,8 +28,8 @@ const live = new LiveRuns({
     ),
 });
 
-const textOf = ({ id, status, held, stopRequested }: RunGlance) =>
-  [id, status, held, stopRequested].join(" ");
+const textOf = ({ id, status, held, stopRequested, openParts }: RunGlance) =>
+  [id, status, held, stopRequested, openParts].join(" ");
 
 const SIGN_OF_LIFE_MS = 25_000;
 /** The browser connects again by itself, and its session is checked again. */
