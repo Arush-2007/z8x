@@ -86,7 +86,8 @@ model Verification {
 /// How often somebody has lately tried to sign in with a password. A row is
 /// there for an address without an account too, and does not tell.
 model SignInTries {
-  /// A fingerprint of the address, because people type other things there too.
+  /// A fingerprint of the address, because people type other things there too. A
+  /// browser that the person has used before has a row of its own.
   address String   @id
   tries   Int      @default(1)
   /// When the first of these tries was.

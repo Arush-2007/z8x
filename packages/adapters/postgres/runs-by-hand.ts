@@ -1,6 +1,7 @@
 import { WORK_CHANNEL } from "./channels";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
+import { longAgo } from "./long-ago";
 import { runsPerMonth, thisMonth } from "./month";
 import { RUN_CHANNEL } from "./runs/channel";
 import { hasWorker } from "./stopped";
@@ -88,35 +89,45 @@ export async function runAgain(
   database: Database,
   { workspaceId, runId }: { workspaceId: string; runId: string },
 ): Promise<
-  StartAnswer | { result: "part-of-a-split" } | { result: "kept" } | null
+  | StartAnswer
+  | { result: "part-of-a-split" }
+  | { result: "kept" }
+  /** It ended so long ago that it is about to be deleted. */
+  | { result: "too-old" }
+  | null
 > {
   const id = idOf(runId);
-  const old =
-    id &&
-    (await database.run.findFirst({
-      where: { id, workspaceId },
-      select: {
-        workflowId: true,
-        workflowVersionId: true,
-        startNode: true,
-        parentRunId: true,
-        repeatOf: true,
-        status: true,
-      },
-    }));
+  const [old] = await database.$queryRaw<
+    {
+      workflowId: string;
+      versionId: string;
+      startNode: string;
+      parentRunId: string | null;
+      repeatOf: string | null;
+      status: string;
+      isOld: boolean;
+    }[]
+  >`
+    SELECT workflow_id::text AS "workflowId",
+      workflow_version_id::text AS "versionId", start_node AS "startNode",
+      parent_run_id::text AS "parentRunId", repeat_of::text AS "repeatOf",
+      status::text, coalesce(finished_at < ${longAgo}, false) AS "isOld"
+    FROM runs WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid`;
   if (!old) return null;
   // The event itself still waits to be started. Otherwise it would run twice.
   if (old.status === "kept") return { result: "kept" };
   // It continues in the middle of its parent, whose results it needs.
   if (old.parentRunId) return { result: "part-of-a-split" };
+  // Without this one, the new run would skip the items that this one has seen.
+  if (old.isOld) return { result: "too-old" };
   return addRunByHand(database, {
     workspaceId,
     workflowId: old.workflowId,
-    versionId: old.workflowVersionId,
+    versionId: old.versionId,
     startNode: old.startNode,
     triggerData: sql`(SELECT trigger_data FROM runs
       WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid)`,
-    repeatOf: old.repeatOf ?? id,
+    repeatOf: old.repeatOf ?? runId,
   });
 }
 
