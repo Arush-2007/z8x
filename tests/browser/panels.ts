@@ -8,6 +8,7 @@ import {
 import type { NodeDescription } from "@z8x/core/node-format";
 import { type DraftProblem, prepareVersion } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
+import type { ReturnedLogin } from "../../apps/web/editor/step-panel-props";
 import { type Person, panelPage } from "./settings";
 import { addWorkflow, expect } from "./setup";
 
@@ -32,6 +33,7 @@ export async function openPage(
     workflowId?: string;
     nodes?: NodeDescription[];
     problems?: DraftProblem[];
+    returned?: ReturnedLogin;
   },
 ): Promise<void> {
   await page.addInitScript({

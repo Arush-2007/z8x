@@ -33,6 +33,9 @@ interface Started {
   returnTo: { workflowId: string; stepId: string } | null;
 }
 
+/** What the page is told in its address, once the person is back. */
+type Answer = { connection: string; missing?: string } | { login: LoginAnswer };
+
 const random = () => randomBytes(32).toString("base64url");
 
 /**
@@ -105,7 +108,7 @@ export async function receiveLogin(
   const state = given.get("state") ?? "";
   const started = startedIn(cookiesOf(request).get(state));
   if (!started) return goBack(tools, null, { login: "expired" });
-  const back = (answer: { connection: string } | { login: LoginAnswer }) =>
+  const back = (answer: Answer) =>
     goBack(tools, started.returnTo, answer, [cookie(tools, state, null)]);
   // They signed in here as somebody else in the meantime.
   if (started.workspaceId !== workspaceId) return back({ login: "expired" });
@@ -121,6 +124,7 @@ export async function receiveLogin(
     return back({ login: "failed" });
   }
 
+  let isIncomplete = false;
   try {
     const { secrets, scopes, answer } = await askForTokens(
       tools.http,
@@ -132,6 +136,10 @@ export async function receiveLogin(
         redirect_uri: callbackAt(tools),
         code_verifier: started.verifier,
       },
+    );
+    // Google lets people leave out any of what we ask.
+    isIncomplete = login.scopes.some(
+      (scope) => scopes?.includes(scope) === false,
     );
     const account = await readAccount(
       tools.http,
@@ -153,13 +161,21 @@ export async function receiveLogin(
       scopes: scopes ?? started.scopes,
       sealed,
     });
-    return back({ connection: id });
+    // The account may have allowed it before, and workflows may need it.
+    const missing = scopes
+      ? started.scopes.filter((scope) => !scopes.includes(scope))
+      : [];
+    return back({
+      connection: id,
+      ...(missing.length > 0 && { missing: missing.join(" ") }),
+    });
   } catch (error) {
     if (!(error instanceof NodeError)) throw error;
     log(login, error.message);
     const isRefusal =
       error instanceof PermanentError || error.name === "SignInExpiredError";
-    return back({ login: isRefusal ? "failed" : "not-reached" });
+    if (!isRefusal) return back({ login: "not-reached" });
+    return back({ login: isIncomplete ? "incomplete" : "failed" });
   }
 }
 
@@ -168,9 +184,10 @@ const log = ({ name }: AppLogin, why: string) =>
   console.error(`Logging in at ${name} failed: ${why}`);
 
 /**
- * What the step needs, or every step of this app for the Credentials page. What
- * the workspace has been allowed already is asked again, because an app may
- * replace the old permissions, and other workflows would lose theirs.
+ * What the step needs. The Credentials page asks for no more than every login
+ * needs, so nobody has to allow what only some steps do. What the workspace has
+ * been allowed already is asked again, because an app may replace the old
+ * permissions, and other workflows would lose theirs.
  */
 async function scopesFor(
   { database, nodes }: LoginTools,
@@ -183,14 +200,12 @@ async function scopesFor(
     asked.get("type") ?? "",
     Number(asked.get("version")),
   );
-  const users = node?.connection?.app === app ? [node] : nodes.all;
+  const needed = node?.connection?.app === app ? node.connection.scopes : [];
   const saved = await listLogins(database, { workspaceId, app });
   return [
     ...new Set([
       ...login.scopes,
-      ...users.flatMap(({ connection }) =>
-        connection?.app === app ? (connection.scopes ?? []) : [],
-      ),
+      ...(needed ?? []),
       ...saved.flatMap(({ scopes }) => scopes),
     ]),
   ];
@@ -219,7 +234,7 @@ const callbackAt = (tools: LoginTools) =>
 function goBack(
   tools: LoginTools,
   place: Started["returnTo"],
-  answer: { connection: string } | { login: LoginAnswer },
+  answer: Answer,
   cookies: string[] = [],
 ): Response {
   const address = new URL(

@@ -150,6 +150,27 @@ const filled: Record<
       ifEmpty: "Hi",
     },
   },
+  "gmail-send": {
+    async fill(panel) {
+      await panel.getByRole("button", { name: "Add recipient" }).click();
+      await panel
+        .getByLabel("Recipient 1", { exact: true })
+        .fill("@<WEBHOOK_TRIGGER_1.body.email>@");
+      await panel.getByRole("button", { name: "Add recipient" }).click();
+      await panel
+        .getByLabel("Recipient 2", { exact: true })
+        .fill("hr@example.com");
+      await panel.getByLabel("Subject").fill("New internship");
+      await panel
+        .getByLabel("Body")
+        .fill("Hi @<WEBHOOK_TRIGGER_1.body.name>@,\nhave a look");
+    },
+    settings: {
+      to: ["@<hook.body.email>@", "hr@example.com"],
+      subject: "New internship",
+      body: "Hi @<hook.body.name>@,\nhave a look",
+    },
+  },
   "google-form": { fill: async () => {}, settings: {} },
   "google-sheets-add": {
     async fill(panel) {
@@ -561,6 +582,7 @@ const google = {
   isAvailable: true,
   browser: null,
   ways: [],
+  scopeNames: { "sheets.read": "Read your spreadsheets" },
   hasOwnName: true,
 } satisfies ShownLogin;
 
@@ -658,7 +680,9 @@ test("of several accounts one is chosen before the settings show", async ({
 
   await choose(panel, "Account", "asha@example.com");
   await expect(panel.getByLabel("Short text")).toBeVisible();
-  await expect(panel.getByRole("listitem")).toHaveText(["sheets.read"]);
+  await expect(panel.getByRole("listitem")).toHaveText([
+    "Read your spreadsheets",
+  ]);
   await expect(panel.getByRole("button", { name: "Allow" })).toBeVisible();
   await choose(panel, "Account", "ben@example.com");
   await expect(
@@ -671,6 +695,34 @@ test("of several accounts one is chosen before the settings show", async ({
   await expect(panel.getByRole("button", { name: "Allow" })).toBeHidden();
   await save(panel);
   expect((await savedStep(page, "lonely")).connectionId).toBe("carla");
+});
+
+test("back from the app, the step names what other steps now lack", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("leela");
+  await playAccounts(page, {
+    login: {
+      ...google,
+      scopeNames: { ...google.scopeNames, "mail.send": "Send emails" },
+    },
+    saved: [account("asha")],
+  });
+  const step = aStep("lonely", "with-account", { short: "a" });
+  await openPage(page, {
+    steps: [{ ...step, connectionId: "asha" }],
+    nodes: madeUpNodes,
+    returned: {
+      stepId: "lonely",
+      connectionId: "asha",
+      answer: null,
+      missing: "sheets.read mail.send <b>",
+    },
+  });
+  const panel = await openPanel(page, "WITH_ACCOUNT_1");
+  await expect(panel.getByRole("alert")).toContainText(
+    "you did not allow: Send emails. Workflows that need this",
+  );
 });
 
 test("an app with keys takes one in the panel, and a new one for an old one", async ({

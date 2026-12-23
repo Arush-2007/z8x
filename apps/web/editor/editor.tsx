@@ -139,6 +139,7 @@ function returnedLogin(search: string): ReturnedLogin | null {
         stepId,
         connectionId: query.get("connection"),
         answer: query.get("login"),
+        missing: query.get("missing"),
       };
 }
 

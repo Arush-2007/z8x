@@ -54,7 +54,7 @@ export function CredentialsPage({
   /** By app. */
   icons: Icons;
   /** What came of logging in at an app, when the person just came back. */
-  answer: { login: string | null; isConnected: boolean };
+  answer: LoginOutcome;
 }) {
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<ListedCredential | null>(null);
@@ -198,14 +198,19 @@ export function CredentialsPage({
   );
 }
 
-/** Says once what came of a login, and takes it out of the address. */
-function useLoginAnswer({
-  login,
-  isConnected,
-}: {
+interface LoginOutcome {
+  /** Why it did not work: a `LoginAnswer`, or whatever was in the address. */
   login: string | null;
   isConnected: boolean;
-}) {
+  /** What the person did not allow, in words. */
+  missing: string | null;
+}
+
+/** Long enough to read what to do about it. */
+const LONG_MS = 20_000;
+
+/** Says once what came of a login, and takes it out of the address. */
+function useLoginAnswer({ login, isConnected, missing }: LoginOutcome) {
   const router = useRouter();
   const path = usePathname();
   useEffect(() => {
@@ -213,9 +218,11 @@ function useLoginAnswer({
     const problem = textOfAnswer(login);
     // The same id, because React may do this twice.
     if (problem) toast.error(problem, { id: "login-answer" });
-    else if (isConnected) toast.success("Connected", { id: "login-answer" });
+    else if (isConnected && missing) {
+      toast.warning(missing, { id: "login-answer", duration: LONG_MS });
+    } else if (isConnected) toast.success("Connected", { id: "login-answer" });
     router.replace(path);
-  }, [login, isConnected, router, path]);
+  }, [login, isConnected, missing, router, path]);
 }
 
 const Section = ({

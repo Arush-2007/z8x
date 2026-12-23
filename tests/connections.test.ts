@@ -3,8 +3,8 @@ import {
   deleteLogin,
   listLogins,
   publishDraft,
-  readAppsOfLogins,
   readLogin,
+  readLoginsOf,
   readLoginUses,
   renameLogin,
   replaceSecret,
@@ -80,7 +80,7 @@ describe("the logins of a workspace", () => {
     expect(await renameLogin(db(), { ...foreign, name: "Mine" })).toBe(false);
     expect(await deleteLogin(db(), foreign)).toBeNull();
     const steps = [{ connectionId }] as WorkflowDraft["steps"];
-    expect(await readAppsOfLogins(db(), { workspaceId: ours, steps })).toEqual(
+    expect(await readLoginsOf(db(), { workspaceId: ours, steps })).toEqual(
       new Map(),
     );
     const secret = {

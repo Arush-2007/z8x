@@ -352,9 +352,8 @@ test("the same account is renewed, and another one is added", async () => {
   expect(await saved()).toHaveLength(1);
 
   app.person = { id: "u2", email: "ben@example.test" };
-  // From the Credentials page: whatever any step may need.
   const other = await connect({ app: "made-up" });
-  expect(other.scope).toBe("me read write");
+  expect(other.scope).toBe("me write read");
   expect(other.to).toMatch(
     /^https:\/\/app\.example\.com\/credentials\?connection=/,
   );
@@ -364,10 +363,29 @@ test("the same account is renewed, and another one is added", async () => {
   ]);
 });
 
-test("a permission that the person takes away is missing afterwards", async () => {
+test("the Credentials page asks only for what every login needs", async () => {
+  const { to } = await start({ app: "made-up" });
+  expect(to.searchParams.get("scope")).toBe("me");
+});
+
+test("leaving out what every login needs is told apart from a failure", async () => {
+  const outcome = async () => {
+    const { cookie, state } = await start(fromStep());
+    return (await comeBack({ code: "c", state }, { cookie })).to;
+  };
+  app.scope = "read";
+  app.meStatus = 403;
+  expect(await outcome()).toBe(stepAt("login=incomplete"));
+  app.scope = "me read";
+  expect(await outcome()).toBe(stepAt("login=failed"));
+  expect(await saved()).toEqual([]);
+});
+
+test("a permission that the person takes away is missing afterwards, and named", async () => {
   app.scope = "me";
   const { cookie, state } = await start(fromStep());
-  await comeBack({ code: "c", state }, { cookie });
+  const { to } = await comeBack({ code: "c", state }, { cookie });
+  expect(to).toMatch(/&connection=[0-9a-f-]{36}&missing=read$/);
   expect((await saved())[0]?.scopes).toEqual(["me"]);
 });
 
@@ -532,6 +550,29 @@ test("whatever else a browser sends as a key is refused", async () => {
     problem: "This login was not found. Someone may have deleted it.",
   });
   expect(await saved()).toEqual([]);
+});
+
+test("only a step that sends emails asks Google for that", async () => {
+  const google = findLogin("google");
+  if (!google) throw new Error("Google is not in the list");
+  const others = tools;
+  tools = {
+    ...tools,
+    logins: [google],
+    nodes: realNodes,
+    env: { ...tools.env, GOOGLE_CLIENT_ID: "7-us", GOOGLE_CLIENT_SECRET: "x" },
+  };
+  try {
+    const askedBy = async (query: Record<string, string>) =>
+      (await start({ ...query, app: "google" })).to.searchParams.get("scope");
+    expect(await askedBy({})).toBe(FILES);
+    expect(await askedBy(fromStep("google-sheets-add"))).toBe(FILES);
+    expect(await askedBy(fromStep("gmail-send"))).toBe(
+      `${FILES} https://www.googleapis.com/auth/gmail.send`,
+    );
+  } finally {
+    tools = others;
+  }
 });
 
 test("Google gives a login that lasts, for chosen files only, once for each account", async () => {

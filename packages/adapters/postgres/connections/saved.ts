@@ -77,22 +77,22 @@ export async function readLogin(
 }
 
 /**
- * The app of each login that these steps use, by the login's id, for
- * `checkDraft`. Logins that do not exist in the workspace are left out.
+ * The app and the permissions of each login that these steps use, by the login's
+ * id, for `checkDraft`. Logins that do not exist in the workspace are left out.
  */
-export async function readAppsOfLogins(
+export async function readLoginsOf(
   database: Database,
   { workspaceId, steps }: { workspaceId: string; steps: WorkflowStep[] },
-): Promise<Map<string, string>> {
+): Promise<Map<string, Pick<SavedLogin, "app" | "scopes">>> {
   const asked = steps.flatMap(({ connectionId }) =>
     connectionId && idOf(connectionId) ? [connectionId] : [],
   );
   if (asked.length === 0) return new Map();
   const rows = await database.connection.findMany({
     where: { workspaceId, id: { in: asked } },
-    select: { id: true, app: true },
+    select: { id: true, app: true, scopes: true },
   });
-  return new Map(rows.map(({ id, app }) => [id, app]));
+  return new Map(rows.map(({ id, app, scopes }) => [id, { app, scopes }]));
 }
 
 /**

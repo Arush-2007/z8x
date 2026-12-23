@@ -38,8 +38,11 @@ export interface DraftCheck {
   branches: Record<string, { id: string; name: string }[]>;
 }
 
-/** The app of each connection that the workspace has, by the connection's id. */
-export type AppsOfConnections = ReadonlyMap<string, string>;
+/** The connections that the workspace has, by id, and what each one allows. */
+export type KnownConnections = ReadonlyMap<
+  string,
+  { app: string; scopes: string[] }
+>;
 
 /**
  * Finds everything wrong with a draft, also while it is far from ready. Without
@@ -48,7 +51,7 @@ export type AppsOfConnections = ReadonlyMap<string, string>;
 export function checkDraft(
   draft: WorkflowDraft,
   nodes: NodeList,
-  connections?: AppsOfConnections,
+  connections?: KnownConnections,
 ): DraftCheck {
   const graph = new Graph(draft, nodes);
   return {
@@ -95,7 +98,7 @@ export function prepareVersion(
 function problemsIn(
   draft: WorkflowDraft,
   graph: Graph,
-  connections?: AppsOfConnections,
+  connections?: KnownConnections,
 ): DraftProblem[] {
   const problems = [
     ...graph.brokenLines(),
@@ -139,10 +142,10 @@ function wrongNames({ steps }: WorkflowDraft): DraftProblem[] {
 function connectionProblems(
   { id, name, connectionId }: WorkflowStep,
   node: AnyNode | undefined,
-  connections?: AppsOfConnections,
+  connections?: KnownConnections,
 ): DraftProblem[] {
   if (!node?.connection) return [];
-  const { app, optional } = node.connection;
+  const { app, optional, scopes = [] } = node.connection;
   const problem = (message: string): DraftProblem[] => [
     { stepId: id, setting: null, kind: "connection", message },
   ];
@@ -153,12 +156,21 @@ function connectionProblems(
   }
   if (!connections) return [];
   const found = connections.get(connectionId);
-  if (found === app) return [];
-  return problem(
-    found === undefined
-      ? `“${name}” uses a login that no longer exists. Choose another one.`
-      : `The login of “${name}” is for ${nameOfApp(found)}, not for ${nameOfApp(app)}. Choose another one.`,
-  );
+  if (!found) {
+    return problem(
+      `“${name}” uses a login that no longer exists. Choose another one.`,
+    );
+  }
+  if (found.app !== app) {
+    return problem(
+      `The login of “${name}” is for ${nameOfApp(found.app)}, not for ${nameOfApp(app)}. Choose another one.`,
+    );
+  }
+  return scopes.every((scope: string) => found.scopes.includes(scope))
+    ? []
+    : problem(
+        `The ${nameOfApp(app)} account of “${name}” has not allowed all that this step does. Open the step and press “Allow”.`,
+      );
 }
 
 function problemsOf(
