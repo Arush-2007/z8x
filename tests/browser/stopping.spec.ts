@@ -118,8 +118,8 @@ test("runs that cannot move are listed with the reason, and are cancelled unless
   signedIn,
   database,
 }) => {
-  const page = await signedIn("theo");
-  const stopped = await addStopped(database, "theo");
+  const page = await signedIn("tariq");
+  const stopped = await addStopped(database, "tariq");
   const runId = await stopped.addHalfway();
   // Deleted and made again, so a moved run would send the application twice.
   await stopped.correct(applying({ apply: "again" }));
