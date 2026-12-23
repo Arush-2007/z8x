@@ -321,10 +321,10 @@ test("a send without an answer waits for a person, unless repeating is harmless"
 test("a run whose worker died while sending asks, or sends with the same keys", async () => {
   const workspace = await t.workspace();
   const keys: string[] = [];
-  const resume = async (type: "ask" | "safe") => {
+  const resume = async (type: string, settings: JsonObject = {}) => {
     const w = await t.workflow(
       workspace,
-      [["send", type, n("begin")]],
+      [["send", type, { ...n("begin"), ...settings }]],
       ["begin > send"],
     );
     const [id = ""] = await t.start(w, numbers(4));
@@ -346,24 +346,34 @@ test("a run whose worker died while sending asks, or sends with the same keys", 
     });
     return id;
   };
-  const asks = await resume("ask");
-  const resends = await resume("safe");
+  // The settings may decide it too, as for a request that only reads.
+  const asking = [await resume("ask"), await resume("either")];
+  const resending = [
+    await resume("safe"),
+    await resume("either", { reads: "yes" }),
+  ];
   work({
     answer: ({ body }) => void keys.push((body as { key: string }).key),
   });
-  await t.settled([asks, resends]);
+  await t.settled([...asking, ...resending]);
 
-  expect(await t.run(asks)).toMatchObject({ status: "paused", inFlight: null });
-  expect(await t.steps(asks)).toMatchObject(
-    [0, 1, 2].map((itemIndex) => ({
-      itemIndex,
-      status: "waiting",
-      error: { kind: "unknown" },
-    })),
-  );
-  expect((await t.run(resends)).status).toBe("succeeded");
+  for (const id of asking) {
+    expect(await t.run(id)).toMatchObject({ status: "paused", inFlight: null });
+    expect(await t.steps(id)).toMatchObject(
+      [0, 1, 2].map((itemIndex) => ({
+        itemIndex,
+        status: "waiting",
+        error: { kind: "unknown" },
+      })),
+    );
+  }
+  for (const id of resending) {
+    expect((await t.run(id)).status).toBe("succeeded");
+  }
   expect(keys.toSorted()).toEqual(
-    [0, 1, 2, 3].map((i) => `${resends}:send:${i}`),
+    resending
+      .flatMap((id) => [0, 1, 2, 3].map((i) => `${id}:send:${i}`))
+      .toSorted(),
   );
 });
 
@@ -989,6 +999,97 @@ test("stops at the limits for steps and for time", async () => {
     { kind: "unknown" },
     { kind: "unknown" },
   ]);
+});
+
+test("a run whose results are too large for the memory fails, and no other does", async () => {
+  const bytes = (count: number) => ({
+    megabytesOfResultsPerRun: count / 1024 / 1024,
+  });
+  const tooLarge = {
+    status: "failed",
+    error: { message: expect.stringContaining("too large") },
+  };
+  const workspace = await t.workspace();
+  const used = await t.workflow(
+    workspace,
+    [
+      ["send", "ask", n("begin")],
+      ["after", "pass", n("send")],
+    ],
+    ["begin > send", "send > after"],
+  );
+  const unused = await t.workflow(
+    workspace,
+    [["send", "ask", n("begin")]],
+    ["begin > send"],
+  );
+  const rows = await t.workflow(
+    workspace,
+    [
+      ["read", "rows", { count: "300", size: "1000" }],
+      ["send", "ask", n("read")],
+    ],
+    ["begin > read", "read > send"],
+  );
+  let sent: number[] = [];
+  let isBusy = false;
+  const answer: Answer = (request) => {
+    if (request.method === "GET") return undefined;
+    if (isBusy && sentNumber(request) >= 10) {
+      throw new BusyError("slow down", 60_000);
+    }
+    sent.push(sentNumber(request));
+    return undefined;
+  };
+
+  // The answer to each item takes 21 or 22 bytes, and ten go out together.
+  const small = work({ settings: bytes(300), answer });
+  const large = await runToEnd(used, numbers(40));
+  expect(large.run.status).toBe("failed");
+  expect(sent).toHaveLength(20);
+  expect(large.steps.filter(({ itemIndex }) => itemIndex >= 0)).toHaveLength(
+    20,
+  );
+  expect(large.whole("send")).toMatchObject(tooLarge);
+  // What no later step uses is not held, so it does not count.
+  expect((await runToEnd(unused, numbers(40))).run.status).toBe("succeeded");
+  expect((await runToEnd(used, numbers(9))).run.status).toBe("succeeded");
+  const read = await runToEnd(rows);
+  expect(read.run.status).toBe("failed");
+  expect(read.steps).toMatchObject([{ nodeId: "read", ...tooLarge }]);
+  small.stop();
+  await small.finished;
+
+  // What was saved before a restart counts too, before anything else is sent,
+  // and before a large file is read.
+  isBusy = true;
+  sent = [];
+  const roomy = work({ answer });
+  const ids = [...(await t.start(used, numbers(20))), ...(await t.start(rows))];
+  await until(
+    async () =>
+      (await t.database().run.count({
+        where: { id: { in: ids }, wakeAt: { gt: new Date() } },
+      })) === 2,
+  );
+  roomy.stop();
+  await roomy.finished;
+  expect(sent).toHaveLength(20);
+  isBusy = false;
+  await t.database().run.updateMany({
+    where: { id: { in: ids } },
+    data: { wakeAt: new Date() },
+  });
+  work({ settings: bytes(200), answer });
+  await t.settled(ids);
+  expect(sent).toHaveLength(20);
+  for (const id of ids) {
+    expect((await t.run(id)).status).toBe("failed");
+    const step = (await t.steps(id)).find(
+      ({ nodeId, itemIndex }) => nodeId === "send" && itemIndex === -1,
+    );
+    expect(step).toMatchObject(tooLarge);
+  }
 });
 
 test("a stop request ends the run before the next send", async () => {

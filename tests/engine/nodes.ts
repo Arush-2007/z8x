@@ -1,3 +1,4 @@
+import type { JsonObject } from "@z8x/core/contracts";
 import { defineNode, merge, nodeList, z } from "@z8x/core/node-format";
 
 export interface NodeOptions {
@@ -20,7 +21,12 @@ export function testNodes({
   const ordered = <Item>(items: Item[]) =>
     turnedAround ? items.toReversed() : items;
 
-  const send = (type: string, ifUnsure: "ask" | "resend", atOnce?: number) =>
+  type IfUnsure = "ask" | "resend";
+  const send = (
+    type: string,
+    ifUnsure: IfUnsure | ((settings: JsonObject) => IfUnsure),
+    atOnce?: number,
+  ) =>
     defineNode({
       type,
       version: 1,
@@ -363,6 +369,8 @@ export function testNodes({
     }),
     ask: send("ask", "ask"),
     safe: send("safe", "resend"),
+    /** Its settings say whether sending twice is harmless. */
+    either: send("either", ({ reads }) => (reads === "yes" ? "resend" : "ask")),
     "one-by-one": send("one-by-one", "ask", 1),
   });
 }

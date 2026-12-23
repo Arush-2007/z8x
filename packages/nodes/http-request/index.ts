@@ -168,7 +168,8 @@ export default defineNode({
     body: z.json().meta(shown({ title: "Response body" })),
   }),
   sideEffect: "write",
-  ifUnsure: "ask",
+  // Reading a page twice is harmless.
+  ifUnsure: ({ method }) => (method === "GET" ? "resend" : "ask"),
   run: async ({ items, tools }) => ({
     items: await Promise.all(
       items.map(async (item) => {

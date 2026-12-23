@@ -273,6 +273,8 @@ type ActionCommon = {
   branchNames?(settings: JsonObject): Record<string, string>;
 };
 
+type IfUnsure = "resend" | "ask";
+
 /** `sideEffect` decides when the engine saves the result. */
 type Action<Input, Output, Need extends Needed> = ActionCommon &
   (
@@ -299,9 +301,11 @@ type Action<Input, Output, Need extends Needed> = ActionCommon &
         sideEffect: "write";
         /**
          * When nobody knows whether it was sent: `resend` if sending twice is
-         * harmless or the app ignores repeats, otherwise `ask` a person.
+         * harmless or the app ignores repeats, otherwise `ask` a person. Use a
+         * function when it depends on the settings. It gets them as `branches`
+         * does.
          */
-        ifUnsure: "resend" | "ask";
+        ifUnsure: IfUnsure | ((settings: JsonObject) => IfUnsure);
         /** Items sent together. Use 1 when a duplicate would embarrass the customer. */
         atOnce?: number;
         splits?: never;
