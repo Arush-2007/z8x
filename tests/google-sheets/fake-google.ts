@@ -175,8 +175,10 @@ export class FakeGoogle {
         dataFilter: { gridRange: GridRange };
         values: (string | null)[][];
       }[];
+      const responses = [];
       for (const { dataFilter, values } of data) {
-        const { sheetId, startRowIndex = 0 } = dataFilter.gridRange;
+        const { gridRange } = dataFilter;
+        const { sheetId, startRowIndex = 0 } = gridRange;
         const tab = tabs.find((tab) => tab.sheetId === sheetId);
         if (!tab) return refusal(400, `No grid with id: ${sheetId}`);
         const row = tab.rows[startRowIndex] ?? [];
@@ -184,19 +186,15 @@ export class FakeGoogle {
           if (cell !== null) row[column] = entered(cell);
         }
         tab.rows[startRowIndex] = Array.from(row, (cell) => cell ?? "");
+        // Google does not say whether a later part shows in the answer to an
+        // earlier one, so nothing may depend on that.
+        responses.push({
+          updatedRange: rangeOf(tab, gridRange),
+          dataFilter: { gridRange: withoutZeros(gridRange) },
+          updatedData: shown(read(tab, gridRange)),
+        });
       }
-      return ok({
-        responses: data.map(({ dataFilter: { gridRange } }) => {
-          const tab = tabs.find(
-            ({ sheetId }) => sheetId === gridRange.sheetId,
-          ) as Tab;
-          return {
-            updatedRange: rangeOf(tab, gridRange),
-            dataFilter: { gridRange: withoutZeros(gridRange) },
-            updatedData: shown(read(tab, gridRange)),
-          };
-        }),
-      });
+      return ok({ responses });
     }
     throw new Error(`The stand-in for Google does not know ${path}`);
   }

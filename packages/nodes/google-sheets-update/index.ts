@@ -134,21 +134,33 @@ export default defineNode({
     ),
 });
 
-/** One row to write, and where it stands in the table. */
+/** One row to write, where it stands in the table, and the items that change it. */
 interface Change {
-  item: Item;
+  items: Item[];
+  sheetId: number;
   table: Table;
   index: number;
-  range: GridRange;
   values: (string | null)[];
 }
+
+const rangeOf = ({
+  sheetId,
+  index,
+  table,
+}: Omit<Change, "values">): GridRange => ({
+  sheetId,
+  startRowIndex: index + FIRST_ROW - 1,
+  endRowIndex: index + FIRST_ROW,
+  startColumnIndex: 0,
+  endColumnIndex: table.columns.length,
+});
 
 async function update(
   spreadsheet: Spreadsheet,
   tableOf: (input: Input) => Table,
   items: Item[],
 ): Promise<Written<Output>> {
-  const changes: Change[] = [];
+  const changes = new Map<string, Change>();
   const others = eachItem(items, (item) => {
     const { input } = item;
     const table = tableOf(input);
@@ -158,28 +170,30 @@ async function update(
     if (index === null) {
       return [item.output(noRow, { branch: "not-found" })];
     }
-    const startRowIndex = index + FIRST_ROW - 1;
-    changes.push({
-      item,
+    // Items that change the same row are one change, or none of them would know
+    // what the row holds in the end. In a column of both, the last one stays.
+    const row = `${input.sheetId}:${index}`;
+    const other = changes.get(row);
+    changes.set(row, {
+      items: [...(other?.items ?? []), item],
+      sheetId: input.sheetId,
       table,
       index,
-      values,
-      range: {
-        sheetId: input.sheetId,
-        startRowIndex,
-        endRowIndex: startRowIndex + 1,
-        startColumnIndex: 0,
-        endColumnIndex: table.columns.length,
-      },
+      values: values.map(
+        (value, column) => value ?? other?.values[column] ?? null,
+      ),
     });
     return [];
   });
-  if (changes.length === 0) return { items: others, changed: [] };
+  if (changes.size === 0) return { items: others, changed: [] };
 
   const written = await spreadsheet.write(
-    changes.map(({ range, values }) => ({ range, values: [values] })),
+    [...changes.values()].map(({ values, ...change }) => ({
+      range: rangeOf(change),
+      values: [values],
+    })),
   );
-  const now = changes.map((change, n) => ({
+  const now = [...changes.values()].map((change, n) => ({
     ...change,
     // The whole row, so formulas in it have their new value too.
     cells: change.table.columns.map((_, column) =>
@@ -189,24 +203,26 @@ async function update(
   return {
     items: [
       ...others,
-      ...now.map(({ item, table, index, cells }) =>
-        item.output(
-          {
-            rowNumber: index + FIRST_ROW,
-            row: asRecord(table.columns, cells),
-          },
-          { branch: "updated" },
+      ...now.flatMap(({ items, table, index, cells }) =>
+        items.map((item) =>
+          item.output(
+            {
+              rowNumber: index + FIRST_ROW,
+              row: asRecord(table.columns, cells),
+            },
+            { branch: "updated" },
+          ),
         ),
       ),
     ],
-    changed: now.flatMap(({ item, table, index, values, cells }) =>
+    changed: now.flatMap(({ sheetId, table, index, values, cells }) =>
       cells.flatMap((value, column) => {
         const isOurs =
           values[column] !== null || value !== table.rows[index]?.[column];
         return isOurs
           ? cellChange(
               spreadsheet.id,
-              item.input.sheetId,
+              sheetId,
               index + FIRST_ROW,
               column,
               value,

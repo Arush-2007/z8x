@@ -296,6 +296,20 @@ describe("updating rows", () => {
     expect(changed).toEqual({ "0:2:2": "Called", "0:5:1": "007", "0:5:2": "" });
   });
 
+  test("items that change the same row all know what it holds in the end", async () => {
+    const { given, changed } = await update(
+      { rowNumber: "2", values: { Status: "Called" } },
+      { rowNumber: "2", values: { Status: "Won", Phone: "007" } },
+    );
+    const row = { Name: "Asha", Phone: "007", Status: "Won" };
+    expect(given.map(({ from, data }) => [from[0], data])).toEqual([
+      [0, { rowNumber: 2, row }],
+      [1, { rowNumber: 2, row }],
+    ]);
+    expect(google.tab(SHEET).rows[1]).toEqual(["Asha", "007", "Won"]);
+    expect(changed).toEqual({ "0:2:1": "007", "0:2:2": "Won" });
+  });
+
   test("a row number with a condition never touches a row that moved", async () => {
     const settings = {
       rowNumber: "2",
