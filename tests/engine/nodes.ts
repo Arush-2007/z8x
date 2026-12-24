@@ -1,5 +1,11 @@
 import type { JsonObject } from "@z8x/core/contracts";
-import { defineNode, merge, nodeList, z } from "@z8x/core/node-format";
+import {
+  defineNode,
+  merge,
+  nodeList,
+  PermanentError,
+  z,
+} from "@z8x/core/node-format";
 
 export interface NodeOptions {
   /** Stands for a deploy that changed the code: cheap nodes turn their items around. */
@@ -55,7 +61,53 @@ export function testNodes({
       }),
     });
 
+  /** Asks for each item. With ways out, one that is refused leaves by `shut`. */
+  const door = (
+    type: string,
+    kind:
+      | { sideEffect: "read" }
+      | {
+          sideEffect: "write";
+          ifUnsure: "resend";
+        },
+  ) =>
+    defineNode({
+      type,
+      version: 1,
+      name: type,
+      ...picture,
+      input: number.extend({ isDivided: z.boolean() }),
+      output: number,
+      branches: ({ isDivided }) => (isDivided ? ["open", "shut"] : []),
+      ...kind,
+      run: async ({ items, tools }) => ({
+        items: await Promise.all(
+          items.map(async (item) => {
+            const { n, isDivided } = item.input;
+            const by = (branch: string) => (isDivided ? { branch } : {});
+            try {
+              await tools.http.send({
+                method: "POST",
+                url: `https://outside.test/${type}`,
+                body: { n },
+              });
+              return item.output({ n }, by("open"));
+            } catch (error) {
+              return isDivided && error instanceof PermanentError
+                ? item.output({ n }, by("shut"))
+                : item.fail(error as never);
+            }
+          }),
+        ),
+      }),
+    });
+
   return nodeList({
+    "door-read": door("door-read", { sideEffect: "read" }),
+    "door-write": door("door-write", {
+      sideEffect: "write",
+      ifUnsure: "resend",
+    }),
     begin: defineNode({
       type: "begin",
       version: 1,
@@ -93,6 +145,24 @@ export function testNodes({
             // Changed code also sends every item the other way.
             branch: (item.input.n % 2 === 0) !== turnedAround ? "even" : "odd",
           }),
+        ),
+      }),
+    }),
+    gate: defineNode({
+      type: "gate",
+      version: 1,
+      name: "One way out, or two",
+      ...picture,
+      input: number.extend({ isDivided: z.boolean() }),
+      output: number,
+      branches: ({ isDivided }) => (isDivided ? ["open", "shut"] : []),
+      sideEffect: "none",
+      run: ({ items }) => ({
+        items: ordered(items).map((item) =>
+          item.output(
+            { n: item.input.n },
+            item.input.isDivided ? { branch: "open" } : {},
+          ),
         ),
       }),
     }),

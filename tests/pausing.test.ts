@@ -11,7 +11,11 @@ import {
 } from "@z8x/adapters/postgres";
 import type { HttpRequest, JsonObject, RunClaim } from "@z8x/core/contracts";
 import { workflowDraft } from "@z8x/core/contracts";
-import { BusyError, NoAnswerError } from "@z8x/core/node-format";
+import {
+  BusyError,
+  NoAnswerError,
+  PermanentError,
+} from "@z8x/core/node-format";
 import { prepareVersion } from "@z8x/core/references";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { engineTest, numbers, pause, testNodes, until } from "./engine/setup";
@@ -34,6 +38,9 @@ beforeEach(async () => {
 type Step = [id: string, type: string, settings?: JsonObject];
 type Version = { steps: Step[]; lines: string[] };
 
+/** What a door says to these numbers. */
+const [FINE, BUSY, REFUSED] = [1, 2, 3];
+
 /** Everything that was sent, such as `ask 1`, and what is told to wait. */
 function outside() {
   const sent: string[] = [];
@@ -46,7 +53,13 @@ function outside() {
       if (state.asleep) throw new BusyError("Later", 3_600_000);
       return undefined;
     }
-    sent.push(`${what} ${(body as { n: number }).n}`);
+    const { n } = body as { n: number };
+    if (what?.startsWith("door")) {
+      if (n === BUSY && state.asleep) throw new BusyError("Later", 3_600_000);
+      if (n === REFUSED) throw new PermanentError("No");
+      return undefined;
+    }
+    sent.push(`${what} ${n}`);
     return undefined;
   };
   return { sent, state, answer };
@@ -76,7 +89,8 @@ async function publish(
     ),
     lines: lines.map((line) => {
       const [from = "", to = ""] = line.split(" > ");
-      return { from, to };
+      const [id, branch = null] = from.split(":");
+      return { from: id, to, branch };
     }),
   });
   const saved = await saveWorkflowVersion(db(), {
@@ -299,6 +313,119 @@ test.each<{
   expect(after_.toSorted()).toEqual((sent ?? []).toSorted());
   expect((await t.run(p.id)).status).toBe(reason ? "stopped" : "succeeded");
 });
+
+/** It passes a gate, waits on another path, and sends what came through the gate. */
+const gated = (isDivided: boolean, n: string): Version => ({
+  steps: [
+    ["gate", "gate", { n: "@<begin.n>@", isDivided }],
+    SLEEP,
+    ["follow", "safe", { n }],
+  ],
+  lines: [
+    "begin > gate",
+    "begin > sleep",
+    isDivided ? "gate:open > follow" : "gate > follow",
+  ],
+});
+
+test.each([
+  { what: "gets ways out", was: false, is: true },
+  { what: "loses its ways out", was: true, is: false },
+])("a run finishes the old way when a step that is done $what", async (row) => {
+  const p = await pausedHalfway(gated(row.was, "7"));
+  await publish(p, gated(row.is, "8"));
+  expect((await plan(p)).groups).toEqual([
+    {
+      runs: 1,
+      canMove: false,
+      reason: "Already past “GATE”, which has other ways out now.",
+    },
+  ]);
+  await wakeUp(p.app, p.ids);
+  await resume(p, { unable: "finish" });
+  await t.settled(p.ids);
+  expect(p.app.sent).toEqual(["safe 7"]);
+});
+
+test.each([true, false])(
+  "a run moves when the ways out of a step that is done stay as they were: %s",
+  async (isDivided) => {
+    const p = await pausedHalfway(gated(isDivided, "7"));
+    await publish(p, gated(isDivided, "8"));
+    expect((await plan(p)).groups).toMatchObject([{ canMove: true }]);
+    await wakeUp(p.app, p.ids);
+    await resume(p);
+    await t.settled(p.ids);
+    expect(p.app.sent).toEqual(["safe 8"]);
+  },
+);
+
+/** Its only step before the last one is a door, and each item can stop there. */
+const throughDoor = (type: string, isDivided: boolean): Version => ({
+  steps: [
+    ["door", type, { n: "@<begin.n>@", isDivided }],
+    ["follow", "safe", { n: "@<begin.n>@" }],
+  ],
+  lines: ["begin > door", isDivided ? "door:open > follow" : "door > follow"],
+});
+const items = (...all: number[]) => all.map((n) => ({ n }));
+
+test.each(
+  ["door-read", "door-write"].flatMap((type) => [
+    { type, what: "gets ways out", was: false },
+    { type, what: "loses its ways out", was: true },
+  ]),
+)("a run finishes the old way when a half-done $type $what", async (row) => {
+  const p = await pausedHalfway(
+    throughDoor(row.type, row.was),
+    items(FINE, BUSY, REFUSED),
+  );
+  await publish(p, throughDoor(row.type, !row.was));
+  expect((await plan(p)).groups).toEqual([
+    {
+      runs: 1,
+      canMove: false,
+      reason: "In the middle of “DOOR”, which has other ways out now.",
+    },
+  ]);
+  await wakeUp(p.app, p.ids);
+  await resume(p, { unable: "finish" });
+  await t.settled(p.ids);
+  expect(p.app.sent.sort()).toEqual([`safe ${FINE}`, `safe ${BUSY}`]);
+});
+
+test.each(["door-read", "door-write"])(
+  "a run moves in the middle of a %s that has not answered anything yet",
+  async (type) => {
+    const p = await pausedHalfway(throughDoor(type, false), items(BUSY));
+    await publish(p, throughDoor(type, true));
+    expect((await plan(p)).groups).toMatchObject([{ canMove: true }]);
+    await wakeUp(p.app, p.ids);
+    await resume(p);
+    await t.settled(p.ids);
+    expect(p.app.sent).toEqual([`safe ${BUSY}`]);
+  },
+);
+
+test.each(
+  ["door-read", "door-write"].flatMap((type) =>
+    [true, false].map((isDivided) => ({ type, isDivided })),
+  ),
+)(
+  "a run moves in the middle of a $type that stays as it was: $isDivided",
+  async ({ type, isDivided }) => {
+    const p = await pausedHalfway(
+      throughDoor(type, isDivided),
+      items(FINE, BUSY, REFUSED),
+    );
+    await publish(p, throughDoor(type, isDivided));
+    expect((await plan(p)).groups).toMatchObject([{ canMove: true }]);
+    await wakeUp(p.app, p.ids);
+    await resume(p);
+    await t.settled(p.ids);
+    expect(p.app.sent.sort()).toEqual([`safe ${FINE}`, `safe ${BUSY}`]);
+  },
+);
 
 test("runs that cannot move may finish with the old version", async () => {
   const p = await pausedHalfway(application("7"));

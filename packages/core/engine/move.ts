@@ -9,6 +9,11 @@ export interface StepTrace {
   state: "begun" | "done" | "skipped";
   /** False when only a sample of what it gave was saved. */
   isWhole: boolean;
+  /**
+   * Whether it saved by which way out each item left, such as True or False.
+   * Null while it is over with none of its items.
+   */
+  hasWaysOut: boolean | null;
 }
 
 export interface RunTrace {
@@ -41,7 +46,8 @@ export type MoveAnswer =
  * The engine never repeats a step that is done, and takes everything else from
  * the version that the run points to. So what lies behind the run must be the
  * same in both versions, or something would be sent twice or left out without a
- * word. And a step to come may only use a result that was saved in full.
+ * word. A step to come may only use a result that was saved in full, and only
+ * follow what is done by a way out that it had then.
  */
 export function checkMove(
   run: RunTrace,
@@ -77,7 +83,7 @@ export function checkMove(
   for (const { stepId, state } of steps) {
     // It got nothing to do, so nobody misses it.
     if (state === "skipped" && !planNow.has(stepId)) continue;
-    const passed = `${state === "begun" ? "In the middle of" : "Already past"} ${nameOf(stepId)}`;
+    const passed = `${placeOf(state)} ${nameOf(stepId)}`;
     const step = now.get(stepId);
     if (!step) return refuse(`${passed}, which no longer exists.`);
     if (!isSameNode(before.get(stepId), step)) {
@@ -98,6 +104,25 @@ export function checkMove(
     id !== run.startStepId &&
     planLeft.has(id) &&
     (states.get(id) ?? "begun") === "begun";
+  for (const { stepId, state, hasWaysOut } of steps) {
+    // What a half-done step has saved leaves with the rest, once that is done too.
+    if (state === "skipped" || hasWaysOut === null) continue;
+    // A setting can give a step ways out, or take them away. A line for the other
+    // kind would get nothing, or also what had failed.
+    const leavesBefore = waysOutOf(from, stepId);
+    const isStrange = to.lines.some(
+      (line) =>
+        line.from === stepId &&
+        isToCome(line.to) &&
+        (line.branch !== null) !== hasWaysOut &&
+        !leavesBefore.has(line.branch),
+    );
+    if (isStrange) {
+      return refuse(
+        `${placeOf(state)} ${nameOf(stepId)}, which has other ways out now.`,
+      );
+    }
+  }
   for (const { stepId, state, isWhole } of steps) {
     // The run holds its own item of the split.
     if (state !== "done" || isWhole || stepId === run.startStepId) continue;
@@ -124,8 +149,17 @@ export function checkMove(
   };
 }
 
+const placeOf = (state: StepTrace["state"]) =>
+  state === "begun" ? "In the middle of" : "Already past";
+
 const stepsOf = ({ steps }: PublishedWorkflow) =>
   new Map(steps.map((step) => [step.id, step]));
+
+/** The ways that the lines after this step leave by. Null takes every item. */
+const waysOutOf = ({ lines }: PublishedWorkflow, stepId: string) =>
+  new Set(
+    lines.filter(({ from }) => from === stepId).map(({ branch }) => branch),
+  );
 
 const planOf = (workflow: PublishedWorkflow, startStepId: string) =>
   new Map(

@@ -36,7 +36,8 @@ const trace = (
   stepId: string,
   state: StepTrace["state"] = "done",
   isWhole = true,
-): StepTrace => ({ stepId, state, isWhole });
+  hasWaysOut: boolean | null = state === "begun" ? null : false,
+): StepTrace => ({ stepId, state, isWhole, hasWaysOut });
 
 /** It has sent the application, and waits. */
 const asleep = [trace("apply"), trace("wait", "begun")];
@@ -171,6 +172,47 @@ test("a step to come may only use what was saved in full", () => {
   expect(move(workflow(), { steps: sample })).toMatchObject({ canMove: true });
 });
 
+test("a step that is done must still have the ways out by which its items left", () => {
+  // `apply` is done, and the run waits on another path.
+  const version = (line: string) =>
+    workflow(APPLICATION, ["form > apply", "form > wait", line]);
+  const plain = version("apply > follow");
+  const divided = version("apply:answered > follow");
+  const done = (hasWaysOut: boolean) => [
+    trace("apply", "done", true, hasWaysOut),
+    trace("wait", "begun"),
+  ];
+  const refused = {
+    canMove: false,
+    reason: "Already past “APPLY”, which has other ways out now.",
+  };
+  expect(move(divided, { from: plain, steps: done(false) })).toEqual(refused);
+  expect(move(plain, { from: divided, steps: done(true) })).toEqual(refused);
+  // Also when no line left it before.
+  const ended = workflow(APPLICATION, ["form > apply", "form > wait"]);
+  expect(move(divided, { from: ended, steps: done(false) })).toEqual(refused);
+
+  for (const [same, hasWaysOut] of [
+    [plain, false],
+    [divided, true],
+  ] as const) {
+    expect(move(same, { from: same, steps: done(hasWaysOut) })).toMatchObject({
+      canMove: true,
+    });
+  }
+  // Another way out of the same step may get its first line.
+  expect(
+    move(version("apply:failed > follow"), {
+      from: divided,
+      steps: done(true),
+    }),
+  ).toMatchObject({ canMove: true });
+  // It has not been done yet, so it takes the new ways out.
+  expect(
+    move(divided, { from: plain, steps: [trace("wait", "begun")] }),
+  ).toMatchObject({ canMove: true });
+});
+
 test("the order of the lines counts only in the middle of a list", () => {
   const steps = { form: {}, a: {}, b: {}, join: {} };
   const lines = ["form > a", "form > b"];
@@ -288,6 +330,24 @@ test("a run of a split also needs what lies behind the split to stay", () => {
   expect(movePart(SPLIT, SPLIT_LINES, { split: ["follow"] })).toMatchObject({
     canMove: true,
   });
+});
+
+test("a run of a split counts the ways out of the steps before the split", () => {
+  const run = {
+    startStepId: "split",
+    steps: asleep,
+    earlier: {
+      startStepId: "form",
+      steps: [trace("read"), trace("split", "done", false)],
+    },
+  };
+  const from = workflow(SPLIT, [...SPLIT_LINES, "read > follow"]);
+  const divided = workflow(SPLIT, [...SPLIT_LINES, "read:answered > follow"]);
+  expect(checkMove(run, from, divided)).toEqual({
+    canMove: false,
+    reason: "Already past “READ”, which has other ways out now.",
+  });
+  expect(checkMove(run, from, from)).toMatchObject({ canMove: true });
 });
 
 test("another path of the run that was split does not matter to its runs", () => {
