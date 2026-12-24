@@ -1,12 +1,17 @@
-import { describe, expect, test } from "vitest";
-import { type Comparison, comparison, matches } from "./index";
+import { describe, expect, test, vi } from "vitest";
+import { ask, type Comparison, comparison, matches } from "./index";
 
 const is = (
   value: string,
   operator: Comparison["operator"],
   compareTo = "",
   options: Partial<Comparison> = {},
-) => matches(comparison.parse({ value, operator, compareTo, ...options }));
+) =>
+  matches(
+    comparison.parse({ value, operator, compareTo, ...options }),
+    "Asia/Kolkata",
+    new Date("2027-01-10T06:00:00Z"),
+  );
 
 describe("larger and smaller", () => {
   test("compares numbers, not letters", () => {
@@ -97,4 +102,73 @@ test("spaces and an empty list count as empty", () => {
     expect(is(value, "is_not_empty")).toBe(false);
   }
   expect(is("0", "is_empty")).toBe(false);
+});
+
+describe("words", () => {
+  const interns = "intern, internship,trainee";
+
+  test("finds whole words only, whatever their letters", () => {
+    expect(is("Software Engineering Intern", "has_word", interns)).toBe(true);
+    expect(is("[Summer INTERNSHIP 2027]", "has_word", interns)).toBe(true);
+    expect(is("Graduate-Trainee/Ops", "has_word", interns)).toBe(true);
+    expect(is("Head of International Sales", "has_word", interns)).toBe(false);
+    expect(is("Internal Audit Manager", "has_word", interns)).toBe(false);
+    expect(is("Inde", "has_word", "ind")).toBe(false);
+    expect(is("प्रशिक्षुओं", "has_word", "प्रशिक्षु")).toBe(false);
+  });
+
+  test("a word may be several, or hold signs", () => {
+    expect(is("Data  Science Intern", "has_word", "data science")).toBe(true);
+    expect(is("C++ developer", "has_word", "c++")).toBe(true);
+    expect(is("Any text", "has_word", ".*")).toBe(false);
+  });
+
+  test("a letter that was typed in another way is the same", () => {
+    const one = "stage d'été";
+    expect(is(one.normalize("NFD"), "has_word", "été")).toBe(true);
+    expect(is(one, "has_word", "été".normalize("NFD"))).toBe(true);
+  });
+
+  test("nothing has an empty word", () => {
+    expect(is("hello", "has_word", "")).toBe(false);
+    expect(is("hello", "has_word", " , ")).toBe(false);
+  });
+});
+
+describe("dates", () => {
+  test("counts days from today, and today is neither before nor after", () => {
+    expect(is("2027-01-02", "before", "7 days ago")).toBe(true);
+    expect(is("2027-01-03", "before", "7 days ago")).toBe(false);
+    expect(is("12 Jan 2027", "before", "in 3 days")).toBe(true);
+    expect(is("2027-01-10 23:00", "after", "today")).toBe(false);
+    expect(is("2027-01-11", "after", "today")).toBe(true);
+    expect(is("today", "after", "2027-01-09")).toBe(true);
+    expect(is("2027-01-11", "before", "in 5000000 days")).toBe(true);
+  });
+
+  test("an empty date is neither before nor after", () => {
+    expect(is("", "before", "today")).toBe(false);
+    expect(is(" ", "after", "today")).toBe(false);
+    expect(is("2027-01-01", "before", "")).toBe(false);
+  });
+
+  test("a date that cannot be read is an error and not a no", () => {
+    expect(() => is("03/01/2027", "before", "today")).toThrow(
+      "“03/01/2027” is not a date that can be read",
+    );
+    expect(() => is("2027-01-03", "after", "next week")).toThrow("“next week”");
+  });
+
+  test("a question about many values reads what it compares with once", () => {
+    const formatter = vi.spyOn(Intl, "DateTimeFormat");
+    const clock = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const isBefore = ask(
+      comparison.parse({ value: "", operator: "before", compareTo: "today" }),
+      "Asia/Colombo",
+    );
+    for (let day = 0; day < 1000; day++) isBefore("2027-01-01");
+    expect(formatter.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(clock.mock.calls.length).toBeLessThanOrEqual(1);
+    vi.restoreAllMocks();
+  });
 });

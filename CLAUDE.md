@@ -43,6 +43,7 @@ packages/core/limits          Every limit, one entry each
 packages/core/columns         The names of a table's columns, for steps and for the panel
 packages/core/compare         The question that Condition, Switch and other nodes ask about a value
 packages/core/connections     The list of logins, and the rules for keys, accounts and renewing
+packages/core/dates           Reading dates that people write, and comparing them
 packages/core/node-format     defineNode, the outcomes, the errors, the list of nodes
 packages/core/references      @<step.field>@: filling them in, and checking them and the lines at publish time
 packages/adapters/index.ts    Chooses which version of each contract the programs use. One line each

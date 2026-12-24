@@ -42,7 +42,7 @@ export async function run(
       })),
     ),
     connection,
-    tools: { http: google } as unknown as NodeTools,
+    tools: { http: google, timeZone: "Asia/Kolkata" } as unknown as NodeTools,
     resumed: null,
   })) as Done;
   if (result.outcome) throw new Error("It stopped");

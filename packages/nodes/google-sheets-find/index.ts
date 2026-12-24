@@ -59,7 +59,7 @@ export default defineNode({
       items: eachItem(items, (item) => {
         const { conditions, take } = item.input;
         const table = tableOf(item.input);
-        const all = rowsThatFit(table, conditions);
+        const all = rowsThatFit(table, conditions, tools.timeZone);
         const taken =
           take === "all"
             ? all

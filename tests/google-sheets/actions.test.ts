@@ -169,6 +169,26 @@ describe("finding rows", () => {
       "The tab has no column “City”. Its columns are “Name”, “Phone”, “Status”",
     );
   });
+
+  test("finds rows by their date, and names a row whose date cannot be read", async () => {
+    google.tab(SHEET, 77).rows = [
+      ["Company", "Status", "Applied on"],
+      ["Acme", "Applied", "2020-01-31"],
+      ["Bolt", "Applied", ""],
+      ["Coin", "Rejected", "31/01/2020"],
+    ];
+    const old = where("Applied on", "before", "7 days ago");
+    const { data, failed } = await find(
+      { sheetId: 77, conditions: [where("Status", "equals", "Applied"), old] },
+      { sheetId: 77, conditions: [old] },
+    );
+    expect(data.map(({ rowNumber }) => rowNumber)).toEqual([2]);
+    expect(failed.map(({ error }) => error.message)).toEqual([
+      expect.stringMatching(
+        /^Row 4, column “Applied on”: “31\/01\/2020” is not/,
+      ),
+    ]);
+  });
 });
 
 describe("adding rows", () => {
@@ -422,6 +442,26 @@ describe("updating rows", () => {
     expect(problems({ ...asha, values: {} })).toEqual([
       "Add at least one column",
     ]);
+  });
+
+  test("with a row number, a wrong date in another row does not matter", async () => {
+    google.tab(SHEET, 77).rows = [
+      ["Company", "Applied on"],
+      ["Acme", "2020-01-31"],
+      ["Bolt", "31/01/2020"],
+    ];
+    const one = {
+      sheetId: 77,
+      conditions: [where("Applied on", "before", "today")],
+      values: { Company: "Acme Ltd" },
+    };
+    const { data, failed } = await update({ ...one, rowNumber: 2 });
+    expect(failed).toEqual([]);
+    expect(data).toMatchObject([
+      { rowNumber: 2, row: { Company: "Acme Ltd" } },
+    ]);
+    const { failed: refused } = await update({ ...one, rowNumber: 3 });
+    expect(refused[0]?.error.message).toContain("Row 3");
   });
 
   test("row 1 is never written to", async () => {
