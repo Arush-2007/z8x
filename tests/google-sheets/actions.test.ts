@@ -444,6 +444,26 @@ describe("updating rows", () => {
     ]);
   });
 
+  test("with a row number, a wrong date in another row does not matter", async () => {
+    google.tab(SHEET, 77).rows = [
+      ["Company", "Applied on"],
+      ["Acme", "2020-01-31"],
+      ["Bolt", "31/01/2020"],
+    ];
+    const one = {
+      sheetId: 77,
+      conditions: [where("Applied on", "before", "today")],
+      values: { Company: "Acme Ltd" },
+    };
+    const { data, failed } = await update({ ...one, rowNumber: 2 });
+    expect(failed).toEqual([]);
+    expect(data).toMatchObject([
+      { rowNumber: 2, row: { Company: "Acme Ltd" } },
+    ]);
+    const { failed: refused } = await update({ ...one, rowNumber: 3 });
+    expect(refused[0]?.error.message).toContain("Row 3");
+  });
+
   test("row 1 is never written to", async () => {
     const { failed } = await update({
       ...asha,

@@ -1,7 +1,10 @@
 const DAY = 86_400_000;
 
-const WRITTEN =
-  /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?\s*(Z|[+-]\d\d:?\d\d)?)?$/i;
+/** Such as `09:30`, `T9:30:00.000Z` or `09:30 +05:30`, after a day. */
+const TIME =
+  /(?:T|\s+)(\d\d?):(\d\d)(?::(\d\d)(?:\.\d+)?)?\s*(Z|[+-]\d\d:?\d\d)?$/i;
+/** Such as `2027-01-31`, `2027-1-31` and `2027/01/31`. */
+const YEAR_FIRST = /^(\d{4})([-/])(\d\d?)\2(\d\d?)$/;
 /** Such as `31 Jan 2027`, `31st January, 2027` and `31-Jan-2027`. */
 const DAY_FIRST =
   /^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([a-z]+)\.?,?[\s-]+(\d{4})$/i;
@@ -32,11 +35,15 @@ interface Written {
   offset?: string;
 }
 
-/** A day, and the moment in it if the text named a time. */
-interface Point {
-  /** The start of the day, written as if it were UTC. */
+/** A date that was read once, to compare it with many others. */
+export interface ReadDate {
+  /** The start of its day, written as if it were UTC. */
   day: number;
-  moment: number | null;
+  /**
+   * Null when the text named only a day. Worked out only when it is needed, because
+   * asking what the clocks of a zone show is by far the slowest part.
+   */
+  moment: (() => number) | null;
 }
 
 /**
@@ -51,36 +58,40 @@ export function readMoment(text: string, timeZone: string): Date | null {
 }
 
 /**
- * Below 0 when `text` is before `other`, and 0 when they are the same. Two times
- * are compared exactly. If either names only a day, the days are compared, so that
- * nothing is after the day it is on. Null for a date that cannot be read.
+ * Reads the same dates to compare them, and also `today`, `tomorrow`, `yesterday`,
+ * `7 days ago` and `in 3 days`, by the calendar of `timeZone`.
  */
-export function compareDates(
-  text: string,
-  other: string,
-  timeZone: string,
-): number | null {
-  const [a, b] = [pointOf(text, timeZone), pointOf(other, timeZone)];
-  if (!a || !b) return null;
-  return a.moment !== null && b.moment !== null
-    ? a.moment - b.moment
-    : a.day - b.day;
-}
-
-/**
- * Turns `today`, `tomorrow`, `yesterday`, `7 days ago` and `in 3 days` into a date
- * such as `2027-01-31`, by the calendar of `timeZone`. Any other text stays.
- */
-export function withoutRelativeDay(
+export function readDate(
   text: string,
   timeZone: string,
   now: Date,
-): string {
+): ReadDate | null {
   const days = daysFromToday(text.trim().toLowerCase());
-  if (days === null) return text;
-  const day = new Date(dayOf(now.getTime(), timeZone) + days * DAY);
-  return Number.isNaN(day.getTime()) ? text : day.toISOString().slice(0, 10);
+  if (days !== null) {
+    return { day: dayOf(now.getTime(), timeZone) + days * DAY, moment: null };
+  }
+  const written = read(text);
+  if (!written) return null;
+  if (!written.hasTime) return { day: written.clock, moment: null };
+  let known: number | undefined;
+  const moment = () => {
+    known ??= momentOf(written, timeZone);
+    return known;
+  };
+  const day =
+    written.offset === undefined
+      ? startOf(written.clock)
+      : dayOf(moment(), timeZone);
+  return { day, moment };
 }
+
+/**
+ * Below 0 when `a` is before `b`, and 0 when they are the same. Two times are
+ * compared exactly. If either names only a day, the days are compared, so that
+ * nothing is after the day it is on.
+ */
+export const compareDates = (a: ReadDate, b: ReadDate): number =>
+  a.moment && b.moment ? a.moment() - b.moment() : a.day - b.day;
 
 function daysFromToday(text: string): number | null {
   if (text === "today") return 0;
@@ -92,44 +103,46 @@ function daysFromToday(text: string): number | null {
   return ahead ? Number(ahead) : null;
 }
 
-function pointOf(text: string, timeZone: string): Point | null {
-  const written = read(text);
-  if (!written) return null;
-  if (!written.hasTime) return { day: written.clock, moment: null };
-  const moment = momentOf(written, timeZone);
-  return { day: dayOf(moment, timeZone), moment };
-}
-
 /** The day that the calendars of a zone show at a moment. */
 const dayOf = (moment: number, timeZone: string) =>
-  Math.floor((moment + msAhead(timeZone, moment)) / DAY) * DAY;
+  startOf(moment + msAhead(timeZone, moment));
+
+const startOf = (clock: number) => Math.floor(clock / DAY) * DAY;
 
 const momentOf = ({ clock, offset }: Written, timeZone: string) =>
   offset === undefined ? onClocksOf(timeZone, clock) : clock - msOf(offset);
 
 function read(given: string): Written | null {
   const text = given.trim();
-  const parts = WRITTEN.exec(text);
-  if (parts) {
-    const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] =
-      parts.slice(1, 7).map((part) => Number(part ?? 0));
-    const start = startOfDay(year, month, day);
-    if (start === null || hour > 23 || minute > 59 || second > 59) return null;
-    return {
-      clock: start + ((hour * 60 + minute) * 60 + second) * 1000,
-      hasTime: parts[4] !== undefined,
-      offset: parts[7],
-    };
+  const time = TIME.exec(text);
+  const start = readDay(time ? text.slice(0, time.index) : text);
+  if (start === null) return null;
+  if (!time) return { clock: start, hasTime: false };
+  const [hour = 0, minute = 0, second = 0] = time
+    .slice(1, 4)
+    .map((part) => Number(part ?? 0));
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  return {
+    clock: start + ((hour * 60 + minute) * 60 + second) * 1000,
+    hasTime: true,
+    offset: time[4],
+  };
+}
+
+/** The start of a day, written as if it were UTC. */
+function readDay(text: string): number | null {
+  const numbers = YEAR_FIRST.exec(text);
+  if (numbers) {
+    const [, year, , month, day] = numbers;
+    return startOfDay(Number(year), Number(month), Number(day));
   }
   const [, day, name, year] = DAY_FIRST.exec(text) ?? [];
   const [, otherName, otherDay, otherYear] = MONTH_FIRST.exec(text) ?? [];
-  const month = monthOf(name ?? otherName ?? "");
-  const clock = startOfDay(
+  return startOfDay(
     Number(year ?? otherYear),
-    month,
+    monthOf(name ?? otherName ?? ""),
     Number(day ?? otherDay),
   );
-  return clock === null ? null : { clock, hasTime: false };
 }
 
 /** From 1. It is 0 for a text that names no month. */
@@ -174,9 +187,16 @@ function onClocksOf(timeZone: string, clock: number): number {
   return isShown ? second : Math.max(first, second);
 }
 
-/** How far the clocks of a zone are ahead of UTC at a moment. */
-function msAhead(timeZone: string, moment: number): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
+/**
+ * Making a formatter takes far longer than using it, and a step may compare a
+ * hundred thousand dates. So each zone has one, and there are only so many zones.
+ */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+function clockOf(timeZone: string): Intl.DateTimeFormat {
+  const known = clocks.get(timeZone);
+  if (known) return known;
+  const clock = new Intl.DateTimeFormat("en-US", {
     timeZone,
     hourCycle: "h23",
     year: "numeric",
@@ -185,7 +205,14 @@ function msAhead(timeZone: string, moment: number): number {
     hour: "numeric",
     minute: "numeric",
     second: "numeric",
-  }).formatToParts(moment);
+  });
+  clocks.set(timeZone, clock);
+  return clock;
+}
+
+/** How far the clocks of a zone are ahead of UTC at a moment. */
+function msAhead(timeZone: string, moment: number): number {
+  const parts = clockOf(timeZone).formatToParts(moment);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((found) => found.type === type)?.value);
   return (
