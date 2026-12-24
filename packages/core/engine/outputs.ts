@@ -31,7 +31,15 @@ export async function inFull(
   // and it must not replace the one that the saved row points to.
   const key = `${folderOfRun(runId)}/${stepId}-${crypto.randomUUID()}.json`;
   await files.save(workspaceId, key, { contentType: "application/json", data });
-  return { kind: "file", key, count: items.length };
+  return { kind: "file", key, count: items.length, bytes: data.byteLength };
+}
+
+/** About how much a saved output takes in memory, without reading its file. */
+export function sizeOf(output: SavedOutput | null): number {
+  if (output === null) return 0;
+  return output.kind === "file"
+    ? (output.bytes ?? LARGEST_IN_ROW)
+    : JSON.stringify(output.items).length;
 }
 
 /** A count and the first items, for an output that no later step uses. */

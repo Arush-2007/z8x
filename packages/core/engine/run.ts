@@ -23,7 +23,13 @@ import {
 } from "./call";
 import { RunConnections } from "./connections";
 import { Journal, noExtras, RunLost } from "./journal";
-import { asSample, inFull, type ResultFiles, readItems } from "./outputs";
+import {
+  asSample,
+  inFull,
+  type ResultFiles,
+  readItems,
+  sizeOf,
+} from "./outputs";
 import {
   arrivingItems,
   divideAtSplits,
@@ -94,6 +100,9 @@ function keep(
 /** Thrown into whatever the run is doing when its time is up. */
 class TimeUp extends Error {}
 
+/** The results of the run are more than it may hold in memory. */
+class TooMuchHeld extends Error {}
+
 class Run {
   private readonly outputs = new Map<string, RunOutput>();
   private readonly saved: SavedRows;
@@ -106,6 +115,8 @@ class Run {
   private readonly timeUp = new AbortController();
   /** Finished steps and sent items, which is what the step limit counts. */
   private counted: number;
+  /** How large the results are that later steps use, in bytes. */
+  private held = 0;
   private hasFailures = false;
   /** All items of some step failed. */
   private hasFailedStep = false;
@@ -161,13 +172,7 @@ class Run {
     let current: PlannedStep | undefined;
     try {
       if (this.loaded.attempts > settings.crashesPerRun) {
-        // The start did its work before this run began. It is named only if all
-        // others are done, so that the reason is never lost.
-        const { startStepId } = this.loaded;
-        current =
-          this.plan.find(
-            ({ step }) => step.id !== startStepId && !this.isDone(step.id),
-          ) ?? this.plan[0];
+        current = this.firstLeft();
         return await this.failAt(
           current,
           `The worker stopped ${settings.crashesPerRun} times while it was running this step`,
@@ -184,6 +189,9 @@ class Run {
       }
       await this.leave({ end: "finished" }, this.runsToMake());
     } catch (error) {
+      if (error instanceof TooMuchHeld) {
+        return await this.failAt(current ?? this.firstLeft(), error.message);
+      }
       if (!(error instanceof TimeUp)) throw error;
       const minutes = settings.activeMsPerRun / 60_000;
       await this.failAt(
@@ -259,12 +267,36 @@ class Run {
     const itemRows = [...rows.values()].filter(
       (row) => row.itemIndex !== WHOLE_STEP && row.status === "succeeded",
     );
-    if (itemRows.length === 0) return readItems(whole.output, this.files);
     itemRows.sort((a, b) => a.itemIndex - b.itemIndex);
+    const saved = itemRows.length > 0 ? itemRows : [whole];
+    for (const { output } of saved) this.held += sizeOf(output);
+    this.refuseTooMuch();
     const items = await Promise.all(
-      itemRows.map((row) => readItems(row.output, this.files)),
+      saved.map(({ output }) => readItems(output, this.files)),
     );
     return items.flat();
+  }
+
+  /**
+   * The step to name when the run fails before it goes on. The start did its work
+   * before this run began, so it is named only if all others are done.
+   */
+  private firstLeft(): PlannedStep | undefined {
+    const { startStepId } = this.loaded;
+    return (
+      this.plan.find(
+        ({ step }) => step.id !== startStepId && !this.isDone(step.id),
+      ) ?? this.plan[0]
+    );
+  }
+
+  /** Called before more is read or sent, so one run cannot use up the memory. */
+  private refuseTooMuch() {
+    const { megabytesOfResultsPerRun } = this.engine.settings;
+    if (this.held <= megabytesOfResultsPerRun * 1024 * 1024) return;
+    throw new TooMuchHeld(
+      `The results of this run are too large. At this step they passed ${megabytesOfResultsPerRun} MB together. Fetch less in one run, such as fewer or smaller pages`,
+    );
   }
 
   private isDone(stepId: string): boolean {
@@ -332,6 +364,13 @@ class Run {
       const output = inBrief
         ? asSample(items)
         : await inFull(items, step.id, this.files);
+      if (status === "succeeded" && isUsed) {
+        this.held += sizeOf(output);
+        // What it cost is saved even if its result is refused.
+        this.journal.add([], { ...noExtras(), costUsd: extras.costUsd });
+        extras.costUsd = 0;
+        this.refuseTooMuch();
+      }
       const result = {
         origins: given.map(({ from }) => originsOf(from, ready)),
         branches: node.branches ? given.map(({ branch }) => branch) : null,
@@ -472,14 +511,24 @@ class Run {
     const rows = this.saved.get(step.id) ?? new Map<number, SavedStep>();
     const atOnce = node.atOnce ?? DEFAULT_AT_ONCE;
     const startedAt = new Date();
+    const isUsed = this.workflow.usedBy[step.id] !== undefined;
+    const ifUnsure =
+      typeof node.ifUnsure === "function"
+        ? node.ifUnsure(step.settings)
+        : node.ifUnsure;
     const add = (saved: SavedStep) => {
-      rows.set(saved.itemIndex, saved);
+      // What no step uses is saved, and not held here as well.
+      rows.set(saved.itemIndex, isUsed ? saved : { ...saved, output: null });
+      if (isUsed) this.held += sizeOf(saved.output);
       if (saved.status !== "waiting") this.counted += 1;
       return saved;
     };
+    if (isUsed) {
+      for (const { output } of rows.values()) this.held += sizeOf(output);
+    }
 
     const { inFlight } = this.journal;
-    if (node.ifUnsure === "ask") {
+    if (ifUnsure === "ask") {
       if (inFlight?.stepId === step.id) {
         const message =
           "The worker stopped while this was being sent, so it may or may not have arrived";
@@ -512,6 +561,7 @@ class Run {
       return this.failTooLong(step.id);
     }
     while (left.length > 0) {
+      this.refuseTooMuch();
       const group = left.slice(0, atOnce);
       this.journal.inFlight = { stepId: step.id, itemIndexes: group };
       await this.journal.save();
@@ -554,7 +604,7 @@ class Run {
           const { kind } = failure.failure;
           const asks =
             kind === "sign-in-expired" ||
-            (kind === "unknown" && node.ifUnsure === "ask");
+            (kind === "unknown" && ifUnsure === "ask");
           const triesAgain =
             canRetry(failure) && common.attempts < settings.triesPerStep;
           if (asks) needsPerson = true;
@@ -606,6 +656,7 @@ class Run {
     rows: Map<number, SavedStep>,
     startedAt: Date,
   ): Promise<void> {
+    this.refuseTooMuch();
     const items = [...rows.values()]
       .filter(({ itemIndex }) => itemIndex !== WHOLE_STEP)
       .sort((a, b) => a.itemIndex - b.itemIndex);

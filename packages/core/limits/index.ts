@@ -71,6 +71,11 @@ export const limits = {
   daysPerWait: 365,
   /** Time spent working. Waiting for a date or a person does not count. */
   activeMinutesPerRun: 30,
+  /**
+   * What the steps of one run may give together, as far as later steps use it.
+   * The worker holds it in memory, for up to `runsAtOncePerWorker` runs.
+   */
+  megabytesOfResultsPerRun: 50,
   /** How often a step, or one item it sends, is tried when something passing goes wrong. */
   triesPerStep: 5,
   /** A run whose worker dies this many times without any progress has failed. */
@@ -191,6 +196,7 @@ interface Limits {
   splitItemsPerRun: number;
   daysPerWait: number;
   activeMinutesPerRun: number;
+  megabytesOfResultsPerRun: number;
   triesPerStep: number;
   crashesPerRun: number;
   failuresInARowBeforePause: number;

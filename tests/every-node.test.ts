@@ -301,8 +301,14 @@ describe.each(newest.map((node) => [node.type, node] as const))(
     });
 
     if (node.sideEffect === "write") {
-      test("says what to do when nobody knows whether it was sent", () => {
-        expect(["resend", "ask"]).toContain(node.ifUnsure);
+      test("says what to do when nobody knows whether it was sent", async () => {
+        const { ifUnsure } = node;
+        const { settings } = await exampleOf(node);
+        expect(["resend", "ask"]).toContain(
+          typeof ifUnsure === "function"
+            ? ifUnsure(settings as Parameters<typeof ifUnsure>[0])
+            : ifUnsure,
+        );
       });
     }
 
