@@ -50,7 +50,8 @@ const linkOf = (job) => job.absolute_url || job.hostedUrl || job.jobUrl
   || (job.company ? "https://jobs.smartrecruiters.com/" + job.company.identifier + "/" + job.id : "");
 const dayOf = (date) => date ? new Date(date).toISOString().slice(0, 10) : "";
 
-const oldest = dayOf(Date.now() - 30 * 24 * 60 * 60 * 1000);
+// Older ones are often still listed long after they are filled.
+const oldest = dayOf(Date.now() - 60 * 24 * 60 * 60 * 1000);
 return list.map((job) => ({
   title: (job.title || job.text || job.name || "").trim(),
   company: input.company,

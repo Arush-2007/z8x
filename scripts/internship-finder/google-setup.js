@@ -66,7 +66,7 @@ const CHOICES = [
   ],
   ["Roles", "Any role", ""],
   ["Cities", "Bengaluru", "bengaluru, bangalore"],
-  ["Cities", "Hyderabad", "hyderabad"],
+  ["Cities", "Hyderabad", "hyderabad, secunderabad, bachupalle"],
   ["Cities", "Pune", "pune"],
   ["Cities", "Mumbai", "mumbai, navi mumbai, thane"],
   [
@@ -79,6 +79,179 @@ const CHOICES = [
   ["Cities", "Ahmedabad", "ahmedabad, gandhinagar"],
   ["Cities", "Remote", "remote"],
   ["Cities", "Any city", ""],
+];
+
+/**
+ * Each company, and the public list of its openings. All were read on 24 December
+ * 2026 and had openings in India then. Later changes are made in the sheet.
+ */
+const COMPANIES = [
+  ["100ms", "https://api.lever.co/v0/postings/100ms?mode=json"],
+  ["Abnormal.ai", "https://api.ashbyhq.com/posting-api/job-board/abnormal.ai"],
+  ["Acceldata", "https://api.lever.co/v0/postings/acceldata?mode=json"],
+  [
+    "Acron Aviation",
+    "https://api.lever.co/v0/postings/acronaviation?mode=json",
+  ],
+  ["Agoda", "https://boards-api.greenhouse.io/v1/boards/agoda/jobs"],
+  ["AiPrise", "https://api.ashbyhq.com/posting-api/job-board/aiprise"],
+  ["Airbnb", "https://boards-api.greenhouse.io/v1/boards/airbnb/jobs"],
+  [
+    "Applus IDIADA",
+    "https://api.smartrecruiters.com/v1/companies/ApplusIDIADA1/postings?country=in&limit=100&q=intern",
+  ],
+  ["Atlan", "https://api.ashbyhq.com/posting-api/job-board/atlan"],
+  ["Atlys", "https://api.ashbyhq.com/posting-api/job-board/atlys"],
+  [
+    "Bosch",
+    "https://api.smartrecruiters.com/v1/companies/BoschGroup/postings?country=in&limit=100&q=intern",
+  ],
+  ["C3 AI", "https://boards-api.greenhouse.io/v1/boards/c3iot/jobs"],
+  [
+    "Cerebras Systems",
+    "https://api.ashbyhq.com/posting-api/job-board/cerebras",
+  ],
+  ["CertifyOS", "https://api.ashbyhq.com/posting-api/job-board/certifyos"],
+  ["ClickHouse", "https://api.ashbyhq.com/posting-api/job-board/clickhouse"],
+  ["CloudSEK", "https://boards-api.greenhouse.io/v1/boards/cloudsek/jobs"],
+  ["Coinbase", "https://boards-api.greenhouse.io/v1/boards/coinbase/jobs"],
+  ["Commure", "https://api.ashbyhq.com/posting-api/job-board/Commure"],
+  ["Coupang", "https://boards-api.greenhouse.io/v1/boards/coupang/jobs"],
+  ["CRED", "https://api.lever.co/v0/postings/cred?mode=json"],
+  ["CynLr", "https://api.ashbyhq.com/posting-api/job-board/cynlr"],
+  ["Databricks", "https://boards-api.greenhouse.io/v1/boards/databricks/jobs"],
+  [
+    "Dr Reddy's Laboratories",
+    "https://api.smartrecruiters.com/v1/companies/DrReddysLaboratoriesLimited/postings?country=in&limit=100&q=intern",
+  ],
+  ["Drivetrain", "https://api.lever.co/v0/postings/drivetrain?mode=json"],
+  ["Druva", "https://boards-api.greenhouse.io/v1/boards/druva/jobs"],
+  ["Duolingo", "https://boards-api.greenhouse.io/v1/boards/duolingo/jobs"],
+  ["Elastic", "https://boards-api.greenhouse.io/v1/boards/elastic/jobs"],
+  ["Enterpret", "https://boards-api.greenhouse.io/v1/boards/enterpret/jobs"],
+  ["Eudia", "https://boards-api.greenhouse.io/v1/boards/eudia/jobs"],
+  [
+    "Everpure (Pure Storage)",
+    "https://boards-api.greenhouse.io/v1/boards/purestorage/jobs",
+  ],
+  [
+    "Experian",
+    "https://api.smartrecruiters.com/v1/companies/Experian/postings?country=in&limit=100&q=intern",
+  ],
+  ["FamPay", "https://api.lever.co/v0/postings/fampay?mode=json"],
+  ["Fastly", "https://boards-api.greenhouse.io/v1/boards/fastly/jobs"],
+  ["Figma", "https://boards-api.greenhouse.io/v1/boards/figma/jobs"],
+  ["Fivetran", "https://boards-api.greenhouse.io/v1/boards/fivetran/jobs"],
+  [
+    "Freshworks",
+    "https://api.smartrecruiters.com/v1/companies/Freshworks/postings?country=in&limit=100&q=intern",
+  ],
+  ["GitLab", "https://boards-api.greenhouse.io/v1/boards/gitlab/jobs"],
+  ["Glance", "https://boards-api.greenhouse.io/v1/boards/glance/jobs"],
+  ["Glean", "https://boards-api.greenhouse.io/v1/boards/gleanwork/jobs"],
+  [
+    "Grab",
+    "https://api.smartrecruiters.com/v1/companies/Grab/postings?country=in&limit=100&q=intern",
+  ],
+  ["Groww", "https://boards-api.greenhouse.io/v1/boards/groww/jobs"],
+  ["HackerRank", "https://boards-api.greenhouse.io/v1/boards/hackerrank/jobs"],
+  ["Hevo Data", "https://api.lever.co/v0/postings/hevodata?mode=json"],
+  ["HighRadius", "https://boards-api.greenhouse.io/v1/boards/highradius/jobs"],
+  ["IMC", "https://boards-api.greenhouse.io/v1/boards/imc/jobs"],
+  ["InMobi", "https://boards-api.greenhouse.io/v1/boards/inmobi/jobs"],
+  ["Instawork", "https://boards-api.greenhouse.io/v1/boards/instawork/jobs"],
+  [
+    "Interview Kickstart",
+    "https://api.ashbyhq.com/posting-api/job-board/interview-kickstart",
+  ],
+  ["kAIgentic", "https://api.ashbyhq.com/posting-api/job-board/kaigentic"],
+  ["Kantiv", "https://api.ashbyhq.com/posting-api/job-board/kantiv"],
+  ["Karya", "https://boards-api.greenhouse.io/v1/boards/karya/jobs"],
+  ["Meesho", "https://api.lever.co/v0/postings/meesho?mode=json"],
+  [
+    "Merkle Science",
+    "https://api.lever.co/v0/postings/merklescience?mode=json",
+  ],
+  ["Mindtickle", "https://api.lever.co/v0/postings/mindtickle?mode=json"],
+  ["MongoDB", "https://boards-api.greenhouse.io/v1/boards/mongodb/jobs"],
+  [
+    "Nagarro",
+    "https://api.smartrecruiters.com/v1/companies/nagarro1/postings?country=in&limit=100&q=intern",
+  ],
+  [
+    "NEC Software Solutions",
+    "https://api.smartrecruiters.com/v1/companies/NECSWS/postings?country=in&limit=100&q=intern",
+  ],
+  ["Netskope", "https://boards-api.greenhouse.io/v1/boards/netskope/jobs"],
+  ["New Relic", "https://boards-api.greenhouse.io/v1/boards/newrelic/jobs"],
+  ["Nium", "https://api.lever.co/v0/postings/nium?mode=json"],
+  ["Observe.AI", "https://boards-api.greenhouse.io/v1/boards/observeai/jobs"],
+  ["Okta", "https://boards-api.greenhouse.io/v1/boards/okta/jobs"],
+  ["Optiver", "https://boards-api.greenhouse.io/v1/boards/optiverus/jobs"],
+  ["Outreach", "https://api.lever.co/v0/postings/outreach?mode=json"],
+  ["Payoneer", "https://boards-api.greenhouse.io/v1/boards/payoneer/jobs"],
+  ["Paytm", "https://api.lever.co/v0/postings/paytm?mode=json"],
+  ["Pocket FM", "https://api.lever.co/v0/postings/pocketfm?mode=json"],
+  [
+    "QAD",
+    "https://api.smartrecruiters.com/v1/companies/QADInc/postings?country=in&limit=100&q=intern",
+  ],
+  [
+    "Razorpay",
+    "https://boards-api.greenhouse.io/v1/boards/razorpaysoftwareprivatelimited/jobs",
+  ],
+  ["Redis", "https://api.ashbyhq.com/posting-api/job-board/redis"],
+  ["Rubrik", "https://boards-api.greenhouse.io/v1/boards/rubrik/jobs"],
+  ["Samsara", "https://boards-api.greenhouse.io/v1/boards/Samsara/jobs"],
+  ["Sarvam AI", "https://api.ashbyhq.com/posting-api/job-board/sarvam"],
+  [
+    "SentinelOne",
+    "https://boards-api.greenhouse.io/v1/boards/sentinellabs/jobs",
+  ],
+  [
+    "ServiceTitan",
+    "https://api.ashbyhq.com/posting-api/job-board/servicetitan",
+  ],
+  ["Sigmoid", "https://boards-api.greenhouse.io/v1/boards/sigmoid/jobs"],
+  [
+    "SingleStore",
+    "https://boards-api.greenhouse.io/v1/boards/singlestore/jobs",
+  ],
+  ["Smallest.ai", "https://api.ashbyhq.com/posting-api/job-board/smallest"],
+  ["Smarsh", "https://api.lever.co/v0/postings/smarsh?mode=json"],
+  ["SPAN", "https://api.ashbyhq.com/posting-api/job-board/span"],
+  ["Stable Money", "https://api.lever.co/v0/postings/stable-money1?mode=json"],
+  ["Stripe", "https://boards-api.greenhouse.io/v1/boards/stripe/jobs"],
+  ["Sumo Logic", "https://boards-api.greenhouse.io/v1/boards/sumologic/jobs"],
+  ["Supa Health", "https://api.ashbyhq.com/posting-api/job-board/supa"],
+  [
+    "Swiggy",
+    "https://api.smartrecruiters.com/v1/companies/Swiggy/postings?country=in&limit=100&q=intern",
+  ],
+  ["Tekion", "https://api.ashbyhq.com/posting-api/job-board/tekion"],
+  [
+    "Thoughtworks",
+    "https://api.ashbyhq.com/posting-api/job-board/thoughtworks",
+  ],
+  ["Toast", "https://boards-api.greenhouse.io/v1/boards/toast/jobs"],
+  ["Turing", "https://boards-api.greenhouse.io/v1/boards/turing/jobs"],
+  ["Twilio", "https://boards-api.greenhouse.io/v1/boards/twilio/jobs"],
+  [
+    "Wayground (Quizizz)",
+    "https://api.lever.co/v0/postings/Wayground?mode=json",
+  ],
+  ["Waymo", "https://boards-api.greenhouse.io/v1/boards/Waymo/jobs"],
+  ["Weekday", "https://api.lever.co/v0/postings/weekdayworks?mode=json"],
+  [
+    "Western Digital",
+    "https://api.smartrecruiters.com/v1/companies/WesternDigital/postings?country=in&limit=100&q=intern",
+  ],
+  ["WorldQuant", "https://boards-api.greenhouse.io/v1/boards/worldquant/jobs"],
+  ["YugabyteDB", "https://boards-api.greenhouse.io/v1/boards/yugabyte/jobs"],
+  ["Zenoti", "https://boards-api.greenhouse.io/v1/boards/zenoti/jobs"],
+  ["Zeta", "https://api.lever.co/v0/postings/zeta?mode=json"],
+  ["Zinnov", "https://boards-api.greenhouse.io/v1/boards/zinnov/jobs"],
+  ["Zscaler", "https://boards-api.greenhouse.io/v1/boards/zscaler/jobs"],
 ];
 
 /** Run this once, in a new and empty sheet. */
@@ -94,7 +267,10 @@ function setUp() {
   file.setSpreadsheetLocale("en_IN");
   file.setSpreadsheetTimeZone("Asia/Kolkata");
   first.setName("Companies");
-  fill_(first, [["Company", "Address", "Failed tries"]]);
+  fill_(first, [
+    ["Company", "Address", "Failed tries"],
+    ...COMPANIES.map((company) => [...company, ""]),
+  ]);
   const choices = file.insertSheet("Choices");
   fill_(choices, [["Question", "Choice", "Words"], ...CHOICES]);
 

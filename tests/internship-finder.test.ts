@@ -92,7 +92,7 @@ const lists = (): Record<string, Json> => ({
         title: "Backend Intern",
         absolute_url: "https://green.test/3",
         location: { name: "Bengaluru, India" },
-        first_published: daysAgo(45),
+        first_published: daysAgo(75),
       },
       {
         title: "Backend Intern",
@@ -158,8 +158,11 @@ async function start(
     [settings.spreadsheetId]: made.tabs.map((tab) => ({
       sheetId: tab.id,
       title: tab.title,
-      // The script has filled in the first row, and all of “Choices”.
-      rows: structuredClone([...tab.rows(), ...(sheets[tab.title] ?? [])]),
+      // “Choices” is as the script filled it in. The companies are the test's own.
+      rows: structuredClone([
+        ...(tab.title === "Companies" ? tab.rows().slice(0, 1) : tab.rows()),
+        ...(sheets[tab.title] ?? []),
+      ]),
     })),
   });
   const mails: Mail[] = [];
@@ -429,6 +432,15 @@ test("the script makes what the workflows need, and never touches a sheet in use
   expect(made.form("Internship alerts").collectsEmail).toBe(true);
   expect(made.form("Tell us about an application").collectsEmail).toBe(true);
   expect(() => made.run.setUp()).toThrow("not empty");
+
+  const [, ...companies] = made.tab("Companies").rows();
+  const addresses = companies.map(([, address]) => address ?? "");
+  expect(new Set(addresses).size).toBe(companies.length);
+  for (const address of addresses) {
+    expect(address).toMatch(
+      /^https:\/\/(boards-api\.greenhouse\.io|api\.lever\.co|api\.ashbyhq\.com|api\.smartrecruiters\.com)\//,
+    );
+  }
 });
 
 test("the sign-up form offers what the tab Choices holds", () => {
