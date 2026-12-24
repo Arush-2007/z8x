@@ -14,7 +14,7 @@ visitors=""
 remove_server() {
   docker ps --all --quiet --filter label=com.docker.compose.project=z8x |
     xargs --no-run-if-empty docker rm --force >/dev/null 2>&1 || true
-  docker network rm z8x_inside z8x_visitors >/dev/null 2>&1 || true
+  docker network rm z8x_inside >/dev/null 2>&1 || true
   docker volume rm z8x_caddy-data >/dev/null 2>&1 || true
 }
 stop() {

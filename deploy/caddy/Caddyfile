@@ -14,16 +14,11 @@
 	request_body {
 		max_size 5MB
 	}
-	# In a deploy two web apps run for a moment. A new connection that one of them
-	# no longer takes goes to the other.
-	reverse_proxy {
-		dynamic a {
-			name healthy-web
-			port 3000
-			refresh 1s
-		}
-		# A web app that stops would cut the visits on connections that Caddy keeps,
-		# and Caddy cannot send a webhook a second time.
+	# In a deploy two web apps run for a moment. `manage.sh` writes into this file
+	# which one gets the visits. Caddy reads it for every visit and every new try.
+	reverse_proxy {file./etc/caddy/web}:3000 {
+		# A web app closes a kept connection when it likes. A webhook that Caddy sends
+		# at that moment would be lost, because Caddy cannot send it a second time.
 		transport http {
 			keepalive off
 		}

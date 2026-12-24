@@ -60,7 +60,7 @@ Actions > Deploy > Run workflow puts `main` online. The new web app answers befo
 
 1. The settings, the database, the buckets and the Caddyfile are checked. Nothing has changed until here.
 2. The tables are updated. Each change is one transaction, so one that fails leaves nothing behind, and a corrected version can be deployed at once.
-3. The new web app starts. It gets visitors once it is healthy.
+3. The new web app starts. Once it is healthy, it gets all new visits, and only then the old one stops.
 4. The new worker starts, and has to say in the database that it is alive.
 5. Caddy gets the new Caddyfile, and `/health` has to answer that all is well.
 
