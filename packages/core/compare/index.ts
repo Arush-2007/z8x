@@ -1,4 +1,4 @@
-import { compareDates, readMoment, withoutRelativeDay } from "../dates";
+import { compareDates, type ReadDate, readDate } from "../dates";
 import { PermanentError, shown, z } from "../node-format";
 
 /** The restraints do nothing for the operators that are left out. */
@@ -139,41 +139,53 @@ export const comparison = z.object({
 });
 export type Comparison = z.infer<typeof comparison>;
 
+/** A question without the value it is asked about. */
+export type Question = Omit<Comparison, "value">;
+
+/** Whether the answer is yes. See `ask`. */
+export const matches = (
+  { value, ...question }: Comparison,
+  timeZone: string,
+  now?: Date,
+): boolean => ask(question, timeZone, now)(value);
+
 /**
- * Whether the answer is yes. Throws a `PermanentError` for a date that cannot be
- * read, because a wrong “no” would go unnoticed.
+ * Prepares a question that is asked about many values, such as every row of a
+ * sheet, so that what it compares with is read only once. The answer throws a
+ * `PermanentError` for a date that cannot be read, because a wrong “no” would go
+ * unnoticed.
  *
  * @param timeZone the workspace's own, which decides what day it is
  */
-export function matches(
-  question: Comparison,
+export function ask(
+  question: Question,
   timeZone: string,
   now = new Date(),
-): boolean {
-  const { operator, value } = question;
-  switch (operator) {
+): (value: string) => boolean {
+  const about = (value: string) => ({ ...question, value });
+  switch (question.operator) {
     case "equals":
-      return isEqual(question);
+      return (value) => isEqual(about(value));
     case "not_equals":
-      return !isEqual(question);
+      return (value) => !isEqual(about(value));
     case "contains":
-      return contains(question);
+      return (value) => contains(about(value));
     case "not_contains":
-      return !contains(question);
+      return (value) => !contains(about(value));
     case "has_word":
       return hasWord(question);
     case "before":
-      return daysApart(question, timeZone, now) < 0;
+      return dateIs((apart) => apart < 0, question, timeZone, now);
     case "after":
-      return daysApart(question, timeZone, now) > 0;
+      return dateIs((apart) => apart > 0, question, timeZone, now);
     case "greater_than":
-      return difference(question) > 0;
+      return (value) => difference(about(value)) > 0;
     case "less_than":
-      return difference(question) < 0;
+      return (value) => difference(about(value)) < 0;
     case "is_empty":
-      return isEmpty(value);
+      return isEmpty;
     case "is_not_empty":
-      return !isEmpty(value);
+      return (value) => !isEmpty(value);
   }
 }
 
@@ -202,39 +214,49 @@ function contains(question: Comparison): boolean {
  * Looks for whole words, so “intern” is not found in “International”. Capital and
  * small letters are the same. A word may be several, such as “data science”.
  */
-function hasWord({ value, compareTo }: Comparison): boolean {
+function hasWord({ compareTo }: Question): (value: string) => boolean {
   const words = compareTo
     .split(",")
-    .map((word) => oneSpace(word).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"))
+    .map((word) => plain(word).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"))
     .filter((word) => word !== "");
-  if (words.length === 0) return false;
+  if (words.length === 0) return () => false;
   const letter = String.raw`[\p{L}\p{M}\p{N}]`;
-  return new RegExp(
+  const pattern = new RegExp(
     `(?<!${letter})(?:${words.join("|")})(?!${letter})`,
     "iu",
-  ).test(oneSpace(value));
+  );
+  return (value) => pattern.test(plain(value));
 }
 
-const oneSpace = (text: string) => text.trim().replace(/\s+/g, " ");
+/** The same letter can be typed in two ways, such as `é` and `ढ़`. */
+const plain = (text: string) =>
+  text.normalize("NFC").trim().replace(/\s+/g, " ");
 
 /**
- * Below 0 when the value is the earlier date. Not a number when either side is
- * empty, such as a deadline that nobody has written yet, so neither is earlier.
+ * No when either side is empty, such as a deadline that nobody has written yet,
+ * because it is neither before nor after.
  */
-function daysApart(
-  { value, compareTo }: Comparison,
+function dateIs(
+  isRight: (apart: number) => boolean,
+  { compareTo }: Question,
   timeZone: string,
   now: Date,
-): number {
-  if (value.trim() === "" || compareTo.trim() === "") return Number.NaN;
-  const other = withoutRelativeDay(compareTo, timeZone, now);
-  for (const text of [value, other]) {
-    if (readMoment(text, timeZone)) continue;
+): (value: string) => boolean {
+  const read = (text: string): ReadDate => {
+    const date = readDate(text, timeZone, now);
+    if (date) return date;
     throw new PermanentError(
       `“${text.slice(0, 100)}” is not a date that can be read. Write it like 2027-01-31 or 31 Jan 2027`,
     );
-  }
-  return compareDates(value, other, timeZone) ?? Number.NaN;
+  };
+  if (compareTo.trim() === "") return () => false;
+  let other: ReadDate | undefined;
+  return (value) => {
+    if (value.trim() === "") return false;
+    const date = read(value);
+    other ??= read(compareTo);
+    return isRight(compareDates(date, other));
+  };
 }
 
 /** Not a number when either side is not one, so neither is larger. */
