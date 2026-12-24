@@ -67,13 +67,23 @@ setting() { # <name>
   )
 }
 
+locking_half() { # <opening half>
+  base64 -d <<<"$1" | openssl pkey -inform DER -pubout -outform DER | base64 -w 0
+}
+
 settings() {
   [ ! -e settings.env ] || fail "settings.env is there already, so nothing was changed"
+  local opening locking
+  opening=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null |
+    openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w 0)
+  locking=$(locking_half "$opening")
   (
     umask 077
     sed -e "s/^\(WEBHOOK_SECRET_KEY\)=.*/\1='$(openssl rand -hex 32)'/" \
       -e "s/^\(BETTER_AUTH_SECRET\)=.*/\1='$(openssl rand -hex 32)'/" \
       -e "s/^\(BACKUP_PASSWORD\)=.*/\1='$(openssl rand -hex 32)'/" \
+      -e "s|^\(LOGIN_LOCKING_KEY\)=.*|\1='$locking'|" \
+      -e "s|^\(LOGIN_OPENING_KEY\)=.*|\1='$opening'|" \
       "$(dirname "$script")/settings.example" >settings.env
   )
   echo "Now fill in settings.env, and save the certificate of the database in database-ca.crt"
@@ -86,6 +96,9 @@ wrong_settings() { # Says what is wrong, or nothing.
     echo "database-ca.crt is missing. The host of the database gives it"
   elif [[ "$(setting DATABASE_URL)" == *\?* ]]; then
     echo "DATABASE_URL must end with the name of the database. Remove everything from the ? on"
+  elif [ "$(locking_half "$(setting LOGIN_OPENING_KEY)")" != "$(setting LOGIN_LOCKING_KEY)" ]; then
+    # Logins would be saved that nobody can open.
+    echo "LOGIN_LOCKING_KEY and LOGIN_OPENING_KEY are not halves of the same key"
   fi
   # The programs in the containers are not root, and the file holds no secret.
   chmod a+r database-ca.crt 2>/dev/null || true
@@ -135,6 +148,15 @@ check() { # <version>
     with_version "$1" run --rm backup check
 }
 
+# With another key, everything would start, and each run that needs a login would
+# tell the customer to connect it again. The name is as in keys/key-pair.ts.
+logins_fit() { # <version>
+  local name
+  [ "$(setting LOGINS_ARE_LOST)" != yes ] || return 0
+  name=pair:$(setting LOGIN_LOCKING_KEY | base64 -d | sha256sum | cut -c 1-16)
+  with_version "$1" run --rm backup logins-fit "$name"
+}
+
 update_tables() { # <version>
   say "Updating the tables"
   with_version "$1" run --rm migrate
@@ -168,6 +190,8 @@ start_web() { # <version>
 start_worker() { # <version>
   say "Starting the worker"
   local worker before
+  # A deploy that was cut off can leave a stopped one behind, or a half-made one.
+  with_version "$1" rm --force worker || return 1
   before=$(with_version "$1" run --rm -T backup time) || return 1
   with_version "$1" up --detach --no-deps --force-recreate worker || return 1
   worker=$(with_version "$1" ps --all --quiet worker)
@@ -249,6 +273,8 @@ release() { # <version>
   [ -z "$wrong" ] || give_up "$wrong"
   # Until here nothing has changed, so there is nothing to go back from.
   check "$version" || give_up "The check of version $version found a mistake. Nothing was changed"
+  logins_fit "$version" ||
+    give_up "The saved logins need another key. Take LOGIN_LOCKING_KEY and LOGIN_OPENING_KEY from the settings.env that you saved in the password manager. Nothing was changed"
   if [ "$before" != "$version" ]; then
     update_tables "$version" ||
       give_up "The tables could not be updated for version $version, so it was not started"

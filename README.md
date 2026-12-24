@@ -69,10 +69,10 @@ It makes new secrets at every start, so you sign in again each time, and webhook
 - `WEBHOOK_SECRET_KEY` and `BETTER_AUTH_SECRET`, two different secrets.
 - `BETTER_AUTH_URL`, the address people open in their browser.
 - `WEBHOOK_DIRECT_URL` and `WEBHOOK_INBOX_URL`, the addresses that webhooks are sent to. Both lead to the web app, and may be the same.
-- `KMS_KEY_ARN`, the key in AWS that locks the logins people save. In AWS, the web app may only do `kms:GenerateDataKey` with it, so it can save a login and never read one. The worker may also do `kms:Decrypt`.
+- `LOGIN_LOCKING_KEY`, the half of our key that locks the logins people save. The web app can save a login with it, and never read one. Only the worker gets the half that opens them, `LOGIN_OPENING_KEY`.
 - `SIGN_UP_EMAILS`, who may sign up.
 
-The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either, nor without `FILES_BUCKET` and the settings beside it, where large results are kept.
+The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `LOGIN_OPENING_KEY`, `RESEND_API_KEY` and `EMAIL_FROM` either, nor without `FILES_BUCKET` and the settings beside it, where large results are kept.
 
 This makes a real secret:
 
@@ -82,7 +82,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 "Continue with Google" and "Continue with GitHub" show once both keys of that app are set.
 
-On your own computer, also with `npm start`, `LOCAL_MASTER_KEY` takes the place of the key in AWS. Without it everything else works, and saving a login says what is missing.
+On your own computer, also with `npm start`, `LOCAL_MASTER_KEY` takes the place of both halves. Without it everything else works, and saving a login says what is missing.
 
 People log in to other apps with our client id and secret for that app, two settings whose names stand in `packages/core/connections/logins.ts`. Without them, the app is "not available yet". Every app sends people back to `<BETTER_AUTH_URL>/connections/callback`.
 

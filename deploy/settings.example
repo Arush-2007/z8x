@@ -1,5 +1,5 @@
 # The settings of the server. `manage.sh settings` copies this file to
-# `settings.env` and makes the three secrets. Write each value between the single
+# `settings.env` and makes the secrets. Write each value between the single
 # quotes. After a change, run `manage.sh restart`.
 #
 # Keep a copy of the finished file in a password manager. Without it, a new server
@@ -38,10 +38,17 @@ GOOGLE_PICKER_KEY=''
 GITHUB_CLIENT_ID=''
 GITHUB_CLIENT_SECRET=''
 
-# The key in AWS that locks saved logins.
-KMS_KEY_ARN=''
+# The two halves of the key for the logins that customers save. The website gets the
+# first one, which only locks. The worker gets the second one, which opens. Without
+# it, every customer has to connect every app again, so never change these.
+LOGIN_LOCKING_KEY=''
+LOGIN_OPENING_KEY=''
+# A deploy stops when the saved logins need another key than this one. Only if that
+# key is lost for good, write yes here for one deploy.
+LOGINS_ARE_LOST=''
 
-# A private bucket for large results. The endpoint is empty for S3 in AWS.
+# A private bucket for large results. The endpoint is empty for S3 in AWS. At Google
+# Cloud it is https://storage.googleapis.com, and the region is auto.
 FILES_BUCKET=''
 FILES_REGION=''
 FILES_ENDPOINT=''

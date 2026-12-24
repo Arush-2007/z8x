@@ -87,7 +87,7 @@ To put a backup back, on this server or on a new one:
 2. On a new server, do steps 1 to 6 of "Setting up a server", with the `settings.env` from the password manager instead of a new one. Do not deploy yet, because that would make empty tables.
 3. Set `DATABASE_URL` in `settings.env` to the new database.
 4. `./manage.sh backup list`, and then `./manage.sh backup restore <name>`. It refuses a database that is not empty.
-5. On a new server, deploy now. On the old one, `./manage.sh restart`.
+5. On a new server, deploy now. If it says that the saved logins need another key, the two `LOGIN_` settings are not the ones from the password manager. On the old one, `./manage.sh restart`.
 
 **What happens again then:** everything goes on from the moment of the backup. A run that was sending something at that moment pauses, and a person decides. A run that was waiting or in the queue goes on, also if it has ended since, so its emails and rows can go out a second time. Schedules and checks also start again from there. Whoever puts a backup back should tell the customers.
 

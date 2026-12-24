@@ -81,7 +81,7 @@ export function postgresConnectionStore(
   }
 
   /**
-   * Does all that needs KMS, and returns what asks the app. Many apps end the old
+   * Does all that needs the master key, and returns what asks the app. Many apps end the old
    * refresh token when they give a new one, so once the app has answered, only
    * saving may still fail. Null when only the person can log in again.
    */
