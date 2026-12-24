@@ -8,7 +8,12 @@ import {
   stopRun,
 } from "@z8x/adapters/postgres";
 import type { JsonObject } from "@z8x/core/contracts";
-import { type AnyNode, BusyError, nodeList } from "@z8x/core/node-format";
+import {
+  type AnyNode,
+  BusyError,
+  nodeList,
+  PermanentError,
+} from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
 import { pause, until } from "./engine/setup";
@@ -81,6 +86,37 @@ test("a wait of five days outlives the worker and a deploy that changed the code
     attempts: 1,
     waitedFor: "time",
   });
+});
+
+test("a step that failed before the worker changed still makes the run a failure", async () => {
+  const w = await publishReal(
+    t.db(),
+    await t.workspace(),
+    [
+      send("page", { id: "@<order.body.number>@" }),
+      ["sleep", "wait", { mode: "for", amount: 5, unit: "days" }],
+      [
+        "nothing",
+        "condition",
+        { value: "@<order.body.number>@", operator: "is_empty" },
+      ],
+      send("tell", { id: "@<order.body.number>@" }),
+    ],
+    ["order > page", "order > sleep", "sleep > nothing", "nothing:true > tell"],
+  );
+  const refuse = () => {
+    throw new PermanentError("Not found");
+  };
+  const runId = await t.start(w, orders(2));
+  t.work(refuse);
+  await t.settled([runId]);
+  expect(await t.step(runId, "page")).toMatchObject({ status: "failed" });
+  await t.stopWorkers();
+
+  t.work(refuse);
+  await t.wakeNow(runId);
+  await t.ended(runId);
+  expect((await t.run(runId)).status).toBe("failed");
 });
 
 test("the time that a run waits does not count as time it works", async () => {
