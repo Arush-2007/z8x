@@ -22,9 +22,9 @@ services:
     image: caddy:2.11-alpine
     ports: ["0.0.0.0:80:80", "0.0.0.0:443:443", "0.0.0.0:443:443/udp"]
     environment: { DOMAIN: "${DOMAIN:?}" }
-    # `manage.sh` puts the file of a version there once that version works.
+    # `manage.sh` puts the file of a version there once that version works, and
+    # beside it the name of the web app that gets the visits.
     volumes: ["./caddy:/etc/caddy:ro", "caddy-data:/data"]
-    networks: [inside, visitors]
 
   web:
     <<: [*every-program, *database-certificate]
@@ -122,11 +122,6 @@ services:
 
 networks:
   inside:
-  # Between Caddy and the web apps that are healthy. `manage.sh` lets each one in
-  # then, under the name `healthy-web`. A network without a way out leaves the
-  # connections alone that a web app has already.
-  visitors:
-    internal: true
 
 volumes:
   caddy-data:

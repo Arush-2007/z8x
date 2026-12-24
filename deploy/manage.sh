@@ -162,7 +162,15 @@ update_tables() { # <version>
   with_version "$1" run --rm migrate
 }
 
-# The new web app answers before the old one stops, so visitors notice nothing.
+# In one move, because Caddy reads the name for every visit. On a full disk `echo`
+# fails and the old name stays, but `docker inspect` would say nothing.
+send_visits_to() { # <web app>
+  local name
+  name=$(docker inspect --format '{{slice .Name 1}}' "$1") &&
+    echo "$name" >caddy/web.new && mv caddy/web.new caddy/web
+}
+
+# The new web app gets the visits before the old one stops, so visitors notice nothing.
 start_web() { # <version>
   say "Starting the web app"
   local old new
@@ -173,15 +181,13 @@ start_web() { # <version>
     --scale "web=$((${#old[@]} + 1))" web || return 1
   new=$(with_version "$1" ps --all --quiet web | grep -vxF "$(printf '%s\n' "${old[@]:-none}")") ||
     return 1
-  if ! wait_until 90 is_decided "$new" || ! is_healthy "$new" ||
-    # Caddy sends visitors to everything with this name. A new one has it only from here on.
-    ! docker network connect --alias healthy-web z8x_visitors "$new"; then
+  if ! wait_until 90 is_decided "$new" || ! is_healthy "$new" || ! send_visits_to "$new"; then
     docker logs --tail 100 "$new"
     docker rm --force "$new"
     return 1
   fi
   if [ ${#old[@]} -gt 0 ]; then
-    # Caddy looks for the web apps every second.
+    # For a visit that Caddy is just handing over. One that has begun is finished.
     sleep 2
     docker stop "${old[@]}" && docker rm "${old[@]}"
   fi
@@ -220,9 +226,7 @@ start_rest() { # <version>
 }
 
 start() { # <version>
-  # Caddy joins it later than the web app, and Docker makes it for whoever is first.
-  with_version "$1" create --no-recreate caddy &&
-    start_web "$1" && start_worker "$1" && start_rest "$1"
+  start_web "$1" && start_worker "$1" && start_rest "$1"
 }
 
 name_of() { basename "$(readlink "$1" 2>/dev/null)" 2>/dev/null || true; } # <current or previous>

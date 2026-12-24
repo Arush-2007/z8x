@@ -14,7 +14,7 @@ visitors=""
 remove_server() {
   docker ps --all --quiet --filter label=com.docker.compose.project=z8x |
     xargs --no-run-if-empty docker rm --force >/dev/null 2>&1 || true
-  docker network rm z8x_inside z8x_visitors >/dev/null 2>&1 || true
+  docker network rm z8x_inside >/dev/null 2>&1 || true
   docker volume rm z8x_caddy-data >/dev/null 2>&1 || true
 }
 stop() {
@@ -48,6 +48,9 @@ FILES=(compose.yaml manage.sh settings.example caddy backup)
 bring_files() { # <version>, as deploy.yml brings them
   mkdir -p "versions/$1"
   tar --create --directory "$deploy" "${FILES[@]}" | tar --extract --directory "versions/$1"
+  # Some of GitHub's computers use port 443 themselves, at another address. So Caddy
+  # gets only the two addresses that this test uses, and not every one as on a server.
+  sed -i 's/"0\.0\.0\.0:\([^"]*\)"/"127.0.0.1:\1", "10.99.0.1:\1"/g' "versions/$1/compose.yaml"
 }
 new_server() { # <folder>, as setup-server.sh leaves it
   mkdir "$1"
@@ -57,6 +60,15 @@ new_server() { # <folder>, as setup-server.sh leaves it
 }
 chmod a+rx "$folder"
 new_server "$folder/server"
+
+# Visitors come over a network, as on a server. For a request from the computer
+# itself, Docker hides where it came from.
+sudo ip netns add z8x-visitors
+sudo ip link add z8x-visitors type veth peer name street netns z8x-visitors
+sudo ip address add 10.99.0.1/24 dev z8x-visitors
+sudo ip link set z8x-visitors up
+sudo ip -n z8x-visitors link set street up
+for n in 2 3; do sudo ip -n z8x-visitors address add "10.99.0.$n/24" dev street; done
 
 echo "A host for the database and the files"
 mkdir tls
@@ -109,7 +121,11 @@ instead() { # <program> <version> <Dockerfile lines...>
   printf 'FROM z8x-test/%s\n%s\n' "$1" "$3" | docker build --quiet --tag "z8x-$1:$2" - >/dev/null
 }
 release() { "versions/$1/manage.sh" release "$1"; } # <version>
-details() { tail -n "${1:-60}" deploys.log; }
+details() {
+  tail -n "${1:-60}" deploys.log
+  ! grep -q "address already in use" <(tail -n 5 deploys.log) ||
+    sudo ss --all --tcp --udp --numeric --processes 'sport = :80 or sport = :443'
+}
 query() { docker exec z8x-test-db psql -U postgres -d "$1" -tAc "$2"; }
 bring v1
 
@@ -149,15 +165,6 @@ mv right.env settings.env
 release v1 >log 2>&1 || wrong "$(details)"
 ok "The first version runs"
 
-# Visitors come over a network, as on a server. For a request from the computer
-# itself, Docker hides where it came from.
-sudo ip netns add z8x-visitors
-sudo ip link add z8x-visitors type veth peer name street netns z8x-visitors
-sudo ip address add 10.99.0.1/24 dev z8x-visitors
-sudo ip link set z8x-visitors up
-sudo ip -n z8x-visitors link set street up
-for n in 2 3; do sudo ip -n z8x-visitors address add "10.99.0.$n/24" dev street; done
-
 ask() { # <host> <path> <curl arguments...>
   sudo ip netns exec z8x-visitors curl --silent --cacert "$CURL_CA_FILE" \
     --interface "${FROM:-10.99.0.2}" --resolve "$1:443:10.99.0.1" --max-time 30 \
@@ -171,7 +178,7 @@ same "inbox has no website" "$(ask inbox.localhost /login)" 404
 same "The domain itself leads to the app" "$(ask localhost /)" 302
 same "Nobody signs in at hooks" "$(ask hooks.localhost /api/auth/sign-in/email --json '{}')" 404
 same "Only Caddy has open ports" \
-  "$(docker ps --filter label=com.docker.compose.project=z8x --format '{{.Names}} {{.Ports}}' | grep -c 0.0.0.0)" 1
+  "$(docker ps --filter label=com.docker.compose.project=z8x --format '{{.Names}} {{.Ports}}' | grep -c -e '->')" 1
 same "The web app does not know the keys of the files" \
   "$(docker exec z8x-web-1 env | grep -cE 'FILES|BACKUP|RESEND' || true)" 0
 same "The worker does not know the keys of the website" \
