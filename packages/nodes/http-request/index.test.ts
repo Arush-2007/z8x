@@ -1,3 +1,4 @@
+import type { Connection } from "@z8x/core/contracts";
 import {
   AnswerTooLargeError,
   BusyError,
@@ -14,7 +15,14 @@ type Request = Parameters<Send>[0];
 
 const ok = { status: 200, headers: {}, body: { ok: true } };
 
-async function run(send: Send, ...settings: object[]) {
+const run = (send: Send, ...settings: object[]) =>
+  runWith(null, send, ...settings);
+
+async function runWith(
+  connection: Connection | null,
+  send: Send,
+  ...settings: object[]
+) {
   const result = await httpRequest.run?.({
     items: inputItems(
       settings.map((given, index) => ({
@@ -26,7 +34,7 @@ async function run(send: Send, ...settings: object[]) {
         key: `key-${index}`,
       })),
     ),
-    connection: null,
+    connection,
     tools: { http: { send } } as NodeTools,
     resumed: null,
   });
@@ -201,4 +209,36 @@ test("one failing item leaves the others alone", async () => {
   );
   expect(items.map((item) => "error" in item)).toEqual([false, true, false]);
   expect(items.map(({ from }) => from)).toEqual([[0], [1], [2]]);
+});
+
+test("a failure goes on by a way of its own when the step asks for it", async () => {
+  const get = (path: string) => ({
+    method: "GET",
+    url: `https://example.com/${path}`,
+    goOnIfFailed: true,
+  });
+  const send: Send = async ({ url }) => {
+    if (url.endsWith("gone")) return { status: 404, headers: {}, body: "Gone" };
+    if (url.endsWith("down")) return { status: 503, headers: {}, body: "" };
+    if (url.endsWith("silent")) throw new NoAnswerError("No answer");
+    if (url.endsWith("busy")) throw new BusyError("busy", 1_000);
+    return ok;
+  };
+  const paths = ["fine", "gone", "down", "silent", "busy"].map(get);
+  expect(await run(send, ...paths)).toMatchObject([
+    { branch: "answered", data: { status: 200 } },
+    { branch: "failed", data: { status: 404, body: "Gone" } },
+    { branch: "failed", data: { status: 503 } },
+    { branch: "failed", data: { status: 0, body: "No answer" } },
+    { branch: "failed", data: { status: 429, body: "busy" } },
+  ]);
+  // These are asked again later. With a login, it may be our own limit.
+  const busy = { error: { message: "busy" } };
+  const post = { ...get("busy"), method: "POST" };
+  expect(await run(send, post)).toMatchObject([busy]);
+  const login = { id: "1", app: "web-login" } as Connection;
+  expect(await runWith(login, send, get("busy"))).toMatchObject([busy]);
+  // Somebody has to look whether this one arrived.
+  const [sent] = await run(send, { ...get("silent"), method: "POST" });
+  expect(sent).toMatchObject({ error: { message: "No answer" } });
 });
