@@ -2,6 +2,7 @@ import type { JsonObject } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import {
   AnswerTooLargeError,
+  BusyError,
   defineNode,
   failureOf,
   NoAnswerError,
@@ -151,7 +152,7 @@ const input = z
         shown({
           title: "Go on when a request fails",
           description:
-            "The step then has two ways out, Answered and Failed. Use it to note or count what failed. A request that goes on by Failed is not tried again in this run.",
+            "The step then has two ways out, Answered and Failed. Use it to note or count what failed. A request that may have arrived still asks you, and a refused login still pauses the run. A request that goes on by Failed is not tried again in this run.",
           field: { kind: "yes-no", group: "More options" },
         }),
       ),
@@ -192,7 +193,7 @@ export default defineNode({
   ifUnsure: "ask",
   branches: (settings) => Object.keys(waysOut(settings)),
   branchNames: waysOut,
-  run: async ({ items, tools }) => ({
+  run: async ({ items, connection, tools }) => ({
     items: await Promise.all(
       items.map(async (item) => {
         const { goOnIfFailed } = item.input;
@@ -200,7 +201,12 @@ export default defineNode({
         if (!problem) {
           return item.output(answer, goOnIfFailed ? { branch: ANSWERED } : {});
         }
-        return goOnIfFailed && isCertain(problem)
+        const isCertain =
+          isRefusal(problem) ||
+          (problem instanceof BusyError &&
+            item.input.method === "GET" &&
+            connection === null);
+        return goOnIfFailed && isCertain
           ? item.output(answer, { branch: FAILED })
           : // The others may have been sent, so one failure must not fail them.
             item.fail(problem);
@@ -210,10 +216,12 @@ export default defineNode({
 });
 
 /**
- * Whether the app has surely not done it. In doubt a person must look, a login
- * that ended is renewed, and an app that is busy is asked again later.
+ * Whether the app has surely not done it. In doubt a person must look, and a login
+ * that ended is renewed. An app that is busy is asked again later, except for a
+ * page that is only read: the next run reads it again, and nobody waits for it.
+ * With a login, being busy may also be our own limit, which says nothing of the app.
  */
-const isCertain = (problem: NodeError) =>
+const isRefusal = (problem: NodeError) =>
   ["permanent", "temporary"].includes(failureOf(problem, "write").kind);
 
 /** What the step gives, and why it is a failure if it is one. */
@@ -226,7 +234,8 @@ async function send(settings: Input, http: NodeTools["http"]) {
     return { status, headers: others, body, problem };
   } catch (error) {
     if (!(error instanceof NodeError)) throw error;
-    return { status: 0, headers: {}, body: error.message, problem: error };
+    const status = error instanceof BusyError ? 429 : 0;
+    return { status, headers: {}, body: error.message, problem: error };
   }
 }
 
