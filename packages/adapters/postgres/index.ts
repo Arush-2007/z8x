@@ -1,6 +1,6 @@
 /**
  * Tables and queries, for both programs. The stores that only the worker uses are
- * in `connections` and `runs`.
+ * in `connections` and `runs`, and what only the owner's commands use in `owner`.
  */
 export * from "./address";
 export * from "./approvals";
@@ -13,6 +13,7 @@ export * from "./kept-events";
 export * from "./members";
 export * from "./notices";
 export * from "./pausing";
+export * from "./payments";
 export * from "./plans";
 export * from "./run-answers";
 export * from "./run-history";

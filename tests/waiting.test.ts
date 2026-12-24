@@ -399,6 +399,7 @@ test("a step after an approval is tried again without asking again", async () =>
   const again = await runAgain(t.db(), {
     workspaceId: scope.workspaceId,
     runId,
+    nodes,
   });
   if (again?.result !== "started") throw new Error("It can run again");
   await t.settled([again.runId]);

@@ -3,6 +3,7 @@ import { postgresMemory, savedKey } from "@z8x/adapters/postgres/memory";
 import type { JsonObject } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { BusyError, PermanentError } from "@z8x/core/node-format";
+import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
 import { until } from "./engine/setup";
 import { publishReal, type Step } from "./real-workflow";
@@ -126,7 +127,7 @@ test("running a failed run again passes on what that run saw, and no more", asyn
   expect(sent.splice(0)).toEqual(["tell | c"]);
 
   const again = async (runId: string) => {
-    const started = await runAgain(t.db(), { workspaceId, runId });
+    const started = await runAgain(t.db(), { workspaceId, runId, nodes });
     if (started?.result !== "started") throw new Error("It can run again");
     await t.ended(started.runId);
     return started.runId;
@@ -197,7 +198,7 @@ test("runs of one split skip what another one of them has seen", async () => {
   expect(sent.splice(0)).toEqual(["tell | a", "tell | b"]);
 
   // Again, the first “a” passes and the second one is a repeat.
-  const again = await runAgain(t.db(), { workspaceId, runId: first });
+  const again = await runAgain(t.db(), { workspaceId, runId: first, nodes });
   if (again?.result !== "started") throw new Error("It can run again");
   await ended(again.runId);
   expect(sent).toEqual(["tell | a", "tell | b"]);

@@ -15,6 +15,7 @@ import { triggersOf } from "@z8x/core/triggers";
 import type { Database } from "./client";
 import { readLoginsOf } from "./connections/saved";
 import { Prisma } from "./generated/client";
+import { readPlan } from "./plans";
 import { addRunByHand, idOf, type StartAnswer } from "./runs-by-hand";
 import { jsonFor } from "./triggers/json";
 import { OutdatedError, saveWorkflowVersion } from "./workflow-versions";
@@ -146,7 +147,8 @@ export async function publishDraft(
 
 /**
  * Runs the draft as it is, without publishing it: saves a private version and
- * starts it at a manual trigger. It also runs while the workflow is paused.
+ * starts it at a manual trigger. It also runs while the workflow is paused, but
+ * not once the plan has ended.
  */
 export async function startTestRun(
   database: Database,
@@ -186,6 +188,7 @@ export async function startTestRun(
     versionId: version.id,
     startNode: trigger.id,
     triggerData: sql`'[{}]'::jsonb`,
+    nodes,
   });
 }
 
@@ -200,11 +203,13 @@ async function prepareDraft(
   if (saved.revision !== revision) {
     return { result: "outdated", revision: saved.revision };
   }
-  const logins = await readLoginsOf(database, {
-    workspaceId: scope.workspaceId,
-    steps: saved.draft.steps,
-  });
-  const { problems: found } = checkDraft(saved.draft, nodes, logins);
+  const { workspaceId } = scope;
+  const { steps } = saved.draft;
+  const [logins, plan] = await Promise.all([
+    readLoginsOf(database, { workspaceId, steps }),
+    readPlan(database, { workspaceId }),
+  ]);
+  const { problems: found } = checkDraft(saved.draft, nodes, logins, plan);
   const problems = found.filter(stopsPublishing);
   if (problems.length > 0) return { result: "refused", problems };
   return { document: prepareVersion(saved.draft, nodes) };

@@ -141,6 +141,15 @@ describe("a page that comes again", () => {
     expect(session.isNewerThan(pageOf({ revision: 4 }))).toBe(false);
   });
 
+  it("a plan that goes on again changes nothing about a pause", () => {
+    const pausedAt = new Date();
+    const planEnd = { at: new Date(), timeZone: "UTC" };
+    const pause = { pausedAt, pauseReason: "person", planEnd };
+    const session = new EditorSession(pageOf({ pause }));
+    session.showPlanEnd(null);
+    expect(session.pause.get()).toEqual({ ...pause, planEnd: null });
+  });
+
   it("takes over a new name and a pause", () => {
     const session = new EditorSession(pageOf());
     const pause = {
