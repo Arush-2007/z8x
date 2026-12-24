@@ -140,9 +140,12 @@ update_tables() { # <version>
   with_version "$1" run --rm migrate
 }
 
-# In one move, because Caddy reads the name for every visit.
+# In one move, because Caddy reads the name for every visit. On a full disk `echo`
+# fails and the old name stays, but `docker inspect` would say nothing.
 send_visits_to() { # <web app>
-  docker inspect --format '{{slice .Name 1}}' "$1" >caddy/web.new && mv caddy/web.new caddy/web
+  local name
+  name=$(docker inspect --format '{{slice .Name 1}}' "$1") &&
+    echo "$name" >caddy/web.new && mv caddy/web.new caddy/web
 }
 
 # The new web app gets the visits before the old one stops, so visitors notice nothing.
