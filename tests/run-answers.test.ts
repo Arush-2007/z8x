@@ -11,6 +11,7 @@ import {
   NoAnswerError,
   SignInExpiredError,
 } from "@z8x/core/node-format";
+import { nodes } from "@z8x/nodes";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { type Answer, engineTest, numbers, sentNumber } from "./engine/setup";
 
@@ -202,7 +203,7 @@ test("nobody answers for another workspace", async () => {
   }
   expect(await tryAgain(database, other)).toBeNull();
   expect(await stopRun(database, other)).toBeNull();
-  expect(await runAgain(database, other)).toBeNull();
+  expect(await runAgain(database, { ...other, nodes })).toBeNull();
   expect((await t.run(p.runId)).status).toBe("paused");
 });
 

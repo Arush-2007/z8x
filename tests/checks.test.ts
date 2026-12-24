@@ -362,7 +362,7 @@ test("a change is not held up by a dead worker, or by a write to another app", a
 });
 
 test("an account that watches much is looked at less often", async () => {
-  const sheet = await makeSheet({ plan: "paid" });
+  const sheet = await makeSheet({ plan: "ai-own-key" });
   await sheet.publish();
   startLoop(database(), nodes);
   await sheet.look();
@@ -608,7 +608,7 @@ test("a worker that lost its check saves nothing", async () => {
 });
 
 test("a look that fails is saved, waits longer, and loses no change", async () => {
-  const sheet = await makeSheet({ plan: "paid" });
+  const sheet = await makeSheet({ plan: "ai-own-key" });
   const scope = await sheet.publish();
   startLoop(database(), nodes);
   await sheet.look();

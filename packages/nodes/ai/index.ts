@@ -97,6 +97,7 @@ export default defineNode({
   description: "Generate text with OpenAI, Anthropic, or Gemini",
   icon: "brain-circuit",
   connection: { app: "ai" },
+  usesAi: true,
   input,
   output: z.object({
     text: z.string().meta(shown({ title: "AI output" })),

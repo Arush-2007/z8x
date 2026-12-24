@@ -190,7 +190,8 @@ export default defineNode({
     body: z.json().meta(shown({ title: "Response body" })),
   }),
   sideEffect: "write",
-  ifUnsure: "ask",
+  // Reading a page twice is harmless.
+  ifUnsure: ({ method }) => (method === "GET" ? "resend" : "ask"),
   branches: (settings) => Object.keys(waysOut(settings)),
   branchNames: waysOut,
   run: async ({ items, connection, tools }) => ({

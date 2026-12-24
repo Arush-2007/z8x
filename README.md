@@ -72,7 +72,7 @@ It makes new secrets at every start, so you sign in again each time, and webhook
 - `KMS_KEY_ARN`, the key in AWS that locks the logins people save. In AWS, the web app may only do `kms:GenerateDataKey` with it, so it can save a login and never read one. The worker may also do `kms:Decrypt`.
 - `SIGN_UP_EMAILS`, who may sign up.
 
-The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either.
+The worker does not start without `BETTER_AUTH_URL`. Unless that is on `localhost` or `127.0.0.1`, it does not start without `RESEND_API_KEY` and `EMAIL_FROM` either, nor without `FILES_BUCKET` and the settings beside it, where large results are kept.
 
 This makes a real secret:
 
@@ -100,6 +100,17 @@ A Send Email step asks for one more permission, `https://www.googleapis.com/auth
 2. Under "Audience", publish the app. While it is in "Testing", only people on a list can connect, and [every login ends after 7 days](https://support.google.com/cloud/answer/15549945).
 3. Ask Google to [verify the app](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification). That needs a domain of our own, a home page and a privacy policy on it, and a video that shows the step. It takes up to 10 days. Until then, people who connect at a Send Email step see the warning "Google hasn't verified this app", and at most 100 people can ever allow it.
 
+## Plans and payments
+
+A new customer gets a free trial of 14 days. After that, their workflows wait until they have paid. `packages/core/limits` holds what each plan has. Prices are not in the code: write them into `HOW_TO_PAY`, which the page Settings > Plan shows, together with how to pay.
+
+Two commands change the plan of a customer. Both ask one question after another, show what they will do, and save it only after `yes`. They name the database first. On the server, they are `./manage.sh payment:add` and `./manage.sh plan:set`, because nothing else can reach its database.
+
+- `npm run payment:add` enters a payment that a customer made to you. It gives them the plan at once and moves its end, with 4 days more than they paid for. What the plan still had is added to it. Runs that were held go on by themselves. If you type the number of the payment, such as the UPI reference, the same one can never be entered twice, also with other spaces or capital letters.
+- `npm run plan:set` sets a plan and its last day without a payment, or takes the end away. Use it for a workspace of our own, which should never end, and to correct the end after a wrong payment: the next payment follows the end that you set.
+
+Workspaces from before there were plans are on Basic without an end, so they never stop, and they cannot publish a workflow with an AI step. `npm run plan:set` changes that too.
+
 ## Emails
 
 The worker sends every email through [Resend](https://resend.com). The free plan sends 100 a day and 3,000 a month. To set it up, once, before going live:
@@ -110,6 +121,10 @@ The worker sends every email through [Resend](https://resend.com). The free plan
 4. Set `EMAIL_FROM` to a name and an address on that domain, such as `Guideboard <hello@example.com>`.
 
 Every email is first a row in the table `emails`, so none is lost when Resend or the worker is down. If one does not arrive, its row says why in `error`.
+
+## The server
+
+[deploy/README.md](deploy/README.md) says how to set up a server, deploy to it and put a backup back.
 
 ## Tests
 

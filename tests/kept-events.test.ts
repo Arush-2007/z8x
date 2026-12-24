@@ -12,6 +12,7 @@ import {
   triggerStore,
 } from "@z8x/adapters/postgres";
 import { limits } from "@z8x/core/limits";
+import { nodes } from "@z8x/nodes";
 import { beforeEach, expect, test } from "vitest";
 import { testDatabase } from "./database";
 import {
@@ -302,7 +303,9 @@ test("a kept event is not the latest run, a sample, or something to run again", 
   const [run] = await runsOf(db(), form);
   expect(await readRunProgress(db(), { workspaceId, workflowId })).toBeNull();
   expect((await readSamples(db(), form, ["form"]))?.size).toBe(0);
-  expect(await runAgain(db(), { workspaceId, runId: run?.id ?? "" })).toEqual({
+  expect(
+    await runAgain(db(), { workspaceId, runId: run?.id ?? "", nodes }),
+  ).toEqual({
     result: "kept",
   });
   expect(await statuses(form)).toEqual(["kept"]);

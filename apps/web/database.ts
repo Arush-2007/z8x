@@ -4,11 +4,14 @@ import {
   databaseUrl,
 } from "@z8x/adapters/postgres";
 
+/** The web app's queries are short, and small databases allow about 20 in all. */
+const CONNECTIONS = 4;
+
 let connected: Database | undefined;
 
 /** One pool of connections for the whole web app, opened by the first request. */
 export function database(): Database {
-  connected ??= connectDatabase(databaseAddress());
+  connected ??= connectDatabase(databaseAddress(), CONNECTIONS);
   return connected;
 }
 

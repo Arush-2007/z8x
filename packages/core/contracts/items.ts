@@ -47,4 +47,5 @@ export const ANSWER_LOST = "answer-lost";
 export type SavedOutput =
   | { kind: "full"; items: JsonObject[] }
   | { kind: "sample"; items: JsonObject[]; count: number }
-  | { kind: "file"; key: string; count: number };
+  /** `bytes` is missing in rows from before it was saved. */
+  | { kind: "file"; key: string; count: number; bytes?: number };
