@@ -57,7 +57,7 @@ ${workspace.name} (${workspace.people.join(", ")})
   Then:    ${stateOf({ plan, paidUntil: period.paidUntil }, workspace)}${period.paidUntil ? `, with ${limits.daysOfGrace} days of grace` : ""}`);
   if (!period.paidUntil) {
     say(
-      "  Note: this workspace has a plan without an end, and this payment does not give it one. Use npm run plan:set for that.",
+      "  Note: this workspace has a plan without an end, and this payment does not give it one. Use plan:set for that.",
     );
   }
   await warnAboutPlan(terminal, database, workspace, plan);

@@ -1,0 +1,62 @@
+# The settings of the server. `manage.sh settings` copies this file to
+# `settings.env` and makes the three secrets. Write each value between the single
+# quotes. After a change, run `manage.sh restart`.
+#
+# Keep a copy of the finished file in a password manager. Without it, a new server
+# cannot read what customers saved here. Never send it in a chat or an email.
+
+# Without "app." or "https://". People open app.<domain>, and webhooks go to
+# hooks.<domain> and inbox.<domain>. All of them, <domain> itself and www.<domain>
+# need an A record with the address of this server, and no AAAA record.
+DOMAIN=''
+
+# Changing the first one means that every customer has to set up their webhooks
+# again. Changing the second one signs everybody out.
+WEBHOOK_SECRET_KEY=''
+BETTER_AUTH_SECRET=''
+
+# Who may sign up: email addresses with commas between them, or * for everyone.
+SIGN_UP_EMAILS=''
+
+# What customers see at Settings > Plan under "How to pay", such as the prices and
+# your UPI address. It may have several lines, but no single quote. Without it, they are
+# told to ask you.
+HOW_TO_PAY=''
+
+# The database: postgresql://user:password@host:port/name, and nothing after the
+# name. The certificate that the host gives with it goes into database-ca.crt.
+DATABASE_URL=''
+
+# https://resend.com. EMAIL_FROM is such as Guideboard <hello@example.com>.
+RESEND_API_KEY=''
+EMAIL_FROM=''
+
+# The same as on a developer's computer, but of an app for this domain. May be empty.
+GOOGLE_CLIENT_ID=''
+GOOGLE_CLIENT_SECRET=''
+GOOGLE_PICKER_KEY=''
+GITHUB_CLIENT_ID=''
+GITHUB_CLIENT_SECRET=''
+
+# The key in AWS that locks saved logins.
+KMS_KEY_ARN=''
+
+# A private bucket for large results. The endpoint is empty for S3 in AWS.
+FILES_BUCKET=''
+FILES_REGION=''
+FILES_ENDPOINT=''
+FILES_KEY_ID=''
+FILES_SECRET_KEY=''
+
+# A private bucket for a copy of the database each night. Use another company than
+# the one with the server, so that a closed account does not take the copies too.
+BACKUP_BUCKET=''
+BACKUP_REGION=''
+BACKUP_ENDPOINT=''
+BACKUP_KEY_ID=''
+BACKUP_SECRET_KEY=''
+# Locks the copies. Without it nobody can read them, not even you.
+BACKUP_PASSWORD=''
+# An address of https://healthchecks.io. It hears from every backup that worked, and
+# writes an email when one is missing. May be empty.
+BACKUP_PING_URL=''

@@ -56,11 +56,12 @@ packages/adapters/keys        Seals logins. The part that opens them is only for
 packages/adapters/local       Files on disk, and the key for logins on a developer's computer
 packages/adapters/http        The web client that every node uses
 packages/adapters/sandbox     Runs customer code on threads of its own
-packages/adapters/aws         The key for logins in production (KMS)
+packages/adapters/aws         The key for logins in production (KMS), and files in S3 or a host like it
 packages/adapters/resend      Sends the emails
 packages/adapters/google      Empty until its adapter is built. What the browser asks Google is in apps/web/editor/panel/google
 packages/nodes/<type>         One node. The folder's name is the node's type
 packages/nodes/shared/<app>   Code that several nodes of one app use. No node
+deploy                        The server: its programs, settings, deploys and backups
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
 scripts/start.ts              Starts the built web app and worker on this computer
 scripts/owner                 The owner's commands for plans and payments
@@ -79,6 +80,7 @@ Other tests sit next to the code they test, as `*.test.ts`.
 | Make a new migration                                      | `npm run migrate:new -w @z8x/adapters -- <name>`                 |
 | Run the production version on this computer, on port 3001 | `npm start`                                                      |
 | Check everything CI checks                                | `npm run lint && npm run typecheck && npm test && npm run build` |
+| Try the deploy on a computer with Linux and Docker        | `deploy/build.sh test && deploy/test.sh`                         |
 | Fix formatting                                            | `npm run format`                                                 |
 | Enter a payment that a customer made by hand              | `npm run payment:add`                                            |
 | Set a plan and its end without a payment                  | `npm run plan:set`                                               |
