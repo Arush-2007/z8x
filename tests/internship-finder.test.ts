@@ -11,45 +11,60 @@ import {
   TRIES_BEFORE_SKIPPING,
 } from "../scripts/internship-finder/workflows";
 import { engineTest } from "./engine/setup";
+import { FakeSheetFile } from "./google-setup";
 import { FakeGoogle } from "./google-sheets/fake-google";
-import { SHEET } from "./google-sheets/setup";
 
 const t = engineTest();
 beforeAll(t.findUrl);
 
-const TABS = ["Companies", "Posts", "Choices", "Students", "Applications"];
+/** What the script of the owner makes in Google, with the columns of each tab. */
+const made = new FakeSheetFile();
+made.run.setUp();
+const TABS = made.tabs.map(({ title }) => title);
+const row = (tab: string, values: Record<string, string>) =>
+  made.tab(tab).row(values);
+const settings = JSON.parse(made.tab("Links").rows().at(-1)?.[1] ?? "") as Omit<
+  Own,
+  "connectionId"
+>;
+
 const daysAgo = (days: number) =>
   new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 const dayAgo = (days: number) => daysAgo(days).slice(0, 10);
 
-const COMPANIES = [
-  ["Company", "Address", "Failed tries"],
-  ["Green", "https://boards.test/green", ""],
-  ["Lever", "https://boards.test/lever", ""],
-  ["Ash", "https://boards.test/ash", ""],
-  ["Smart", "https://boards.test/smart", ""],
-];
-const POSTS = [
-  ["Title", "Company", "City", "Link", "Day", "Last day", "Checked"],
-];
-const CHOICES = [
-  ["Question", "Choice", "Words"],
-  ["Roles", "Software", "software, developer, backend"],
-  ["Roles", "Data and AI", "data, machine learning, ai"],
-  ["Roles", "Any role", ""],
-  ["Cities", "Bengaluru", "bengaluru, bangalore"],
-  ["Cities", "Delhi NCR", "delhi, gurugram, noida"],
-  ["Cities", "Any city", ""],
-];
-const STUDENTS = [
-  ["Email Address", "Alerts", "Name", "Roles", "Cities", "Age", "Consent"],
-];
+const company = (name: string, tries = "") =>
+  row("Companies", {
+    Company: name,
+    Address: `https://boards.test/${name.toLowerCase()}`,
+    "Failed tries": tries,
+  });
+const COMPANIES = ["Green", "Lever", "Ash", "Smart"].map((name) =>
+  company(name),
+);
 const student = (
   name: string,
   roles: string,
   cities: string,
-  alerts = "Send me internships",
-) => [`${name}@example.com`, alerts, name, roles, cities, "Yes", "I agree"];
+  others: Record<string, string> = {},
+) =>
+  row("Students", {
+    Timestamp: daysAgo(10),
+    "Email address": `${name}@example.com`,
+    Alerts: "Send me internships",
+    Name: name,
+    Roles: roles,
+    Cities: cities,
+    Age: "I am 18 or older",
+    Consent: "I agree",
+    ...others,
+  });
+/** Whoever stops is asked nothing else. */
+const stopped = (name: string) =>
+  row("Students", {
+    Timestamp: daysAgo(1),
+    "Email address": `${name}@example.com`,
+    Alerts: "Stop all emails",
+  });
 
 /** Each list as its service writes it, with only the fields that are read. */
 const lists = (): Record<string, Json> => ({
@@ -135,10 +150,11 @@ async function start(
   pages: Record<string, Json> = {},
 ) {
   const google = new FakeGoogle({
-    [SHEET]: TABS.map((title, sheetId) => ({
-      sheetId,
-      title,
-      rows: structuredClone(sheets[title] ?? []),
+    [settings.spreadsheetId]: made.tabs.map((tab) => ({
+      sheetId: tab.id,
+      title: tab.title,
+      // The script has filled in the first row, and all of “Choices”.
+      rows: structuredClone([...tab.rows(), ...(sheets[tab.title] ?? [])]),
     })),
   });
   const mails: Mail[] = [];
@@ -170,15 +186,7 @@ async function start(
       )),
     },
   });
-  const draft = build({
-    connectionId,
-    spreadsheetId: SHEET,
-    tabs: Object.fromEntries(
-      TABS.map((name, id) => [name, String(id)]),
-    ) as Own["tabs"],
-    ownerEmail: "owner@example.com",
-    forms: { signUp: "https://forms.test/a", report: "https://forms.test/b" },
-  });
+  const draft = build({ ...settings, connectionId });
   const { id: workflowId } = await t.database().workflow.create({
     data: { workspaceId, name: "Finder", draft },
   });
@@ -199,7 +207,8 @@ async function start(
     mails,
     asked,
     pages,
-    rows: (name: string) => google.tab(SHEET, TABS.indexOf(name)).rows,
+    rows: (name: string) =>
+      google.tab(settings.spreadsheetId, made.tab(name).id).rows,
     async run() {
       const { id } = await t.database().run.create({
         data: {
@@ -248,9 +257,7 @@ const finder = (
     internshipFinder,
     {
       Companies: COMPANIES,
-      Posts: POSTS,
-      Choices: CHOICES,
-      Students: [...STUDENTS, ...students],
+      Students: students,
       ...sheets,
     },
     pages,
@@ -303,9 +310,9 @@ test("the last answer of a student counts, and stopping stops the emails", async
   const { run } = await finder([
     student("asha", "Software", "Bengaluru"),
     student("bala", "Any role", "Any city"),
-    student("asha", "", "", "Stop all emails"),
+    stopped("asha"),
     student("bala", "Data and AI", "Delhi NCR"),
-    ["eve@example.com", "Send me internships", "eve", "Any role", "", "", ""],
+    student("eve", "Any role", "Any city", { Consent: "" }),
   ]);
   const mails = await run();
   expect(mails.map(({ to }) => to)).toEqual(["bala@example.com"]);
@@ -313,22 +320,24 @@ test("the last answer of a student counts, and stopping stops the emails", async
 });
 
 test("posts that a person added are sent once somebody has checked them", async () => {
-  const post = (id: string, ...rest: string[]) => [
-    "Data Intern",
-    "Big Co",
-    "Bengaluru",
-    `https://big.test/${id}`,
-    ...rest,
-  ];
+  const post = (id: string, day: number, applyBy: string, checked: string) =>
+    row("Posts", {
+      Timestamp: daysAgo(day),
+      Title: "Data Intern",
+      Company: "Big Co",
+      City: "Bengaluru",
+      Link: `https://big.test/${id}`,
+      "Apply by": applyBy,
+      Checked: checked,
+    });
   const { run } = await finder(
     [student("asha", "Data and AI", "Bengaluru")],
     {
       Posts: [
-        ...POSTS,
-        post("checked", dayAgo(1), "2099-01-05", "Yes"),
-        post("unchecked", dayAgo(1), "", ""),
-        post("over", dayAgo(9), dayAgo(1), "yes"),
-        post("old", dayAgo(40), "", "yes"),
+        post("checked", 1, "2099-01-05", "Yes"),
+        post("unchecked", 1, "", ""),
+        post("over", 9, dayAgo(1), "yes"),
+        post("old", 40, "", "yes"),
       ],
     },
     { green: { jobs: [] } },
@@ -345,11 +354,7 @@ test("a company whose page is gone is left out after three days, and the others 
   const { run, asked, rows } = await finder(
     [student("asha", "Any role", "Any city")],
     {
-      Companies: [
-        ["Company", "Address", "Failed tries"],
-        ["Green", "https://boards.test/green", "2"],
-        ["Gone", "https://boards.test/gone", almost],
-      ],
+      Companies: [company("Green", "2"), company("Gone", almost)],
     },
   );
   const mails = await run();
@@ -369,21 +374,21 @@ test("a company whose page is gone is left out after three days, and the others 
 });
 
 test("the check-up reminds each student only of their own applications without an answer", async () => {
-  const report = (
-    who: string,
-    company: string,
-    status: string,
-    days: number,
-  ) => [`${who}@example.com`, company, "Intern", status, dayAgo(days)];
+  const report = (who: string, company: string, status: string, days: number) =>
+    row("Applications", {
+      Timestamp: daysAgo(days),
+      "Email address": `${who}@example.com`,
+      Company: company,
+      Role: "Intern",
+      Status: status,
+    });
   const { run } = await start(applicationCheckUp, {
     Students: [
-      ...STUDENTS,
       student("asha", "Any role", "Any city"),
       student("bala", "Any role", "Any city"),
-      student("gone", "", "", "Stop all emails"),
+      stopped("gone"),
     ],
     Applications: [
-      ["Email Address", "Company", "Role", "Status", "Day"],
       report("asha", "Acme", "Applied", 12),
       report("asha", "Fresh", "Applied", 2),
       report("asha", "Ancient", "Applied", 60),
@@ -404,4 +409,35 @@ test("the check-up reminds each student only of their own applications without a
     /1\. Delta, Intern\n {3}Applied .*, 30 days ago\n\n2\. Acme, Intern\n {3}Applied .*, 12 days ago/,
   );
   expect(mail?.body).not.toMatch(/Fresh|Ancient|Beta/i);
+});
+
+test("the script makes what the workflows need, and never touches a sheet in use", () => {
+  expect(TABS).toEqual([
+    "Companies",
+    "Choices",
+    "Students",
+    "Applications",
+    "Posts",
+    "Links",
+  ]);
+  expect(made.forms.every(({ isPublished }) => isPublished)).toBe(true);
+  expect(made.form("Internship alerts").collectsEmail).toBe(true);
+  expect(made.form("Tell us about an application").collectsEmail).toBe(true);
+  expect(() => made.run.setUp()).toThrow("not empty");
+});
+
+test("the sign-up form offers what the tab Choices holds", () => {
+  const file = new FakeSheetFile();
+  file.run.setUp();
+  const offered = (title: string) =>
+    file
+      .form("Internship alerts")
+      .questions.find((question) => question.title === title)?.choices;
+  expect(offered("Roles")).toContain("Data and AI");
+  expect(offered("Cities")).toContain("Any city");
+  file.tab("Choices").below.push(["Cities", "Kochi", "kochi, cochin"]);
+  file.run.updateChoices();
+  expect(offered("Cities")?.at(-1)).toBe("Kochi");
+  file.tab("Choices").below.push(["Cities", "Goa, Panaji", "goa"]);
+  expect(() => file.run.updateChoices()).toThrow("comma");
 });
