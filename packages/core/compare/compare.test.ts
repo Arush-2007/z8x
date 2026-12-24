@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { type Comparison, comparison, matches } from "./index";
+import { describe, expect, test, vi } from "vitest";
+import { ask, type Comparison, comparison, matches } from "./index";
 
 const is = (
   value: string,
@@ -123,6 +123,12 @@ describe("words", () => {
     expect(is("Any text", "has_word", ".*")).toBe(false);
   });
 
+  test("a letter that was typed in another way is the same", () => {
+    const one = "stage d'été";
+    expect(is(one.normalize("NFD"), "has_word", "été")).toBe(true);
+    expect(is(one, "has_word", "été".normalize("NFD"))).toBe(true);
+  });
+
   test("nothing has an empty word", () => {
     expect(is("hello", "has_word", "")).toBe(false);
     expect(is("hello", "has_word", " , ")).toBe(false);
@@ -136,6 +142,8 @@ describe("dates", () => {
     expect(is("12 Jan 2027", "before", "in 3 days")).toBe(true);
     expect(is("2027-01-10 23:00", "after", "today")).toBe(false);
     expect(is("2027-01-11", "after", "today")).toBe(true);
+    expect(is("today", "after", "2027-01-09")).toBe(true);
+    expect(is("2027-01-11", "before", "in 5000000 days")).toBe(true);
   });
 
   test("an empty date is neither before nor after", () => {
@@ -149,5 +157,18 @@ describe("dates", () => {
       "“03/01/2027” is not a date that can be read",
     );
     expect(() => is("2027-01-03", "after", "next week")).toThrow("“next week”");
+  });
+
+  test("a question about many values reads what it compares with once", () => {
+    const formatter = vi.spyOn(Intl, "DateTimeFormat");
+    const clock = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const isBefore = ask(
+      comparison.parse({ value: "", operator: "before", compareTo: "today" }),
+      "Asia/Colombo",
+    );
+    for (let day = 0; day < 1000; day++) isBefore("2027-01-01");
+    expect(formatter.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(clock.mock.calls.length).toBeLessThanOrEqual(1);
+    vi.restoreAllMocks();
   });
 });

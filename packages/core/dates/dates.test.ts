@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { compareDates, readMoment, withoutRelativeDay } from ".";
+import { compareDates, readDate, readMoment } from ".";
 
 test.each([
   ["2027-01-31 09:30", "Asia/Kolkata", "2027-01-31T04:00:00.000Z"],
@@ -10,6 +10,12 @@ test.each([
   ["1st September, 2027", "UTC", "2027-09-01T00:00:00.000Z"],
   ["5-Sept-2027", "UTC", "2027-09-05T00:00:00.000Z"],
   ["May 3, 2027", "UTC", "2027-05-03T00:00:00.000Z"],
+  // Google Sheets shows an hour without a 0.
+  ["2027-01-31 9:30:00", "UTC", "2027-01-31T09:30:00.000Z"],
+  ["31 Jan 2027 09:30", "UTC", "2027-01-31T09:30:00.000Z"],
+  ["Jan 31, 2027 9:30", "Asia/Kolkata", "2027-01-31T04:00:00.000Z"],
+  ["2027-1-5", "UTC", "2027-01-05T00:00:00.000Z"],
+  ["2027/01/31", "UTC", "2027-01-31T00:00:00.000Z"],
   // Another zone does not matter to a time that names its own.
   ["2027-01-31T09:30:00Z", "Asia/Kolkata", "2027-01-31T09:30:00.000Z"],
   [" 2027-01-31 09:30 +05:30 ", "UTC", "2027-01-31T04:00:00.000Z"],
@@ -32,14 +38,18 @@ test.each([
   "2027-02-30",
   "2027-13-01",
   "2027-01-31 25:00",
+  "2027-01/31",
+  "09:30",
 ])("does not guess what “%s” means", (text) => {
   expect(readMoment(text, "UTC")).toBeNull();
 });
 
 test("two times are compared exactly, and anything else by its day", () => {
   const compare = (a: string, b: string) => {
-    const apart = compareDates(a, b, "Asia/Kolkata");
-    return apart === null ? null : Math.sign(apart);
+    const [first, second] = [a, b].map((text) =>
+      readDate(text, "Asia/Kolkata", new Date()),
+    );
+    return first && second ? Math.sign(compareDates(first, second)) : null;
   };
   expect(compare("2027-01-31 09:00", "2027-01-31 10:00")).toBe(-1);
   expect(compare("2027-01-31 09:00", "2027-01-31T03:30:00Z")).toBe(0);
@@ -53,8 +63,10 @@ test("two times are compared exactly, and anything else by its day", () => {
 
 test("a day counted from today follows the calendar of the zone", () => {
   const now = new Date("2027-02-28T20:00:00Z");
-  const day = (text: string, zone = "Asia/Kolkata") =>
-    withoutRelativeDay(text, zone, now);
+  const day = (text: string, zone = "Asia/Kolkata") => {
+    const date = readDate(text, zone, now);
+    return date && new Date(date.day).toISOString().slice(0, 10);
+  };
   expect(day("today")).toBe("2027-03-01");
   expect(day("today", "UTC")).toBe("2027-02-28");
   expect(day(" Tomorrow ")).toBe("2027-03-02");
@@ -62,7 +74,7 @@ test("a day counted from today follows the calendar of the zone", () => {
   expect(day("7 days ago")).toBe("2027-02-22");
   expect(day("1 day ago")).toBe("2027-02-28");
   expect(day("in 3 days")).toBe("2027-03-04");
-  for (const text of ["in 99999999999 days", "2027-01-31", "next week", ""]) {
-    expect(day(text)).toBe(text);
-  }
+  expect(day("2027-01-31")).toBe("2027-01-31");
+  expect(day("next week")).toBeNull();
+  expect(day("")).toBeNull();
 });

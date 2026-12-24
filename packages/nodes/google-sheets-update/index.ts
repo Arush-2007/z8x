@@ -15,7 +15,11 @@ import {
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange } from "../shared/google-sheets/places";
-import { type Conditions, rowsThatFit } from "../shared/google-sheets/rows";
+import {
+  type Conditions,
+  rowsThatFit,
+  rowTest,
+} from "../shared/google-sheets/rows";
 import {
   conditions,
   inConditions,
@@ -267,7 +271,7 @@ async function movedMeanwhile(
 ): Promise<Set<number>> {
   const fits = (table: Table, wanted: Conditions) => {
     try {
-      return rowsThatFit(table, wanted, timeZone).includes(0);
+      return rowTest(table, wanted, timeZone)(0);
     } catch (error) {
       // A date that cannot be read: it may be another row, and ours is written.
       if (error instanceof NodeError) return false;
@@ -328,9 +332,8 @@ function rowFor(
       throw new PermanentError("Row 1 holds the names of the columns");
     }
     if (index >= table.rows.length) return null;
-    return rowsThatFit(table, conditions, timeZone).includes(index)
-      ? index
-      : null;
+    // Only this row: a wrong date in another one does not matter.
+    return rowTest(table, conditions, timeZone)(index) ? index : null;
   }
   const found = rowsThatFit(table, conditions, timeZone);
   if (found.length > 1 && ifSeveral === "fail") {
