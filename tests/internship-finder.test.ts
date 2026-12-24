@@ -92,7 +92,7 @@ const lists = (): Record<string, Json> => ({
         title: "Backend Intern",
         absolute_url: "https://green.test/3",
         location: { name: "Bengaluru, India" },
-        first_published: daysAgo(75),
+        first_published: daysAgo(370),
       },
       {
         title: "Backend Intern",
@@ -312,6 +312,95 @@ test("each student gets one email with what fits, and never the same again", asy
   expect(none).toEqual([]);
   expect(dev?.to).toBe("dev@example.com");
   expect(linksIn(dev as Mail)).toHaveLength(3);
+});
+
+/** A list of Greenhouse with these titles, places and ages in days. */
+const greenhouse = (
+  ...jobs: [title: string, place: string, days: number][]
+) => ({
+  jobs: jobs.map(([title, name, days], index) => ({
+    title,
+    absolute_url: `https://green.test/${index}`,
+    location: { name },
+    first_published: daysAgo(days),
+  })),
+});
+
+test("one that was posted long ago is sent with a warning", async () => {
+  const { run } = await finder(
+    [student("asha", "Any role", "Any city")],
+    {},
+    {
+      green: greenhouse(
+        ["Old Intern", "Pune, India", 200],
+        ["New Intern", "Pune, India", 59],
+      ),
+    },
+  );
+  const [mail] = await run();
+  const lines = mail?.body.split("\n") ?? [];
+  const posted = lines.filter((line) => line.startsWith("   Posted"));
+  expect(posted[0]).toMatch(/\d{4}$/);
+  expect(posted[1]).toMatch(
+    /\. That is long ago, so check that it is still open$/,
+  );
+});
+
+test("trainees and apprentices count too, but not those who look after them", async () => {
+  const { run } = await finder(
+    [student("asha", "Any role", "Any city")],
+    {},
+    {
+      green: greenhouse(
+        ["Graduate Engineer Trainee", "Mysuru", 1],
+        ["Apprentice - Engineer", "Gift City", 2],
+        ["Software Co-op", "Trivandrum", 3],
+        ["Assistant Manager, Trainee Engagement", "Pune, India", 4],
+        ["Training Lead", "Pune, India", 5],
+      ),
+    },
+  );
+  const [mail] = await run();
+  expect(linksIn(mail as Mail)).toEqual(
+    [0, 1, 2].map((index) => `https://green.test/${index}`),
+  );
+});
+
+test("each company comes once with links to people who could refer the student", async () => {
+  const { run } = await finder(
+    [
+      student("asha", "Any role", "Any city", { College: " IIT  Delhi " }),
+      student("bala", "Any role", "Any city"),
+    ],
+    { Companies: [[...company("Green")].with(0, "Green's (India)")] },
+    {
+      green: greenhouse(
+        ["[Onsite] Software Engineer (CPD) - Winter Intern", "Pune, India", 1],
+        ["Summer Intern 2027", "Pune, India", 2],
+      ),
+    },
+  );
+  const [asha, bala] = await run();
+  const people = (mail?: Mail) =>
+    mail?.body
+      .split("\n")
+      .filter((line) => line.startsWith("   - "))
+      .map((line) => line.slice(5).split(": https://"))
+      .map(([what, link]) => [
+        what,
+        new URL(`https://${link}`).searchParams.get("keywords"),
+      ]);
+  expect(people(asha)).toEqual([
+    ["From your college", "Green's IIT Delhi"],
+    ["In this kind of work", "Green's Software Engineer"],
+    ["Recruiters", "Green's recruiter"],
+  ]);
+  expect(people(bala)).toEqual([
+    ["In this kind of work", "Green's Software Engineer"],
+    ["Recruiters", "Green's recruiter"],
+  ]);
+  // Gmail would end the link at the sign.
+  expect(asha?.body).toContain("keywords=Green%27s%20IIT%20Delhi\n");
 });
 
 test("the last answer of a student counts, and stopping stops the emails", async () => {

@@ -17,7 +17,7 @@ const CHOICES = [
   [
     "Roles",
     "Software",
-    "software, developer, sde, backend, back-end, back end, frontend, front-end, front end, full stack, full-stack, fullstack, web, mobile, android, ios, devops, cloud, infrastructure, qa, quality assurance, security, systems engineer, it intern, it support, tech support",
+    "software, developer, sde, backend, back-end, back end, frontend, front-end, front end, full stack, full-stack, fullstack, web, mobile, android, ios, devops, cloud, infrastructure, qa, quality assurance, security, threat, systems engineer, it intern, it support, tech support",
   ],
   [
     "Roles",
@@ -32,7 +32,7 @@ const CHOICES = [
   [
     "Roles",
     "Mechanical and civil",
-    "mechanical, civil, manufacturing, automotive, structural, cad, production, sustaining engineer",
+    "mechanical, civil, manufacturing, automotive, homologation, structural, cad, production, sustaining engineer",
   ],
   [
     "Roles",
@@ -47,7 +47,7 @@ const CHOICES = [
   [
     "Roles",
     "Finance",
-    "finance, financial, accounting, accounts, tax, audit, risk, treasury, investment, equity, banking",
+    "finance, financial, accounting, accounts, tax, audit, risk, treasury, investment, equity, banking, ca industrial, industrial trainee",
   ],
   [
     "Roles",
@@ -76,7 +76,7 @@ const CHOICES = [
   ],
   ["Cities", "Chennai", "chennai"],
   ["Cities", "Kolkata", "kolkata"],
-  ["Cities", "Ahmedabad", "ahmedabad, gandhinagar"],
+  ["Cities", "Ahmedabad", "ahmedabad, gandhinagar, gift city"],
   ["Cities", "Remote", "remote"],
   ["Cities", "Any city", ""],
 ];
@@ -87,6 +87,10 @@ const CHOICES = [
  */
 const COMPANIES = [
   ["100ms", "https://api.lever.co/v0/postings/100ms?mode=json"],
+  [
+    "AbbVie",
+    "https://api.smartrecruiters.com/v1/companies/AbbVie/postings?country=in&limit=100&q=intern",
+  ],
   ["Abnormal.ai", "https://api.ashbyhq.com/posting-api/job-board/abnormal.ai"],
   ["Acceldata", "https://api.lever.co/v0/postings/acceldata?mode=json"],
   [
@@ -97,8 +101,18 @@ const COMPANIES = [
   ["AiPrise", "https://api.ashbyhq.com/posting-api/job-board/aiprise"],
   ["Airbnb", "https://boards-api.greenhouse.io/v1/boards/airbnb/jobs"],
   [
+    "AlphaGrep Securities",
+    "https://boards-api.greenhouse.io/v1/boards/alphagrepsecurities/jobs",
+  ],
+  ["Anthropic", "https://boards-api.greenhouse.io/v1/boards/anthropic/jobs"],
+  [
     "Applus IDIADA",
     "https://api.smartrecruiters.com/v1/companies/ApplusIDIADA1/postings?country=in&limit=100&q=intern",
+  ],
+  ["Arcesium", "https://boards-api.greenhouse.io/v1/boards/arcesiumllc/jobs"],
+  [
+    "Arista Networks",
+    "https://api.smartrecruiters.com/v1/companies/AristaNetworks/postings?country=in&limit=100&q=intern",
   ],
   ["Atlan", "https://api.ashbyhq.com/posting-api/job-board/atlan"],
   ["Atlys", "https://api.ashbyhq.com/posting-api/job-board/atlys"],
@@ -107,6 +121,7 @@ const COMPANIES = [
     "https://api.smartrecruiters.com/v1/companies/BoschGroup/postings?country=in&limit=100&q=intern",
   ],
   ["C3 AI", "https://boards-api.greenhouse.io/v1/boards/c3iot/jobs"],
+  ["Celonis", "https://boards-api.greenhouse.io/v1/boards/celonis/jobs"],
   [
     "Cerebras Systems",
     "https://api.ashbyhq.com/posting-api/job-board/cerebras",
@@ -116,10 +131,17 @@ const COMPANIES = [
   ["CloudSEK", "https://boards-api.greenhouse.io/v1/boards/cloudsek/jobs"],
   ["Coinbase", "https://boards-api.greenhouse.io/v1/boards/coinbase/jobs"],
   ["Commure", "https://api.ashbyhq.com/posting-api/job-board/Commure"],
+  ["Commvault", "https://boards-api.greenhouse.io/v1/boards/commvault/jobs"],
+  [
+    "Continental",
+    "https://api.smartrecruiters.com/v1/companies/Continental/postings?country=in&limit=100&q=intern",
+  ],
   ["Coupang", "https://boards-api.greenhouse.io/v1/boards/coupang/jobs"],
   ["CRED", "https://api.lever.co/v0/postings/cred?mode=json"],
   ["CynLr", "https://api.ashbyhq.com/posting-api/job-board/cynlr"],
   ["Databricks", "https://boards-api.greenhouse.io/v1/boards/databricks/jobs"],
+  ["Datadog", "https://boards-api.greenhouse.io/v1/boards/datadog/jobs"],
+  ["DoorDash", "https://boards-api.greenhouse.io/v1/boards/doordashindia/jobs"],
   [
     "Dr Reddy's Laboratories",
     "https://api.smartrecruiters.com/v1/companies/DrReddysLaboratoriesLimited/postings?country=in&limit=100&q=intern",
@@ -128,8 +150,17 @@ const COMPANIES = [
   ["Druva", "https://boards-api.greenhouse.io/v1/boards/druva/jobs"],
   ["Duolingo", "https://boards-api.greenhouse.io/v1/boards/duolingo/jobs"],
   ["Elastic", "https://boards-api.greenhouse.io/v1/boards/elastic/jobs"],
+  ["ElevenLabs", "https://api.ashbyhq.com/posting-api/job-board/elevenlabs"],
+  [
+    "Endava",
+    "https://api.smartrecruiters.com/v1/companies/Endava/postings?country=in&limit=100&q=intern",
+  ],
   ["Enterpret", "https://boards-api.greenhouse.io/v1/boards/enterpret/jobs"],
   ["Eudia", "https://boards-api.greenhouse.io/v1/boards/eudia/jobs"],
+  [
+    "Eurofins",
+    "https://api.smartrecruiters.com/v1/companies/Eurofins/postings?country=in&limit=100&q=intern",
+  ],
   [
     "Everpure (Pure Storage)",
     "https://boards-api.greenhouse.io/v1/boards/purestorage/jobs",
@@ -142,6 +173,7 @@ const COMPANIES = [
   ["Fastly", "https://boards-api.greenhouse.io/v1/boards/fastly/jobs"],
   ["Figma", "https://boards-api.greenhouse.io/v1/boards/figma/jobs"],
   ["Fivetran", "https://boards-api.greenhouse.io/v1/boards/fivetran/jobs"],
+  ["FourKites", "https://boards-api.greenhouse.io/v1/boards/fourkites/jobs"],
   [
     "Freshworks",
     "https://api.smartrecruiters.com/v1/companies/Freshworks/postings?country=in&limit=100&q=intern",
@@ -153,10 +185,20 @@ const COMPANIES = [
     "Grab",
     "https://api.smartrecruiters.com/v1/companies/Grab/postings?country=in&limit=100&q=intern",
   ],
+  ["Graphcore", "https://boards-api.greenhouse.io/v1/boards/graphcore/jobs"],
+  [
+    "Graviton Research Capital",
+    "https://boards-api.greenhouse.io/v1/boards/gravitonresearchcapital/jobs",
+  ],
   ["Groww", "https://boards-api.greenhouse.io/v1/boards/groww/jobs"],
   ["HackerRank", "https://boards-api.greenhouse.io/v1/boards/hackerrank/jobs"],
+  ["Harness", "https://boards-api.greenhouse.io/v1/boards/harnessinc/jobs"],
   ["Hevo Data", "https://api.lever.co/v0/postings/hevodata?mode=json"],
   ["HighRadius", "https://boards-api.greenhouse.io/v1/boards/highradius/jobs"],
+  [
+    "Hudson River Trading",
+    "https://boards-api.greenhouse.io/v1/boards/wehrtyou/jobs",
+  ],
   ["IMC", "https://boards-api.greenhouse.io/v1/boards/imc/jobs"],
   ["InMobi", "https://boards-api.greenhouse.io/v1/boards/inmobi/jobs"],
   ["Instawork", "https://boards-api.greenhouse.io/v1/boards/instawork/jobs"],
@@ -164,15 +206,26 @@ const COMPANIES = [
     "Interview Kickstart",
     "https://api.ashbyhq.com/posting-api/job-board/interview-kickstart",
   ],
+  [
+    "Intuitive Surgical",
+    "https://api.smartrecruiters.com/v1/companies/Intuitive/postings?country=in&limit=100&q=intern",
+  ],
+  [
+    "Jump Trading",
+    "https://boards-api.greenhouse.io/v1/boards/jumptrading/jobs",
+  ],
+  ["JumpCloud", "https://api.lever.co/v0/postings/jumpcloud?mode=json"],
   ["kAIgentic", "https://api.ashbyhq.com/posting-api/job-board/kaigentic"],
   ["Kantiv", "https://api.ashbyhq.com/posting-api/job-board/kantiv"],
   ["Karya", "https://boards-api.greenhouse.io/v1/boards/karya/jobs"],
+  ["Lyzr", "https://api.ashbyhq.com/posting-api/job-board/lyzr"],
   ["Meesho", "https://api.lever.co/v0/postings/meesho?mode=json"],
   [
     "Merkle Science",
     "https://api.lever.co/v0/postings/merklescience?mode=json",
   ],
   ["Mindtickle", "https://api.lever.co/v0/postings/mindtickle?mode=json"],
+  ["Mixpanel", "https://boards-api.greenhouse.io/v1/boards/mixpanel/jobs"],
   ["MongoDB", "https://boards-api.greenhouse.io/v1/boards/mongodb/jobs"],
   [
     "Nagarro",
@@ -182,8 +235,13 @@ const COMPANIES = [
     "NEC Software Solutions",
     "https://api.smartrecruiters.com/v1/companies/NECSWS/postings?country=in&limit=100&q=intern",
   ],
+  ["Netradyne", "https://boards-api.greenhouse.io/v1/boards/netradyne/jobs"],
   ["Netskope", "https://boards-api.greenhouse.io/v1/boards/netskope/jobs"],
   ["New Relic", "https://boards-api.greenhouse.io/v1/boards/newrelic/jobs"],
+  [
+    "NielsenIQ",
+    "https://api.smartrecruiters.com/v1/companies/NielsenIQ/postings?country=in&limit=100&q=intern",
+  ],
   ["Nium", "https://api.lever.co/v0/postings/nium?mode=json"],
   ["Observe.AI", "https://boards-api.greenhouse.io/v1/boards/observeai/jobs"],
   ["Okta", "https://boards-api.greenhouse.io/v1/boards/okta/jobs"],
@@ -191,16 +249,27 @@ const COMPANIES = [
   ["Outreach", "https://api.lever.co/v0/postings/outreach?mode=json"],
   ["Payoneer", "https://boards-api.greenhouse.io/v1/boards/payoneer/jobs"],
   ["Paytm", "https://api.lever.co/v0/postings/paytm?mode=json"],
+  [
+    "PhonePe",
+    "https://api.smartrecruiters.com/v1/companies/PHONEPELIMITED/postings?country=in&limit=100&q=intern",
+  ],
+  ["Plane", "https://api.ashbyhq.com/posting-api/job-board/plane"],
   ["Pocket FM", "https://api.lever.co/v0/postings/pocketfm?mode=json"],
+  ["project44", "https://boards-api.greenhouse.io/v1/boards/project44/jobs"],
   [
     "QAD",
     "https://api.smartrecruiters.com/v1/companies/QADInc/postings?country=in&limit=100&q=intern",
+  ],
+  [
+    "Ramboll",
+    "https://api.smartrecruiters.com/v1/companies/Ramboll3/postings?country=in&limit=100&q=intern",
   ],
   [
     "Razorpay",
     "https://boards-api.greenhouse.io/v1/boards/razorpaysoftwareprivatelimited/jobs",
   ],
   ["Redis", "https://api.ashbyhq.com/posting-api/job-board/redis"],
+  ["Roblox", "https://boards-api.greenhouse.io/v1/boards/roblox/jobs"],
   ["Rubrik", "https://boards-api.greenhouse.io/v1/boards/rubrik/jobs"],
   ["Samsara", "https://boards-api.greenhouse.io/v1/boards/Samsara/jobs"],
   ["Sarvam AI", "https://api.ashbyhq.com/posting-api/job-board/sarvam"],
@@ -217,6 +286,7 @@ const COMPANIES = [
     "SingleStore",
     "https://boards-api.greenhouse.io/v1/boards/singlestore/jobs",
   ],
+  ["Skyflow", "https://api.ashbyhq.com/posting-api/job-board/skyflow"],
   ["Smallest.ai", "https://api.ashbyhq.com/posting-api/job-board/smallest"],
   ["Smarsh", "https://api.lever.co/v0/postings/smarsh?mode=json"],
   ["SPAN", "https://api.ashbyhq.com/posting-api/job-board/span"],
@@ -225,17 +295,40 @@ const COMPANIES = [
   ["Sumo Logic", "https://boards-api.greenhouse.io/v1/boards/sumologic/jobs"],
   ["Supa Health", "https://api.ashbyhq.com/posting-api/job-board/supa"],
   [
+    "Sutherland",
+    "https://api.smartrecruiters.com/v1/companies/Sutherland/postings?country=in&limit=100&q=intern",
+  ],
+  [
     "Swiggy",
     "https://api.smartrecruiters.com/v1/companies/Swiggy/postings?country=in&limit=100&q=intern",
   ],
+  ["Tala", "https://api.lever.co/v0/postings/tala?mode=json"],
   ["Tekion", "https://api.ashbyhq.com/posting-api/job-board/tekion"],
+  ["Temporal", "https://api.ashbyhq.com/posting-api/job-board/temporal"],
+  [
+    "Tenstorrent",
+    "https://boards-api.greenhouse.io/v1/boards/tenstorrent/jobs",
+  ],
   [
     "Thoughtworks",
     "https://api.ashbyhq.com/posting-api/job-board/thoughtworks",
   ],
+  ["Tide", "https://boards-api.greenhouse.io/v1/boards/tide/jobs"],
   ["Toast", "https://boards-api.greenhouse.io/v1/boards/toast/jobs"],
+  [
+    "Tower Research Capital",
+    "https://boards-api.greenhouse.io/v1/boards/towerresearchcapital/jobs",
+  ],
   ["Turing", "https://boards-api.greenhouse.io/v1/boards/turing/jobs"],
   ["Twilio", "https://boards-api.greenhouse.io/v1/boards/twilio/jobs"],
+  [
+    "Ubisoft",
+    "https://api.smartrecruiters.com/v1/companies/Ubisoft2/postings?country=in&limit=100&q=intern",
+  ],
+  [
+    "Wabtec",
+    "https://api.smartrecruiters.com/v1/companies/Wabtec/postings?country=in&limit=100&q=intern",
+  ],
   [
     "Wayground (Quizizz)",
     "https://api.lever.co/v0/postings/Wayground?mode=json",
@@ -252,6 +345,7 @@ const COMPANIES = [
   ["Zeta", "https://api.lever.co/v0/postings/zeta?mode=json"],
   ["Zinnov", "https://boards-api.greenhouse.io/v1/boards/zinnov/jobs"],
   ["Zscaler", "https://boards-api.greenhouse.io/v1/boards/zscaler/jobs"],
+  ["Zuora", "https://boards-api.greenhouse.io/v1/boards/zuora/jobs"],
 ];
 
 /** Run this once, in a new and empty sheet. */
@@ -342,6 +436,12 @@ function addSignUpForm_(file) {
     ])
     .setRequired(true);
   form.addTextItem().setTitle("Name").setRequired(true);
+  form
+    .addTextItem()
+    .setTitle("College")
+    .setHelpText(
+      "Its usual name, such as IIT Delhi. The emails then have links that find people from your college at each company, who could refer you.",
+    );
   // The tab “Choices” gives what they offer.
   form.addCheckboxItem().setTitle("Roles").setRequired(true);
   form.addCheckboxItem().setTitle("Cities").setRequired(true);
@@ -354,7 +454,7 @@ function addSignUpForm_(file) {
     .addCheckboxItem()
     .setTitle("Consent")
     .setHelpText(
-      "Your answers are used only to send you internships and reminders about your applications. They are kept in a private Google Sheet. To have them deleted, reply to any of the emails.",
+      "Your answers are used only to send you internships, links to people who could refer you, and reminders about your applications. They are kept in a private Google Sheet. To have them deleted, reply to any of the emails.",
     )
     .setChoiceValues(["I agree"])
     .setRequired(true);

@@ -31,7 +31,13 @@ It tells students about new internships, and reminds them of applications that n
 | Ashby           | `https://api.ashbyhq.com/posting-api/job-board/<name>`                                       |
 | SmartRecruiters | `https://api.smartrecruiters.com/v1/companies/<name>/postings?country=in&limit=100&q=intern` |
 
-These four publish their lists for everybody to read. Do not add sites that forbid it, such as LinkedIn, Internshala or Naukri. Leave out a company that asks for it. A list above 5 MB cannot be read. All lists of one run together may have 50 MB: the first 100 have 31 MB, so there is room for about 60 more of the usual size.
+These four publish their lists for everybody to read. Do not add sites that forbid it, such as LinkedIn, Internshala or Naukri. Leave out a company that asks for it. A list above 5 MB cannot be read. All lists of one run together may have 50 MB: the first 140 have 38 MB, so leave room and add at most about 20 more of the usual size.
+
+## What a student gets
+
+- **What counts as an internship.** A title with intern, trainee, apprentice or co-op, at a place in India, posted within a year. One that was posted more than 60 days ago comes with the advice to check that it is still open.
+- **Links for a referral.** Each company comes with links that search LinkedIn for people from the student's college, people in that kind of work, and recruiters. The student opens them and writes to people. z8x never reads LinkedIn.
+- **Never the same one twice.** The finder remembers what it has sent to whom.
 
 ## Everyday work
 

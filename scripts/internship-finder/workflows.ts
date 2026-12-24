@@ -136,7 +136,7 @@ export function internshipFinder(own: Own): WorkflowDraft {
           values: {
             matches: "@<All_new.text>@",
             jobs: "@<Matches.result.jobs>@",
-            names: "@<Matches.result.names>@",
+            students: "@<Matches.result.students>@",
           },
         },
       ],
@@ -152,6 +152,8 @@ export function internshipFinder(own: Own): WorkflowDraft {
 New for the roles and cities you chose:
 
 @<Each_email.item.text>@
+
+A referral helps most before you apply. Write to two or three people: which role, why you fit it, and that you would be glad of a referral.
 
 Applied to one? Tell us, and we remind you when no answer comes: ${own.forms.report}
 
