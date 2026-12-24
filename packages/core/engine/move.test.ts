@@ -36,7 +36,7 @@ const trace = (
   stepId: string,
   state: StepTrace["state"] = "done",
   isWhole = true,
-  hasWaysOut = false,
+  hasWaysOut: boolean | null = state === "begun" ? null : false,
 ): StepTrace => ({ stepId, state, isWhole, hasWaysOut });
 
 /** It has sent the application, and waits. */

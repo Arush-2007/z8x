@@ -359,9 +359,12 @@ const tracesOf = (areTheirs: Prisma.Sql) => sql`coalesce((
           OR jsonb_array_length(f.output -> 'items')
             = (f.output -> 'count')::int
         ) FILTER (WHERE f.item_index = -1), true) AS is_whole,
-      -- A step that could have them, but had none, saved a null for each item.
-      coalesce(bool_or(jsonb_path_exists(f.item_branches, '$[*] ? (@ != null)'))
-        FILTER (WHERE f.item_index = -1), false) AS has_ways_out
+      -- A step that could have them, but had none, saved a null for each item. What
+      -- still waits counts only with the items that it already gave.
+      bool_or(coalesce(
+          jsonb_path_exists(f.item_branches, '$[*] ? (@ != null)'), false))
+        FILTER (WHERE f.status <> 'waiting'
+          OR jsonb_array_length(f.item_origins) > 0) AS has_ways_out
     FROM run_steps f
     WHERE ${areTheirs} AND f.workspace_id = r.workspace_id
     GROUP BY f.node_id
@@ -373,7 +376,7 @@ const withSending = (steps: StepTrace[], stepId: string | null) =>
     ? steps
     : [
         ...steps,
-        { stepId, state: "begun" as const, isWhole: true, hasWaysOut: false },
+        { stepId, state: "begun" as const, isWhole: true, hasWaysOut: null },
       ];
 
 async function readDocuments(
