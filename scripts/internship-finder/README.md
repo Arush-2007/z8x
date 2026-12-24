@@ -31,7 +31,7 @@ It tells students about new internships, and reminds them of applications that n
 | Ashby           | `https://api.ashbyhq.com/posting-api/job-board/<name>`                                       |
 | SmartRecruiters | `https://api.smartrecruiters.com/v1/companies/<name>/postings?country=in&limit=100&q=intern` |
 
-These four publish their lists for everybody to read. Do not add sites that forbid it, such as LinkedIn, Internshala or Naukri. Leave out a company that asks for it. A list above 5 MB cannot be read. All lists of one run together may have 50 MB: the first 140 have 38 MB, so leave room and add at most about 20 more of the usual size.
+These four publish their lists for everybody to read. Do not add sites that forbid it, such as LinkedIn, Internshala or Naukri. Leave out a company that asks for it. A list above 5 MB cannot be read. All lists of one run together may have 50 MB: the first 143 have 38 MB, so leave room and add at most about 20 more of the usual size.
 
 ## What a student gets
 

@@ -152,6 +152,10 @@ const COMPANIES = [
   ["Elastic", "https://boards-api.greenhouse.io/v1/boards/elastic/jobs"],
   ["ElevenLabs", "https://api.ashbyhq.com/posting-api/job-board/elevenlabs"],
   [
+    "Emergent",
+    "https://boards-api.greenhouse.io/v1/boards/emergentlabsinc/jobs",
+  ],
+  [
     "Endava",
     "https://api.smartrecruiters.com/v1/companies/Endava/postings?country=in&limit=100&q=intern",
   ],
@@ -256,6 +260,7 @@ const COMPANIES = [
   ["Plane", "https://api.ashbyhq.com/posting-api/job-board/plane"],
   ["Pocket FM", "https://api.lever.co/v0/postings/pocketfm?mode=json"],
   ["project44", "https://boards-api.greenhouse.io/v1/boards/project44/jobs"],
+  ["PubMatic", "https://boards-api.greenhouse.io/v1/boards/pubmatic/jobs"],
   [
     "QAD",
     "https://api.smartrecruiters.com/v1/companies/QADInc/postings?country=in&limit=100&q=intern",
@@ -270,6 +275,7 @@ const COMPANIES = [
   ],
   ["Redis", "https://api.ashbyhq.com/posting-api/job-board/redis"],
   ["Roblox", "https://boards-api.greenhouse.io/v1/boards/roblox/jobs"],
+  ["Roku", "https://boards-api.greenhouse.io/v1/boards/roku/jobs"],
   ["Rubrik", "https://boards-api.greenhouse.io/v1/boards/rubrik/jobs"],
   ["Samsara", "https://boards-api.greenhouse.io/v1/boards/Samsara/jobs"],
   ["Sarvam AI", "https://api.ashbyhq.com/posting-api/job-board/sarvam"],
