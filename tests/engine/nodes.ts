@@ -96,6 +96,24 @@ export function testNodes({
         ),
       }),
     }),
+    gate: defineNode({
+      type: "gate",
+      version: 1,
+      name: "One way out, or two",
+      ...picture,
+      input: number.extend({ isDivided: z.boolean() }),
+      output: number,
+      branches: ({ isDivided }) => (isDivided ? ["open", "shut"] : []),
+      sideEffect: "none",
+      run: ({ items }) => ({
+        items: ordered(items).map((item) =>
+          item.output(
+            { n: item.input.n },
+            item.input.isDivided ? { branch: "open" } : {},
+          ),
+        ),
+      }),
+    }),
     sum: defineNode({
       type: "sum",
       version: 1,

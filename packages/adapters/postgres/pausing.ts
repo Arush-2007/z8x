@@ -345,7 +345,7 @@ async function readPlan(
 const stepTrace = sql`jsonb_build_object('stepId', step.node_id,
   'state', CASE WHEN step.status IS NULL OR step.status = 'waiting' THEN 'begun'
     WHEN step.status = 'skipped' THEN 'skipped' ELSE 'done' END,
-  'isWhole', step.is_whole)`;
+  'isWhole', step.is_whole, 'hasWaysOut', step.has_ways_out)`;
 
 /** How far the steps are whose rows `f` are chosen. The run `r` is in reach. */
 const tracesOf = (areTheirs: Prisma.Sql) => sql`coalesce((
@@ -358,7 +358,10 @@ const tracesOf = (areTheirs: Prisma.Sql) => sql`coalesce((
           f.output ->> 'kind' IS DISTINCT FROM 'sample'
           OR jsonb_array_length(f.output -> 'items')
             = (f.output -> 'count')::int
-        ) FILTER (WHERE f.item_index = -1), true) AS is_whole
+        ) FILTER (WHERE f.item_index = -1), true) AS is_whole,
+      -- A step that could have them, but had none, saved a null for each item.
+      coalesce(bool_or(jsonb_path_exists(f.item_branches, '$[*] ? (@ != null)'))
+        FILTER (WHERE f.item_index = -1), false) AS has_ways_out
     FROM run_steps f
     WHERE ${areTheirs} AND f.workspace_id = r.workspace_id
     GROUP BY f.node_id
@@ -368,7 +371,10 @@ const tracesOf = (areTheirs: Prisma.Sql) => sql`coalesce((
 const withSending = (steps: StepTrace[], stepId: string | null) =>
   stepId === null || steps.some((step) => step.stepId === stepId)
     ? steps
-    : [...steps, { stepId, state: "begun" as const, isWhole: true }];
+    : [
+        ...steps,
+        { stepId, state: "begun" as const, isWhole: true, hasWaysOut: false },
+      ];
 
 async function readDocuments(
   database: Pick<Database, "$queryRaw">,

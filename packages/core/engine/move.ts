@@ -9,6 +9,8 @@ export interface StepTrace {
   state: "begun" | "done" | "skipped";
   /** False when only a sample of what it gave was saved. */
   isWhole: boolean;
+  /** Whether it saved by which way out each item left, such as True or False. */
+  hasWaysOut: boolean;
 }
 
 export interface RunTrace {
@@ -41,7 +43,8 @@ export type MoveAnswer =
  * The engine never repeats a step that is done, and takes everything else from
  * the version that the run points to. So what lies behind the run must be the
  * same in both versions, or something would be sent twice or left out without a
- * word. And a step to come may only use a result that was saved in full.
+ * word. A step to come may only use a result that was saved in full, and only
+ * follow a step that is done by a way out that it had then.
  */
 export function checkMove(
   run: RunTrace,
@@ -98,6 +101,24 @@ export function checkMove(
     id !== run.startStepId &&
     planLeft.has(id) &&
     (states.get(id) ?? "begun") === "begun";
+  for (const { stepId, state, hasWaysOut } of steps) {
+    if (state !== "done") continue;
+    // A setting can give a step ways out, or take them away. A line for the other
+    // kind would get nothing, or also what had failed.
+    const leavesBefore = waysOutOf(from, stepId);
+    const isStrange = to.lines.some(
+      (line) =>
+        line.from === stepId &&
+        isToCome(line.to) &&
+        (line.branch !== null) !== hasWaysOut &&
+        !leavesBefore.has(line.branch),
+    );
+    if (isStrange) {
+      return refuse(
+        `Already past ${nameOf(stepId)}, which has other ways out now.`,
+      );
+    }
+  }
   for (const { stepId, state, isWhole } of steps) {
     // The run holds its own item of the split.
     if (state !== "done" || isWhole || stepId === run.startStepId) continue;
@@ -126,6 +147,12 @@ export function checkMove(
 
 const stepsOf = ({ steps }: PublishedWorkflow) =>
   new Map(steps.map((step) => [step.id, step]));
+
+/** The ways that the lines after this step leave by. Null takes every item. */
+const waysOutOf = ({ lines }: PublishedWorkflow, stepId: string) =>
+  new Set(
+    lines.filter(({ from }) => from === stepId).map(({ branch }) => branch),
+  );
 
 const planOf = (workflow: PublishedWorkflow, startStepId: string) =>
   new Map(

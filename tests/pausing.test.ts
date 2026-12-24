@@ -76,7 +76,8 @@ async function publish(
     ),
     lines: lines.map((line) => {
       const [from = "", to = ""] = line.split(" > ");
-      return { from, to };
+      const [id, branch = null] = from.split(":");
+      return { from: id, to, branch };
     }),
   });
   const saved = await saveWorkflowVersion(db(), {
@@ -299,6 +300,52 @@ test.each<{
   expect(after_.toSorted()).toEqual((sent ?? []).toSorted());
   expect((await t.run(p.id)).status).toBe(reason ? "stopped" : "succeeded");
 });
+
+/** It passes a gate, waits on another path, and sends what came through the gate. */
+const gated = (isDivided: boolean, n: string): Version => ({
+  steps: [
+    ["gate", "gate", { n: "@<begin.n>@", isDivided }],
+    SLEEP,
+    ["follow", "safe", { n }],
+  ],
+  lines: [
+    "begin > gate",
+    "begin > sleep",
+    isDivided ? "gate:open > follow" : "gate > follow",
+  ],
+});
+
+test.each([
+  { what: "gets ways out", was: false, is: true },
+  { what: "loses its ways out", was: true, is: false },
+])("a run finishes the old way when a step that is done $what", async (row) => {
+  const p = await pausedHalfway(gated(row.was, "7"));
+  await publish(p, gated(row.is, "8"));
+  expect((await plan(p)).groups).toEqual([
+    {
+      runs: 1,
+      canMove: false,
+      reason: "Already past “GATE”, which has other ways out now.",
+    },
+  ]);
+  await wakeUp(p.app, p.ids);
+  await resume(p, { unable: "finish" });
+  await t.settled(p.ids);
+  expect(p.app.sent).toEqual(["safe 7"]);
+});
+
+test.each([true, false])(
+  "a run moves when the ways out of a step that is done stay as they were: %s",
+  async (isDivided) => {
+    const p = await pausedHalfway(gated(isDivided, "7"));
+    await publish(p, gated(isDivided, "8"));
+    expect((await plan(p)).groups).toMatchObject([{ canMove: true }]);
+    await wakeUp(p.app, p.ids);
+    await resume(p);
+    await t.settled(p.ids);
+    expect(p.app.sent).toEqual(["safe 8"]);
+  },
+);
 
 test("runs that cannot move may finish with the old version", async () => {
   const p = await pausedHalfway(application("7"));
