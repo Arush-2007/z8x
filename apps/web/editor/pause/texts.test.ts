@@ -65,9 +65,11 @@ describe("the notice about a stopped workflow", () => {
 
   it("says whether events are kept, and why nothing runs", () => {
     expect(pauseNotice(never)).toBeNull();
-    const planEnd = new Date("2026-12-01T00:00:00Z");
+    const at = new Date("2026-12-20T18:30:00Z");
+    const planEnd = { at, timeZone: "Asia/Kolkata" };
     expect(pauseNotice({ ...never, planEnd })).toMatchObject({
-      title: "Your plan ended on 1 December 2026",
+      // As the Plan page says it, on the clock of the workspace.
+      title: "Your plan ended on 21 December 2026 at 00:00",
       text: expect.stringContaining("are kept for 30 days, up to 1,000"),
     });
     expect(

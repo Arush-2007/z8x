@@ -1,4 +1,4 @@
-import { readLoginsOf } from "@z8x/adapters/postgres";
+import { readLoginsOf, type Visitor } from "@z8x/adapters/postgres";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import { checkDraft, type DraftCheck } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
@@ -14,12 +14,12 @@ export interface EditorCheck extends DraftCheck {
 /** Only for the server: it knows every node, and they are too heavy to send. */
 export async function checkForEditor(
   draft: WorkflowDraft,
-  workspaceId: string,
+  { id: workspaceId, plan }: Visitor["workspace"],
 ): Promise<EditorCheck> {
   const { steps } = draft;
   const logins = await readLoginsOf(database(), { workspaceId, steps });
   return {
-    ...checkDraft(draft, nodes, logins),
+    ...checkDraft(draft, nodes, logins, plan),
     needsEvent: needsRealEvent(
       draft,
       ({ type, version }) => nodes.find(type, version)?.start?.kind ?? null,

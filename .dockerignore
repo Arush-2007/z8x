@@ -3,6 +3,8 @@
 **/node_modules
 **/.next
 **/dist
+**/next-env.d.ts
 **/generated
 **/*.generated.ts
 **/.env*
+deploy/settings.env

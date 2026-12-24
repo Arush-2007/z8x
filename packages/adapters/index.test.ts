@@ -14,3 +14,17 @@ test.each(["production", undefined])(
     await start("http://127.0.0.1:3001").close();
   },
 );
+
+test("large results need a lasting place everywhere but on this computer", async () => {
+  const start = (env: Record<string, string>) =>
+    connectAdapters({
+      DATABASE_URL,
+      BETTER_AUTH_URL: "https://app.example.com",
+      RESEND_API_KEY: "unused",
+      EMAIL_FROM: "hello@example.com",
+      ...env,
+    });
+  expect(() => start({})).toThrow("FILES_BUCKET is not set");
+  await start({ FILES_BUCKET: "files", FILES_REGION: "ap-south-1" }).close();
+  await start({ FILES_FOLDER: "/var/lib/z8x" }).close();
+});

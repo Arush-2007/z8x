@@ -61,7 +61,7 @@ export async function PUT(
     revision: saved.revision,
     saved: {
       hasChanges: saved.hasChanges,
-      ...(await checkForEditor(draft, scope.workspaceId)),
+      ...(await checkForEditor(draft, workspace)),
     },
   });
 }

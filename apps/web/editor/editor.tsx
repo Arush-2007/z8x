@@ -45,6 +45,10 @@ export function Editor({
     return { defaultNodes: canvas.nodes, defaultEdges: canvas.edges };
   });
   const canvas = useRef<HTMLDivElement>(null);
+  // But a plan that has ended, or goes on again, is shown. Nothing here changes it,
+  // while the rest of the page may be older than what the person did meanwhile.
+  const { planEnd } = page.pause;
+  useEffect(() => editor.session.showPlanEnd(planEnd), [editor, planEnd]);
 
   return (
     <EditorContext value={editor}>
@@ -55,7 +59,7 @@ export function Editor({
         initialMinZoom={MIN_ZOOM}
         initialMaxZoom={MAX_ZOOM}
       >
-        <div className="flex h-svh flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <EditorHeader />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden border border-border/70 bg-card shadow-sm">
             <Canvas element={canvas} initial={initial} />

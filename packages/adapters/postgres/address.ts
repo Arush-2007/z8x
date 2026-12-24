@@ -12,3 +12,21 @@ export const databaseUrl = ({ DATABASE_URL, POSTGRES_PORT }: Env) =>
 /** A database on the server that `compose.yaml` starts. */
 export const localDatabaseUrl = (port: string, name: string) =>
   `postgresql://z8x:z8x@localhost:${port}/${name}`;
+
+/**
+ * The same address for `prisma migrate`, which has names of its own for a
+ * checked certificate. With the usual ones it connects without checking, and
+ * says nothing.
+ */
+export function migrationUrl(url: string): string {
+  if (!URL.canParse(url)) return url;
+  const address = new URL(url);
+  const { searchParams } = address;
+  if (searchParams.get("sslmode") !== "verify-full") return url;
+  const certificate = searchParams.get("sslrootcert");
+  searchParams.set("sslmode", "require");
+  searchParams.set("sslaccept", "strict");
+  searchParams.delete("sslrootcert");
+  if (certificate) searchParams.set("sslcert", certificate);
+  return address.href;
+}

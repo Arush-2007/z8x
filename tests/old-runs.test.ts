@@ -5,6 +5,7 @@ import { localFileStore } from "@z8x/adapters/local";
 import { runAgain, triggerStore } from "@z8x/adapters/postgres";
 import type { FileStore } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
+import { nodes } from "@z8x/nodes";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { removeOldRuns as removeRuns } from "../packages/core/triggers/old-runs";
 import { testDatabase } from "./database";
@@ -158,7 +159,7 @@ test("a run that a person started again stays while the new one needs it", async
   const form = await makeForm();
   const first = await addRun(form, recent);
   const press = () =>
-    runAgain(db(), { workspaceId: form.workspaceId, runId: first });
+    runAgain(db(), { workspaceId: form.workspaceId, runId: first, nodes });
   const again = async () => {
     const answer = await press();
     return answer && "runId" in answer ? answer.runId : "";

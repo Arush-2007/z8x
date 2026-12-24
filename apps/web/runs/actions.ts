@@ -8,9 +8,11 @@ import {
   type UnsureAnswer,
 } from "@z8x/adapters/postgres";
 import { limits } from "@z8x/core/limits";
+import { nodes } from "@z8x/nodes";
 import { refresh } from "next/cache";
 import { requireWorkspace } from "../auth/workspace";
 import { database } from "../database";
+import { TEST_RUN_TEXTS } from "../editor/test-run-texts";
 import type { Outcome } from "../workflows/actions";
 
 const NOT_FOUND = {
@@ -27,6 +29,7 @@ export async function runAgainAction(
   const answer = await runAgain(database(), {
     workspaceId: workspace.id,
     runId: String(runId),
+    nodes,
   });
   refresh();
   switch (answer?.result) {
@@ -39,6 +42,11 @@ export async function runAgainAction(
         problem:
           "This month's runs are used up. New runs can start next month.",
       };
+    // These are only for a run that tested a draft.
+    case "test-limit-reached":
+    case "plan-ended":
+    case "not-in-plan":
+      return { problem: TEST_RUN_TEXTS[answer.result] };
     case "kept":
       return {
         problem: "This event has not run yet. Run it or discard it.",

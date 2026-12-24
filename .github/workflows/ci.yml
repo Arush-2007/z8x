@@ -97,6 +97,8 @@ jobs:
             -e KMS_KEY_ARN=arn:aws:kms:ap-south-1:111122223333:key/unused \
             -e RESEND_API_KEY=unused \
             -e EMAIL_FROM=hello@example.com \
+            -e FILES_BUCKET=unused \
+            -e FILES_REGION=ap-south-1 \
             z8x-${{ matrix.app }}
           trap 'docker logs app' EXIT
           if [ "${{ matrix.app }}" = web ]; then
@@ -110,3 +112,13 @@ jobs:
           code=$(docker inspect -f '{{.State.ExitCode}}' app)
           echo "Exit code $code"
           [ "$code" = 0 ] || [ "$code" = 143 ]
+
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck deploy/*.sh deploy/backup/backup.sh packages/adapters/postgres/update-tables.sh
+      - run: deploy/build.sh test
+      - name: Deploys, the way back and backups work
+        run: deploy/test.sh

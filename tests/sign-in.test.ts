@@ -24,6 +24,23 @@ test("signing up makes the person a workspace of their own", async () => {
   expect(await database().member.count()).toBe(2);
 });
 
+test("signing up begins a trial of 14 days, with Google too", async () => {
+  const before = Date.now();
+  const asha = await (await join("asha@example.com")).visitor();
+  const { person } = await signInWithGoogle("ravi@example.com");
+  const ravi = await person.visitor();
+  const inDays = (date?: Date | null) =>
+    ((date?.getTime() ?? 0) - before) / 86_400_000;
+  for (const workspace of [asha?.workspace, ravi?.workspace]) {
+    expect(workspace?.plan).toBe("trial");
+    expect(inDays(workspace?.paidUntil)).toBeGreaterThanOrEqual(14);
+    expect(inDays(workspace?.paidUntil)).toBeLessThan(14.01);
+  }
+  const saved = await database().workspace.findMany();
+  expect(saved.map(({ plan }) => plan)).toEqual(["trial", "trial"]);
+  expect(saved.every(({ paidUntil }) => paidUntil !== null)).toBe(true);
+});
+
 test("the password is not saved as it was typed", async () => {
   await signUp("asha@example.com");
   const [account] = await database().account.findMany();
@@ -97,8 +114,12 @@ test("a person who has a workspace keeps it", async () => {
   await join("asha@example.com");
   const user = await database().user.findFirstOrThrow();
   const [workspace] = await database().workspace.findMany();
-  expect(await ensureWorkspace(database(), user.id)).toMatchObject({
+  // Asking again must not begin another trial.
+  expect(await ensureWorkspace(database(), user.id)).toEqual({
     id: workspace?.id,
+    name: workspace?.name,
+    plan: "trial",
+    paidUntil: workspace?.paidUntil,
   });
   expect(await database().workspace.count()).toBe(1);
 });
