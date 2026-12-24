@@ -178,6 +178,17 @@ describe("what an answer means", () => {
   });
 });
 
+test("only a request that reads is sent again when nobody knows whether it arrived", () => {
+  const { ifUnsure } = httpRequest;
+  if (typeof ifUnsure !== "function") throw new Error("It depends");
+  expect(ifUnsure({ method: "GET" })).toBe("resend");
+  // The settings are as saved, so a method may also be missing or a reference.
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "@<a.method>@", ""]) {
+    expect(ifUnsure({ method })).toBe("ask");
+  }
+  expect(ifUnsure({})).toBe("ask");
+});
+
 test("one failing item leaves the others alone", async () => {
   const items = await run(
     async ({ url }) => {

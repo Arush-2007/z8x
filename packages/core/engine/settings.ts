@@ -17,6 +17,7 @@ export interface EngineSettings {
   firstRetryMs: number;
   stepsPerRun: number;
   activeMsPerRun: number;
+  megabytesOfResultsPerRun: number;
   triesPerStep: number;
   crashesPerRun: number;
 }
@@ -32,6 +33,7 @@ export const defaultSettings: EngineSettings = {
   firstRetryMs: 2_000,
   stepsPerRun: limits.stepsPerRun,
   activeMsPerRun: limits.activeMinutesPerRun * 60_000,
+  megabytesOfResultsPerRun: limits.megabytesOfResultsPerRun,
   triesPerStep: limits.triesPerStep,
   crashesPerRun: limits.crashesPerRun,
 };
