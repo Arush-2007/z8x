@@ -7,6 +7,7 @@
 # logs [program]   the latest lines of web, worker, caddy or backup
 # plan:set         sets a customer's plan and its last day
 # payment:add      enters a payment that a customer made
+# finder:add       adds the two workflows of the internship finder to a workspace
 # backup <...>     now, list, or restore <name>: see backup/backup.sh
 set -euo pipefail
 
@@ -344,13 +345,13 @@ logs)
   version=$(current)
   with_version "$version" logs --tail 200 "${@:2}"
   ;;
-plan:set | payment:add)
+plan:set | payment:add | finder:add)
   version=$(current)
   with_version "$version" run --rm owner node --enable-source-maps "${1/:/-}.js"
   ;;
 backup) backup "${@:2}" ;;
 *)
-  sed -n '2,10s/^# //p' "$script"
+  sed -n '2,11s/^# //p' "$script"
   exit 2
   ;;
 esac

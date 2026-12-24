@@ -26,6 +26,7 @@
     "db:migrate": "npm run migrate -w @z8x/adapters",
     "payment:add": "tsx scripts/owner/payment-add.ts",
     "plan:set": "tsx scripts/owner/plan-set.ts",
+    "finder:add": "tsx scripts/owner/finder-add.ts",
     "pretest": "npm run generate"
   },
   "devDependencies": {

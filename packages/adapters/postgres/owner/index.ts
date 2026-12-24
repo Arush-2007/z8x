@@ -1,3 +1,4 @@
+import type { WorkflowDraft } from "@z8x/core/contracts";
 import { limits, type Plan, planOf } from "@z8x/core/limits";
 import { WORK_CHANNEL } from "../channels";
 import type { Database } from "../client";
@@ -127,4 +128,17 @@ export async function workflowsBeyondPlan(
     WHERE w.workspace_id = ${workspaceId}::uuid AND ${hasStepOf(aiNodes)}
     ORDER BY w.name`;
   return found.map(({ name }) => name);
+}
+
+/** Adds drafts to a workspace, all or none. Somebody publishes them in the editor. */
+export async function addDrafts(
+  database: Database,
+  {
+    workspaceId,
+    drafts,
+  }: { workspaceId: string; drafts: { name: string; draft: WorkflowDraft }[] },
+): Promise<void> {
+  await database.workflow.createMany({
+    data: drafts.map(({ name, draft }) => ({ workspaceId, name, draft })),
+  });
 }

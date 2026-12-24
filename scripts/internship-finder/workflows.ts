@@ -1,19 +1,29 @@
 import type { JsonObject, WorkflowDraft } from "@z8x/core/contracts";
+import { z } from "@z8x/core/node-format";
 import { CHECK_UP, EMAILS, INTERNSHIPS, MATCHES } from "./code";
 
-/** What the owner's own sheet, login and forms are. Null and empty until chosen. */
-export interface Own {
-  /** The Google login that reads the sheet and sends the emails. */
-  connectionId: string | null;
-  spreadsheetId: string;
+const tabNumber = z.string().regex(/^\d+$/);
+
+/** The owner's sheet and forms, as `google-setup.js` writes them into the tab Links. */
+export const ownSettings = z.object({
+  spreadsheetId: z.string().min(1),
   /** Google's number of each tab. */
-  tabs: Record<Tab, string>;
-  ownerEmail: string;
+  tabs: z.object({
+    Companies: tabNumber,
+    Posts: tabNumber,
+    Choices: tabNumber,
+    Students: tabNumber,
+    Applications: tabNumber,
+  }),
+  ownerEmail: z.email(),
   /** The links to the two forms for students. */
-  forms: { signUp: string; report: string };
+  forms: z.object({ signUp: z.url(), report: z.url() }),
+});
+
+export interface Own extends z.infer<typeof ownSettings> {
+  /** The Google login that reads the sheet and sends the emails. */
+  connectionId: string;
 }
-export type Tab =
-  "Companies" | "Posts" | "Choices" | "Students" | "Applications";
 
 /** Three days, with 15 looks a day. Then only this company is left out. */
 export const TRIES_BEFORE_SKIPPING = 45;
@@ -271,7 +281,10 @@ No more emails: ${own.forms.signUp}`,
   );
 }
 
-const tab = ({ spreadsheetId, tabs }: Own, name: Tab): JsonObject => ({
+const tab = (
+  { spreadsheetId, tabs }: Own,
+  name: keyof Own["tabs"],
+): JsonObject => ({
   spreadsheetId,
   sheetId: tabs[name],
 });

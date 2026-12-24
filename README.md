@@ -111,6 +111,10 @@ Two commands change the plan of a customer. Both ask one question after another,
 
 Workspaces from before there were plans are on Basic without an end, so they never stop, and they cannot publish a workflow with an AI step. `npm run plan:set` changes that too.
 
+## The internship finder
+
+`npm run finder:add` adds its two workflows to a workspace, as drafts. [Its guide](scripts/internship-finder/README.md) says what to set up in Google first.
+
 ## Emails
 
 The worker sends every email through [Resend](https://resend.com). The free plan sends 100 a day and 3,000 a month. To set it up, once, before going live:

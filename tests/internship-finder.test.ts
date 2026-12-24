@@ -1,6 +1,10 @@
 import { postgresMemory } from "@z8x/adapters/postgres/memory";
 import { createCodeRunner } from "@z8x/adapters/sandbox";
-import type { Json, WorkflowDraft } from "@z8x/core/contracts";
+import {
+  type Json,
+  type WorkflowDraft,
+  workflowDraft,
+} from "@z8x/core/contracts";
 import { prepareVersion } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
 import { beforeAll, expect, onTestFinished, test } from "vitest";
@@ -13,6 +17,7 @@ import {
 import { engineTest } from "./engine/setup";
 import { FakeSheetFile } from "./google-setup";
 import { FakeGoogle } from "./google-sheets/fake-google";
+import { ownerCommand } from "./owner-command";
 
 const t = engineTest();
 beforeAll(t.findUrl);
@@ -441,3 +446,44 @@ test("the sign-up form offers what the tab Choices holds", () => {
   file.tab("Choices").below.push(["Cities", "Goa, Panaji", "goa"]);
   expect(() => file.run.updateChoices()).toThrow("comma");
 });
+
+test("the owner's command adds both workflows as drafts, ready to publish", async () => {
+  const workspaceId = await t.workspace();
+  const pasted = made.tab("Links").rows().at(-1)?.[1] ?? "";
+  const add = (...typed: string[]) =>
+    ownerCommand(t.databaseUrl(), "finder-add", [workspaceId, "1", ...typed]);
+  expect((await add()).said).toContain("no Google account yet");
+
+  const { id: connectionId } = await t.database().connection.create({
+    data: {
+      workspaceId,
+      app: "google",
+      name: "Finder",
+      ...(await t.adapters(async () => ({})).keys.seal(workspaceId, "{}")),
+    },
+  });
+  const find = () =>
+    t.database().workflow.findMany({
+      where: { workspaceId },
+      orderBy: { name: "asc" },
+    });
+  expect((await add("1", pasted, "no")).said).toContain("Nothing was changed.");
+  expect(await find()).toEqual([]);
+
+  // A spreadsheet can put quotes around a copied cell.
+  const quoted = `"${pasted.replaceAll('"', '""')}"`;
+  const { said, code } = await add("1", "{}", quoted, "yes");
+  expect(said).toContain("This is not that cell");
+  expect(code).toBe(0);
+  const added = await find();
+  expect(
+    added.map(({ name, activeVersionId }) => [name, activeVersionId]),
+  ).toEqual([
+    ["Application check-up", null],
+    ["Internship finder", null],
+  ]);
+  for (const { draft } of added) {
+    const { steps } = prepareVersion(workflowDraft.parse(draft), nodes);
+    expect(steps.some((step) => step.connectionId === connectionId)).toBe(true);
+  }
+}, 60_000);

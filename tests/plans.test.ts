@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import {
   listPayments,
   type Payment,
@@ -20,7 +19,7 @@ import { type WorkflowDraft, workflowDraft } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
-import { until } from "./engine/setup";
+import { ownerCommand } from "./owner-command";
 import { makeConnection } from "./trigger-setup";
 import { outside, realTest } from "./waiting-setup";
 
@@ -460,39 +459,8 @@ test("neither of two workspaces sees or changes the plan of the other", async ()
 
 // ------------------------------------------------------ The owner's commands
 
-/** Runs one of them as `npm run` does, and types these lines. */
 const command = (name: string, ...typed: string[]) =>
-  commandWhile(name, typed, async () => {});
-
-/** The same, but something else happens before the last line is typed. */
-async function commandWhile(
-  name: string,
-  typed: string[],
-  meanwhile: () => Promise<unknown>,
-) {
-  const program = spawn(
-    process.execPath,
-    ["node_modules/tsx/dist/cli.mjs", `scripts/owner/${name}.ts`],
-    { env: { ...process.env, DATABASE_URL: t.databaseUrl() } },
-  );
-  let said = "";
-  program.stdout.on("data", (data) => {
-    said += data;
-  });
-  program.stderr.on("data", (data) => {
-    said += data;
-  });
-  const closed = new Promise((resolve) => program.on("close", resolve));
-  const lines = typed.map((line) => `${line}\n`);
-  const last = lines.pop() ?? "";
-  program.stdin.write(lines.join(""));
-  if (last === "yes\n") {
-    await until(async () => said.includes("Save this?"), 20_000);
-  }
-  await meanwhile();
-  program.stdin.end(last);
-  return { said: await closed.then(() => said), code: await closed };
-}
+  ownerCommand(t.databaseUrl(), name, typed);
 
 async function customer(email: string, paidUntil: Date | null) {
   const workspaceId = await workspace({
@@ -619,7 +587,8 @@ test("before a yes, the owner hears what the customer will not have", async () =
 test("a payment that arrives before the yes is not undone", async () => {
   const workspaceId = await customer("dev@example.com", inDays(2));
   const paid = payment(workspaceId, { plan: "ai-own-key" });
-  const { code } = await commandWhile(
+  const { code } = await ownerCommand(
+    t.databaseUrl(),
     "plan-set",
     ["dev@", "1", "", "", "yes"],
     () => savePayment(db(), paid),

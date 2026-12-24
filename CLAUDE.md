@@ -84,6 +84,7 @@ Other tests sit next to the code they test, as `*.test.ts`.
 | Fix formatting                                            | `npm run format`                                                 |
 | Enter a payment that a customer made by hand              | `npm run payment:add`                                            |
 | Set a plan and its end without a payment                  | `npm run plan:set`                                               |
+| Add the internship finder to a workspace                  | `npm run finder:add`                                             |
 
 To see the settings panels alone, start the web app, run `WEB=http://localhost:3000 npx tsx tests/browser/panel-page.ts` and open http://localhost:3101.
 
