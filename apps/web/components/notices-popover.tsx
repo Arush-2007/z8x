@@ -31,7 +31,8 @@ export function NoticesPopover({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          button?.focus();
+          // Someone may be typing in the page by the time the list has faded away.
+          if (document.activeElement === document.body) button?.focus();
         }}
       >
         <div className="border-b p-3">

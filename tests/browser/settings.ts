@@ -108,6 +108,7 @@ export const people = [
   "thrifty",
   "tina",
   "trial",
+  "typist",
   "uday",
   "uma",
   "unread",
