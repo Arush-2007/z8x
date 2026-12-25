@@ -34,6 +34,13 @@ export interface RunClaim {
 
 export interface ClaimedRun extends RunClaim {
   workflowId: string;
+  /**
+   * How many times a worker has taken the run since it last saved a step or
+   * paused, with this time.
+   */
+  attempts: number;
+  /** A person asked it to stop, and the worker that had it did not get to it. */
+  stopRequested: boolean;
 }
 
 export interface SavedStep {
@@ -90,12 +97,14 @@ export interface LoadedRun {
     earlierSteps: SavedStep[];
   } | null;
   depth: number;
-  /** How many times a worker has taken the run since it last saved a step or paused. */
-  attempts: number;
   /** Time spent working so far, over every attempt. */
   activeMs: number;
   /** Set when an earlier worker died while sending: its outcome is unknown. */
   inFlight: InFlight | null;
+  /**
+   * Without the outputs of single items that no step refers to. They can be far
+   * more than fits into memory.
+   */
   steps: SavedStep[];
   /** The latest question put to a person, once answered or expired. */
   approval: ApprovalAnswer | null;
@@ -170,10 +179,13 @@ export interface RunStore {
   /** Takes the next runs that are due, in fair turns between workspaces. */
   claimRuns(request: ClaimRequest): Promise<ClaimedRun[]>;
 
-  /** Null when this worker does not hold the run any more. */
+  /**
+   * Null when this worker does not hold the run any more. A run that will only be
+   * ended is loaded without outputs, so that nothing in it can prevent that.
+   */
   loadRun(
     claim: RunClaim,
-    options: { withWorkflow: boolean },
+    options: { withWorkflow: boolean; withOutputs: boolean },
   ): Promise<LoadedRun | null>;
 
   /** Saves results and renews the claim, or gives the run up when `pause` is set. */

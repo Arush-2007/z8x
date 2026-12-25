@@ -66,23 +66,53 @@ export async function executeRun(
   claimedAt: number,
   engine: Engine,
 ): Promise<void> {
-  const { adapters, settings, versions } = engine;
-  const known = versions.get(claim.workflowVersionId);
-  const loaded = await adapters.runs.loadRun(claim, { withWorkflow: !known });
+  const { adapters, settings } = engine;
+  const isEnding = claim.stopRequested || isGivenUp(claim, settings);
+  const loaded = await load(claim, engine, isEnding).catch((error) => {
+    if (!isEnding) throw error;
+    // It ends all the same, only without the name of a step. Otherwise a run that
+    // can never be loaded would come back for ever, and nobody could stop it.
+    console.error(`Run ${claim.runId} could not be loaded`, error);
+    return "unreadable" as const;
+  });
   if (!loaded) return;
-  const workflow = known ?? loaded.workflow;
-  if (!workflow) throw new Error("The workflow version was not loaded");
-  keep(versions, claim.workflowVersionId, workflow);
 
   const journal = new Journal(adapters.runs, claim, settings, claimedAt);
   try {
-    await new Run(claim, loaded, workflow, journal, engine).execute();
+    if (loaded === "unreadable") {
+      const status = claim.stopRequested ? "stopped" : "failed";
+      await journal.finish({ status, split: [] });
+      return;
+    }
+    const { run, workflow } = loaded;
+    await new Run(claim, run, workflow, journal, engine).execute();
   } catch (error) {
     // Whoever has the run now goes on from the last save.
     if (!(error instanceof RunLost)) throw error;
   } finally {
     journal.close();
   }
+}
+
+/** Its worker died too often without any progress. */
+const isGivenUp = ({ attempts }: ClaimedRun, settings: EngineSettings) =>
+  attempts > settings.crashesPerRun;
+
+async function load(
+  claim: ClaimedRun,
+  { adapters, versions }: Engine,
+  isEnding: boolean,
+): Promise<{ run: LoadedRun; workflow: PublishedWorkflow } | null> {
+  const known = versions.get(claim.workflowVersionId);
+  const run = await adapters.runs.loadRun(claim, {
+    withWorkflow: !known,
+    withOutputs: !isEnding,
+  });
+  if (!run) return null;
+  const workflow = known ?? run.workflow;
+  if (!workflow) throw new Error("The workflow version was not loaded");
+  keep(versions, claim.workflowVersionId, workflow);
+  return { run, workflow };
 }
 
 /** Remembers the versions used last, and forgets the oldest. */
@@ -123,7 +153,7 @@ class Run {
   private lastBreath = Date.now();
 
   constructor(
-    claim: ClaimedRun,
+    private readonly claim: ClaimedRun,
     private readonly loaded: LoadedRun,
     private readonly workflow: PublishedWorkflow,
     private readonly journal: Journal,
@@ -171,7 +201,11 @@ class Run {
     );
     let current: PlannedStep | undefined;
     try {
-      if (this.loaded.attempts > settings.crashesPerRun) {
+      if (this.claim.stopRequested) {
+        this.failSending(MAYBE_SENT);
+        return await this.leave({ end: "stopped" });
+      }
+      if (isGivenUp(this.claim, settings)) {
         current = this.firstLeft();
         return await this.failAt(
           current,
@@ -210,7 +244,11 @@ class Run {
   /** Puts the saved results back in memory. Nothing saved is calculated again. */
   private async restore(): Promise<void> {
     const { triggerData, startStepId, split } = this.loaded;
-    const left = this.plan.filter(({ step }) => !this.isDone(step.id));
+    // The start did its work before this run began. So a run of a split does not
+    // read the list that was split, unless a later step refers to it.
+    const left = this.plan.filter(
+      ({ step }) => step.id !== startStepId && !this.isDone(step.id),
+    );
     const needed = new Set(left.map(({ step }) => step.id));
     const putBack = async (id: string, rows: Map<number, SavedStep>) => {
       const whole = rows.get(WHOLE_STEP);
@@ -530,8 +568,6 @@ class Run {
     const { inFlight } = this.journal;
     if (ifUnsure === "ask") {
       if (inFlight?.stepId === step.id) {
-        const message =
-          "The worker stopped while this was being sent, so it may or may not have arrived";
         this.journal.add(
           inFlight.itemIndexes.map((itemIndex) =>
             add(
@@ -539,7 +575,7 @@ class Run {
                 itemIndex,
                 status: "waiting",
                 attempts: (rows.get(itemIndex)?.attempts ?? 0) + 1,
-                error: { kind: "unknown", message },
+                error: { kind: "unknown", message: MAYBE_SENT },
               }),
             ),
           ),
@@ -815,24 +851,30 @@ class Run {
     planned: PlannedStep | undefined,
     message: string,
   ): Promise<void> {
-    // Whatever was being sent keeps its own row, because it may have arrived.
-    const sending = this.journal.inFlight;
-    if (sending) {
-      this.journal.add(
-        sending.itemIndexes.map((itemIndex) =>
-          row(sending.stepId, {
-            itemIndex,
-            status: "failed",
-            error: { kind: "unknown", message },
-          }),
-        ),
-      );
-      this.journal.inFlight = null;
-    }
+    this.failSending(message);
     if (planned) this.failStep(planned.step.id, message);
     await this.leave({ end: "failed" });
   }
+
+  /** Whatever was being sent keeps its own row, because it may have arrived. */
+  private failSending(message: string) {
+    const { inFlight } = this.journal;
+    if (!inFlight) return;
+    this.journal.add(
+      inFlight.itemIndexes.map((itemIndex) =>
+        row(inFlight.stepId, {
+          itemIndex,
+          status: "failed",
+          error: { kind: "unknown", message },
+        }),
+      ),
+    );
+    this.journal.inFlight = null;
+  }
 }
+
+const MAYBE_SENT =
+  "The worker stopped while this was being sent, so it may or may not have arrived";
 
 /** The saved rows of each step, by the place of the item. */
 type SavedRows = Map<string, Map<number, SavedStep>>;

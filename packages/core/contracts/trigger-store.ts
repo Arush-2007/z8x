@@ -39,7 +39,9 @@ export type WebhookAnswer =
   | "duplicate"
   /** More than the address may receive in a minute. Nothing was saved. */
   | "too-many"
-  /** Paused by a person, or too many events are kept already. */
+  /** The workflow is stopped, and too many events are kept already. */
+  | "full"
+  /** Paused by a person. */
   | "ignored";
 
 export interface DueSchedule extends SavedTrigger {

@@ -38,8 +38,9 @@ const DATABASE_TIMEOUT_MS = 10_000;
 
 /**
  * Takes one webhook in: finds its trigger, checks the signature, and adds the
- * run, or keeps it while the workflow is stopped. The answer is 2xx only once the run is saved, or when there is nothing to
- * start. After any 5xx the sender should try again.
+ * run, or keeps it while the workflow is stopped. The answer is 2xx only once the
+ * run is saved, when there is nothing to start, or when no more events are kept
+ * and the sender would not try again. After any 5xx the sender should try again.
  */
 export async function receiveWebhook(
   webhook: RawWebhook,
@@ -96,7 +97,13 @@ export async function receiveWebhook(
       depth: 0,
     }),
   );
-  return "unreachable" in saved ? tryLater : answers[saved.value];
+  if ("unreachable" in saved) return tryLater;
+  // A sender that tries again keeps the event until there is room for it. Any
+  // other would only take it for a broken address, and might switch it off.
+  if (saved.value === "full") {
+    return node.start.senderTriesAgain ? noRoom : ignored;
+  }
+  return answers[saved.value];
 }
 
 /** Keeps only what the node's output describes. */
@@ -130,7 +137,13 @@ const ignored = { status: 200, message: "Received, but not started" };
 const tooLarge = { status: 413, message: "Too large" };
 const tryLater = { status: 503, message: "Try again", retryAfterSeconds: 60 };
 
-const answers: Record<WebhookAnswer, IntakeAnswer> = {
+const noRoom = {
+  status: 503,
+  message: "No more events are kept while this workflow is stopped",
+  retryAfterSeconds: 60 * 60,
+};
+
+const answers: Record<Exclude<WebhookAnswer, "full">, IntakeAnswer> = {
   started: { status: 200, message: "Received" },
   kept: { status: 200, message: "Received" },
   duplicate: { status: 200, message: "Received before" },

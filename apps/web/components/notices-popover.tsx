@@ -132,7 +132,7 @@ function wordsOf(notice: Notice): {
         href: `/executions?status=kept&workflow=${workflowId}`,
         title: `${notice.workflowName}: ${events(count)} kept`,
         text: isFull
-          ? "No more can be kept, so later ones are lost. Run or discard some."
+          ? "No more can be kept, so later ones can be lost. Run or discard some."
           : "They arrived while the workflow was stopped. Look at them, and run or discard them.",
       };
     }

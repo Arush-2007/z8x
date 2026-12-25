@@ -1,3 +1,4 @@
+import { stopRun } from "@z8x/adapters/postgres";
 import type { JsonObject } from "@z8x/core/contracts";
 import {
   AnswerTooLargeError,
@@ -1183,4 +1184,145 @@ test("a run that keeps breaking its worker fails in the end", async () => {
       },
     },
   ]);
+});
+
+/** The row that a worker saved for an item before the run went back to the queue. */
+const savedItem = (
+  { workspaceId }: { workspaceId: string },
+  runId: string,
+  nodeId: string,
+) => ({
+  workspaceId,
+  runId,
+  nodeId,
+  itemIndex: 0,
+  status: "succeeded" as const,
+  output: { kind: "full", items: [{ n: 1, sent: true }] },
+  itemOrigins: [[["begin", 0]]],
+  attempts: 1,
+});
+
+test("a run is loaded without what no step refers to, and to end it without any output", async () => {
+  const w = await t.workflow(
+    await t.workspace(),
+    [
+      ["used", "ask", n("begin")],
+      ["unused", "ask", n("used")],
+      ["last", "ask", n("begin")],
+    ],
+    ["begin > used", "used > unused", "unused > last"],
+  );
+  const [id = ""] = await t.start(w);
+  await t.database().runStep.createMany({
+    data: [savedItem(w, id, "used"), savedItem(w, id, "unused")],
+  });
+  const { runs } = t.adapters();
+  const [claim] = await runs.claimRuns({
+    workerId: "one",
+    atMost: 1,
+    runsAtOncePerWorkspace: 1,
+    runsAtOncePerWorkflow: 1,
+    claimForMs: 30_000,
+  });
+  if (!claim) throw new Error("Nothing was claimed");
+  const outputs = async (withOutputs: boolean) => {
+    const run = await runs.loadRun(claim, { withWorkflow: false, withOutputs });
+    return Object.fromEntries(
+      run?.steps.map(({ stepId, output }) => [stepId, output?.kind]) ?? [],
+    );
+  };
+  expect(await outputs(true)).toEqual({ used: "full", unused: undefined });
+  expect(await outputs(false)).toEqual({ used: undefined, unused: undefined });
+});
+
+test("a run that can never be loaded fails in the end, can be stopped, and lets the next one go", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const w = await t.workflow(
+    await t.workspace(),
+    [["pass", "pass", n("begin")]],
+    ["begin > pass"],
+  );
+  const [fails = ""] = await t.start(w);
+  const [stops = ""] = await t.start(w);
+  const [next = ""] = await t.start(w);
+  const adapters = t.adapters();
+  const { loadRun } = adapters.runs;
+  const tries = new Map<string, number>();
+  adapters.runs.loadRun = async (claim, parts) => {
+    if (claim.runId === next) return loadRun(claim, parts);
+    tries.set(claim.runId, (tries.get(claim.runId) ?? 0) + 1);
+    throw new Error("Too large to load");
+  };
+  work({ adapters, settings: { claimForMs: 100, lookEveryMs: 20 } });
+
+  await until(async () => (await t.run(fails)).status === "failed");
+  expect(tries.get(fails)).toBe(6);
+  await until(() => tries.has(stops));
+  await stopRun(t.database(), { workspaceId: w.workspaceId, runId: stops });
+  await t.settled([stops, next]);
+  expect((await t.run(stops)).status).toBe("stopped");
+  expect((await t.run(next)).status).toBe("succeeded");
+});
+
+test("a run that is stopped after its worker died says what may have been sent", async () => {
+  const w = await t.workflow(
+    await t.workspace(),
+    [["send", "ask", n("begin")]],
+    ["begin > send"],
+  );
+  const [id = ""] = await t.start(w);
+  await t.database().run.update({
+    where: { id },
+    data: {
+      stopRequested: true,
+      inFlight: { stepId: "send", itemIndexes: [0] },
+    },
+  });
+  const sent: unknown[] = [];
+  work({ answer: ({ body }) => void sent.push(body) });
+  await t.settled([id]);
+  expect((await t.run(id)).status).toBe("stopped");
+  expect(sent).toEqual([]);
+  expect(await t.steps(id)).toMatchObject([
+    {
+      nodeId: "send",
+      itemIndex: 0,
+      status: "failed",
+      error: { message: expect.stringContaining("may or may not") },
+    },
+  ]);
+});
+
+test("a run of a split reads the list that was split only if a later step refers to it", async () => {
+  const adapters = t.adapters();
+  let reads = 0;
+  adapters.files = {
+    ...t.files,
+    read: (...file) => {
+      reads += 1;
+      return t.files.read(...file);
+    },
+  };
+  work({ adapters });
+  const workspace = await t.workspace();
+  const readsWith = async (step: string) => {
+    const w = await t.workflow(
+      workspace,
+      [
+        ["rows", "rows", { count: 3, size: 100_000 }],
+        ["cut", "split", n("rows")],
+        ["send", "ask", n(step)],
+      ],
+      ["begin > rows", "rows > cut", "cut > send"],
+    );
+    reads = 0;
+    const [parent = ""] = await t.start(w);
+    const parts = { parentRunId: parent, status: "succeeded" as const };
+    await until(
+      async () => (await t.database().run.count({ where: parts })) === 3,
+    );
+    return reads;
+  };
+  expect(await readsWith("cut")).toBe(0);
+  expect(await readsWith("rows")).toBe(3);
 });

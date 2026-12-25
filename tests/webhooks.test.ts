@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import {
   connectDatabase,
+  discardKeptEvents,
   triggerStore,
   WORK_CHANNEL,
 } from "@z8x/adapters/postgres";
@@ -386,4 +387,52 @@ test("with the server down for two hours, every answer arrives and starts one ru
   ).toMatchObject([0, 1, 2, 3, 4].map((n) => ({ responseId: `answer-${n}` })));
   expect(google.waiting()).toBe(0);
   expect(google.emails).toEqual([]);
+});
+
+/** Stops the workflow, and keeps as many events for it as there is room for. */
+async function fillUp({ workspaceId, workflowId }: Scope, startNode: string) {
+  const { activeVersionId } = await database().workflow.update({
+    where: { id: workflowId },
+    data: { pausedAt: new Date(), pauseReason: "failures" },
+  });
+  await database().run.createMany({
+    data: Array.from({ length: limits.keptEventsPerWorkflow }, () => ({
+      workspaceId,
+      workflowId,
+      workflowVersionId: activeVersionId ?? "",
+      startNode,
+      triggerData: [],
+      status: "kept" as const,
+      keptBecause: "failures",
+    })),
+  });
+}
+
+test("an answer for which there is no room stays with the form until there is", async () => {
+  const { form, google } = await connectForm();
+  const { workspaceId, workflowId } = form;
+  await fillUp(form, "form");
+  await google.submit("one", { Name: "Asha" });
+  expect(google.waiting()).toBe(1);
+  expect(await form.signed(answer("one"))).toMatchObject({ status: 503 });
+
+  await discardKeptEvents(database(), { workspaceId, workflowId });
+  await google.passHours(1);
+  expect(google.waiting()).toBe(0);
+  expect(google.emails).toEqual([]);
+  expect(
+    await database().run.findMany({ where: { workflowId, status: "kept" } }),
+  ).toMatchObject([{ triggerData: [{ responseId: "one" }] }]);
+});
+
+test("a sender that does not try again hears no error when there is no room", async () => {
+  const scope = await publish(
+    database(),
+    { workspaceId: await makeWorkspace(database()) },
+    { hook: { type: "webhook-trigger" } },
+    { nodes },
+  );
+  const { token } = await withToken(scope, "hook");
+  await fillUp(scope, "hook");
+  expect(await send(token, "{}")).toMatchObject({ status: 200 });
 });

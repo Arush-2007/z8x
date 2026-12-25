@@ -26,7 +26,14 @@ export function webhookQueries(
 
     async startFromWebhook({ id, workspaceId }, run) {
       const [answer] = await database.$queryRaw<
-        { received: boolean; allowed: boolean; added: string | null }[]
+        {
+          received: boolean;
+          wanted: boolean;
+          allowed: boolean;
+          /** Only looked up if the run was not allowed. */
+          known: boolean;
+          added: string | null;
+        }[]
       >`
         WITH received AS (
           UPDATE triggers SET
@@ -44,11 +51,18 @@ export function webhookQueries(
         ),
         ${addRuns("keep")}
         SELECT EXISTS (SELECT 1 FROM received) AS received,
+          EXISTS (SELECT 1 FROM candidates) AS wanted,
           EXISTS (SELECT 1 FROM allowed) AS allowed,
+          NOT EXISTS (SELECT 1 FROM allowed) AND EXISTS (
+            SELECT 1 FROM candidates c JOIN runs r
+              ON r.workflow_id = c.workflow_id
+              AND r.workspace_id = c.workspace_id
+              AND r.duplicate_key = c."duplicateKey") AS known,
           (SELECT status::text FROM added) AS added,
           (SELECT count(*)::int FROM woken) AS woken`;
       if (!answer?.received) return "too-many";
-      if (!answer.allowed) return "ignored";
+      if (!answer.wanted) return "ignored";
+      if (!answer.allowed) return answer.known ? "duplicate" : "full";
       if (!answer.added) return "duplicate";
       return answer.added === "kept" ? "kept" : "started";
     },

@@ -174,7 +174,9 @@ test("only the worker that holds a run can read or save it", async () => {
     { ...claim, workspaceId: await t.workspace() },
   ];
   for (const other of others) {
-    expect(await runs.loadRun(other, { withWorkflow: true })).toBeNull();
+    expect(
+      await runs.loadRun(other, { withWorkflow: true, withOutputs: true }),
+    ).toBeNull();
     for (const answer of [
       await runs.saveResults(other, save, { claimForMs: 1 }),
       await runs.finishRun(other, save, { status: "succeeded", split: [] }),

@@ -277,7 +277,9 @@ test("at most so many events are kept, and the bell says so", async () => {
     count: limits.keptEventsPerWorkflow,
     isFull: true,
   });
-  expect(await send(form, "too many")).toBe("ignored");
+  expect(await send(form, "too many")).toBe("full");
+  // One that is there already needs no room, so nobody has to send it again.
+  expect(await send(form, "last")).toBe("duplicate");
   // Another workflow has its own room.
   expect(await send(await makeForm("failures", workspaceId), "a")).toBe("kept");
 });

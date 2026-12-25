@@ -25,11 +25,11 @@ it.each([
   expect(notice(change).text).toBe(text);
 });
 
-it("says when some can only be discarded, and when later ones are lost", () => {
+it("says when some can only be discarded, and when later ones can be lost", () => {
   expect(notice({ count: 1 }).title).toBe(
     "1 event arrived while this workflow was stopped",
   );
   expect(notice({ count: 1_000, lost: 1, isFull: true }).text).toBe(
-    "They do not run by themselves. Each one counts as a run of this month. 1 can only be discarded, because the step that it would start no longer exists. No more than 1,000 are kept, so later ones are lost until you run or discard some.",
+    "They do not run by themselves. Each one counts as a run of this month. 1 can only be discarded, because the step that it would start no longer exists. No more than 1,000 are kept, so later ones can be lost until you run or discard some. A Google Form tries again for 7 days.",
   );
 });
