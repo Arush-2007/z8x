@@ -716,7 +716,9 @@ test("a worker that froze and takes its moved run again lets go of the old versi
   const second = await claim();
   expect(second).toMatchObject({ runId: id, workerId: first.workerId });
   expect(await save(first)).toMatchObject({ held: false });
-  expect(await runs.loadRun(first, { withWorkflow: true })).toBeNull();
+  expect(
+    await runs.loadRun(first, { withWorkflow: true, withOutputs: true }),
+  ).toBeNull();
   expect(await save(second)).toMatchObject({ held: true });
 });
 

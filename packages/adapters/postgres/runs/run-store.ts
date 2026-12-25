@@ -10,6 +10,7 @@ import {
   type RunStore,
   type SaveAnswer,
   type SavedStep,
+  WHOLE_STEP,
 } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { WORK_CHANNEL } from "../channels";
@@ -44,10 +45,8 @@ export function postgresRunStore(database: Database, url: string): RunStore {
       return claimed.map((run) => ({ ...run, workerId: request.workerId }));
     },
 
-    async loadRun(claim, { withWorkflow }) {
-      const [run] = await database.$queryRaw<RunRow[]>(
-        loadQuery(claim, withWorkflow),
-      );
+    async loadRun(claim, parts) {
+      const [run] = await database.$queryRaw<RunRow[]>(loadQuery(claim, parts));
       if (!run) return null;
       const { document, steps, split, ...values } = run;
       return {
@@ -197,10 +196,11 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
         told_at = NULL
       FROM picked WHERE runs.id = picked.id
       RETURNING runs.id, runs.workspace_id, runs.workflow_id,
-        runs.workflow_version_id
+        runs.workflow_version_id, runs.attempts, runs.stop_requested
     )
     SELECT id AS "runId", workspace_id AS "workspaceId",
-      workflow_id AS "workflowId", workflow_version_id AS "workflowVersionId"
+      workflow_id AS "workflowId", workflow_version_id AS "workflowVersionId",
+      attempts, stop_requested AS "stopRequested"
     FROM taken`;
 }
 
@@ -241,33 +241,43 @@ const stepAsJson = (output: Prisma.Sql) => sql`jsonb_build_object(
   'startedAt', s.started_at, 'finishedAt', s.finished_at,
   'waitedFor', s.waited_for)`;
 
+/** The steps whose outputs another step of the run `r` refers to. */
+const usedSteps = sql`(
+  SELECT jsonb_object_keys(v.document -> 'usedBy')
+  FROM workflow_versions v WHERE v.id = r.workflow_version_id)`;
+
+/**
+ * An item's own output is read only if a step refers to it. There can be thousands
+ * of 256 KB each, and Postgres refuses to answer with more than 256 MB. A whole
+ * step has one row, and a split needs its output even if no step refers to it.
+ */
+const ownOutput = sql`CASE WHEN s.item_index = ${WHOLE_STEP}::int
+  OR s.status = 'waiting' OR s.node_id IN ${usedSteps} THEN s.output END`;
+
 /**
  * What the runs before a split had done, as steps. What started the first of them
  * has no row, so it is written like one. Only outputs that a step refers to are
  * read, because every run of the split reads all of this. The item of the split
  * itself is in the run already.
  */
-const earlierSteps = sql`(
+const earlierSteps = (withOutputs: boolean) => sql`(
   WITH RECURSIVE before AS (
     SELECT p.id, p.parent_run_id FROM runs p
     WHERE p.id = r.parent_run_id AND p.workspace_id = r.workspace_id
     UNION ALL
     SELECT p.id, p.parent_run_id FROM before JOIN runs p
       ON p.id = before.parent_run_id AND p.workspace_id = r.workspace_id
-  ),
-  used AS (
-    SELECT jsonb_object_keys(v.document -> 'usedBy') AS node_id
-    FROM workflow_versions v WHERE v.id = r.workflow_version_id
   )
   SELECT jsonb_agg(step) FROM (
-    SELECT ${stepAsJson(sql`CASE WHEN s.node_id <> r.start_node
-      AND s.node_id IN (SELECT node_id FROM used) THEN s.output END`)} AS step
+    SELECT ${stepAsJson(sql`CASE WHEN ${withOutputs}
+      AND s.node_id <> r.start_node AND s.node_id IN ${usedSteps} THEN s.output END`)} AS step
     FROM before JOIN run_steps s
       ON s.run_id = before.id AND s.workspace_id = r.workspace_id
     UNION ALL
     SELECT jsonb_build_object('stepId', p.start_node, 'itemIndex', -1,
       'status', 'succeeded', 'attempts', 1,
-      'output', jsonb_build_object('kind', 'full', 'items', p.trigger_data),
+      'output', CASE WHEN ${withOutputs} THEN
+        jsonb_build_object('kind', 'full', 'items', p.trigger_data) END,
       'origins', (SELECT jsonb_agg('[]'::jsonb)
         FROM jsonb_array_elements(p.trigger_data)))
     FROM before JOIN runs p ON p.id = before.id
@@ -275,7 +285,14 @@ const earlierSteps = sql`(
   ) steps)`;
 
 /** Everything a run needs, in one trip. */
-function loadQuery(claim: RunClaim, withWorkflow: boolean): Prisma.Sql {
+function loadQuery(
+  claim: RunClaim,
+  {
+    withWorkflow,
+    withOutputs,
+  }: { withWorkflow: boolean; withOutputs: boolean },
+): Prisma.Sql {
+  const ownStep = stepAsJson(withOutputs ? ownOutput : sql`NULL::jsonb`);
   return sql`
     SELECT
       CASE WHEN ${withWorkflow} THEN (
@@ -283,15 +300,15 @@ function loadQuery(claim: RunClaim, withWorkflow: boolean): Prisma.Sql {
         WHERE v.id = r.workflow_version_id AND v.workspace_id = r.workspace_id
       ) END AS document,
       r.trigger_data AS "triggerData", r.parent_run_id AS "parentRunId",
-      r.start_node AS "startStepId", r.depth, r.attempts,
+      r.start_node AS "startStepId", r.depth,
       r.active_ms AS "activeMs", r.in_flight AS "inFlight",
       (SELECT time_zone FROM workspaces WHERE id = r.workspace_id) AS "timeZone",
       coalesce((
-        SELECT jsonb_agg(${stepAsJson(sql`s.output`)}) FROM run_steps s
+        SELECT jsonb_agg(${ownStep}) FROM run_steps s
         WHERE s.run_id = r.id AND s.workspace_id = r.workspace_id
       ), '[]') AS steps,
       CASE WHEN r.parent_run_id IS NOT NULL THEN jsonb_build_object(
-        'itemIndex', r.split_item, 'earlierSteps', ${earlierSteps}) END AS split,
+        'itemIndex', r.split_item, 'earlierSteps', ${earlierSteps(withOutputs)}) END AS split,
       (SELECT jsonb_build_object('stepId', a.node_id, 'answer', a.answer,
           'edits', a.edits)
         FROM approvals a
