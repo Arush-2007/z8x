@@ -19,10 +19,10 @@ The dashboard shows what one workflow did over time, and has a page for each of 
 
 **Decided:** the page of a node that splits the workflow can show only the lines that took one path.
 
-| Node | Choices |
-| --- | --- |
-| Condition | All, True, False |
-| Switch | All, each case by the name the user gave it, and Default for what fits no case |
+| Node      | Choices                                                                        |
+| --------- | ------------------------------------------------------------------------------ |
+| Condition | All, True, False                                                               |
+| Switch    | All, each case by the name the user gave it, and Default for what fits no case |
 
 - A Switch can have many cases, so its list of cases can be typed into.
 - The path is saved and compared by the id of the case, not by its name. A renamed case then keeps its older lines.
@@ -36,12 +36,12 @@ The design has a search bar on the page of a node. What it looks through is **op
 
 **Proposed:** it is the same search for every node. It looks through the short lines of that node in the chosen period, and works together with the filters. Only the grey hint in the bar differs.
 
-| Node | What a person can search for |
-| --- | --- |
-| Google Form Trigger | The email address of who answered |
+| Node                                                             | What a person can search for                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Google Form Trigger                                              | The email address of who answered                                              |
 | Google Sheets Trigger, Add Row, Update Row, Find Rows, Read Rows | The row number, the sheet, the names of columns, as far as the line shows them |
-| Send Email | The address, the subject |
-| HTTP Request | The address, the status |
+| Send Email                                                       | The address, the subject                                                       |
+| HTTP Request                                                     | The address, the status                                                        |
 
 - There is no search bar where all lines read alike, such as Trigger manually, Schedule Trigger, Webhook Trigger and AI.
 - It does not look through what opens in a popup, such as the answers of a form, the text of an AI or the cells of a row. That is deleted with its run after one to two months, so the same search would find less and less.
