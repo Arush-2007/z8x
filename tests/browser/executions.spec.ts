@@ -149,6 +149,7 @@ test("the bell shows what is new since it was last opened", async ({
   await bell.click();
   await expect(page.getByText("Nothing needs your attention")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(bell).toBeFocused();
 
   const id = await addRun(database, workflow, orders(1), { status: "failed" });
   await page.reload();
@@ -163,6 +164,26 @@ test("the bell shows what is new since it was last opened", async ({
   await expect(page.getByRole("heading", { name: "Failed" })).toBeVisible();
   await expect(bell).toBeVisible();
   await expect(dot).toHaveCount(0);
+});
+
+test("the bell takes no key from the field a person goes on in", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("typist");
+  await page.goto("/workflows");
+  await page.getByRole("button", { name: "Notifications" }).click();
+  const list = page.getByRole("dialog");
+  await expect(list).toBeVisible();
+  // Long enough to type while the list still fades away.
+  await page.addStyleTag({
+    content: "[role=dialog] { animation-duration: 1s !important }",
+  });
+  const search = page.getByPlaceholder("Search workflows");
+  await search.click({ position: { x: 8, y: 8 } });
+  await page.keyboard.type("Off");
+  await expect(list).toHaveCount(0);
+  await page.keyboard.type("ers");
+  await expect(search).toHaveValue("Offers");
 });
 
 test("a phone shows every button, and a stopped run what may have arrived", async ({
