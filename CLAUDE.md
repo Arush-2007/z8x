@@ -62,6 +62,7 @@ packages/adapters/google      Empty until its adapter is built. What the browser
 packages/nodes/<type>         One node. The folder's name is the node's type
 packages/nodes/shared/<app>   Code that several nodes of one app use. No node
 deploy                        The server: its programs, settings, deploys and backups
+docs/dashboard.md             What the dashboard has to do, and the rule for long text in the whole app. Not built yet
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
 scripts/start.ts              Starts the built web app and worker on this computer
 scripts/owner                 The owner's commands for plans and payments
