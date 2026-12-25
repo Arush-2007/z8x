@@ -32,7 +32,7 @@ export function eventsNotice({ count, lost, isFull, stopped }: Known): {
         : []),
       ...(isFull
         ? [
-            `No more than ${limits.keptEventsPerWorkflow.toLocaleString("en")} are kept, so later ones are lost until you run or discard some.`,
+            `No more than ${limits.keptEventsPerWorkflow.toLocaleString("en")} are kept, so later ones can be lost until you run or discard some. A Google Form tries again for 7 days.`,
           ]
         : []),
     ].join(" "),
