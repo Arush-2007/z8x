@@ -4,6 +4,7 @@
  */
 export * from "./address";
 export * from "./approvals";
+export * from "./asked-spreadsheets";
 export * from "./channels";
 export * from "./client";
 export * from "./connections/saved";

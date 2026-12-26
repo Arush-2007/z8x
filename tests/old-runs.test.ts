@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { localFileStore } from "@z8x/adapters/local";
 import { runAgain, triggerStore } from "@z8x/adapters/postgres";
 import type { FileStore } from "@z8x/core/contracts";
+import { readMoment } from "@z8x/core/dates";
 import { limits } from "@z8x/core/limits";
 import { nodes } from "@z8x/nodes";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -25,8 +26,14 @@ beforeEach(async () => {
 });
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
-const old = daysAgo(limits.daysRunsAreKept + 1);
-const recent = daysAgo(limits.daysRunsAreKept - 1);
+/** So many days before the end of the last month that is not kept, or earlier. */
+const older = (days: number) => {
+  const now = new Date();
+  const month = now.getUTCMonth() - limits.monthsRunsAreKept;
+  return new Date(Date.UTC(now.getUTCFullYear(), month, -days));
+};
+const old = older(1);
+const recent = daysAgo(1);
 
 const makeForm = async () =>
   publish(
@@ -48,7 +55,7 @@ async function addRun(
       workflowVersionId: versionId,
       startNode: "form",
       triggerData: [],
-      createdAt: daysAgo(100),
+      createdAt: daysAgo(200),
       status: finishedAt ? "succeeded" : "waiting",
       wakeAt: daysAgo(-10),
       finishedAt,
@@ -103,7 +110,7 @@ async function removeOldRuns(store: FileStore = files) {
   await looked.promise;
 }
 
-test("a run goes 30 days after its end, with its steps and files", async () => {
+test("a run goes with the month of its end, with its steps and files", async () => {
   const form = await makeForm();
   const other = await makeForm();
   const gone = [
@@ -253,10 +260,30 @@ test("two workers at once do not get in each other's way", async () => {
   expect(errors).not.toHaveBeenCalled();
 });
 
+test("months begin and end on the clocks of each workspace", async () => {
+  // The first and nearly the last ones in the world that reach a month.
+  for (const timeZone of ["Pacific/Kiritimati", "Pacific/Niue"]) {
+    const form = await makeForm();
+    await db().workspace.update({
+      where: { id: form.workspaceId },
+      data: { timeZone },
+    });
+    const month = new Date().toLocaleDateString("en-CA", { timeZone });
+    const kept = new Date(`${month.slice(0, 7)}-01T00:00:00Z`);
+    kept.setUTCMonth(kept.getUTCMonth() - limits.monthsRunsAreKept);
+    const start = readMoment(kept.toISOString().slice(0, 10), timeZone);
+    const at = start?.getTime() ?? 0;
+    await addRun(form, new Date(at - 1_000));
+    const first = await addRun(form, new Date(at));
+    await removeOldRuns();
+    expect(await left()).toEqual([first]);
+    await db().run.deleteMany();
+  }
+});
+
 test("what cannot be deleted stays, and holds up nothing else", async () => {
   const [mine, theirs] = [await makeForm(), await makeForm()];
   // The oldest come first, so these are before all the others.
-  const older = (days: number) => daysAgo(limits.daysRunsAreKept + days);
   const badFolder = await addRun(mine, older(4));
   const badRow = await addRun(mine, older(3));
   const parent = await addRun(mine, older(2));
@@ -299,7 +326,7 @@ test("what cannot be deleted stays, and holds up nothing else", async () => {
 
 test("a worker that stops deletes no more than what it has begun", async () => {
   const form = await makeForm();
-  const parent = await addRun(form, daysAgo(limits.daysRunsAreKept + 2));
+  const parent = await addRun(form, older(3));
   await db().run.createMany({
     data: Array.from({ length: 250 }, (_, splitItem) => ({
       workspaceId: form.workspaceId,

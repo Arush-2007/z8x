@@ -9,6 +9,7 @@ import { cn } from "../lib/utils";
 import { addressOfRun } from "../runs/run-address";
 import { RunStatusIcon } from "../runs/status-icon";
 import { STATUS_NAMES } from "../runs/words";
+import { MonthsButton } from "../spreadsheets/months-button";
 import { changed } from "./address";
 import { Choices, Pages } from "./list-links";
 import { inFull } from "./numbers";
@@ -27,6 +28,8 @@ const COLUMNS =
   "md:grid md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1.9fr)_6rem] md:items-center md:gap-x-4";
 
 export function LatestRuns({
+  workflowId,
+  months,
   groups,
   show,
   page,
@@ -35,8 +38,8 @@ export function LatestRuns({
   zone,
 }: Pick<
   DashboardView,
-  "groups" | "show" | "page" | "allGroups" | "allRuns" | "zone"
->) {
+  "groups" | "show" | "page" | "allGroups" | "allRuns" | "zone" | "months"
+> & { workflowId: string }) {
   const query = useSearchParams();
   const path = usePathname();
   const [open, setOpen] = useChosen("open");
@@ -51,14 +54,17 @@ export function LatestRuns({
       title="Latest runs"
       beside={zone}
       side={
-        <Choices
-          label="Which runs"
-          choices={Object.entries(FILTERS).map(([one, name]) => ({
-            name,
-            href: at({ show: one === "all" ? "" : one, page: "" }),
-            isChosen: one === show,
-          }))}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Choices
+            label="Which runs"
+            choices={Object.entries(FILTERS).map(([one, name]) => ({
+              name,
+              href: at({ show: one === "all" ? "" : one, page: "" }),
+              isChosen: one === show,
+            }))}
+          />
+          <MonthsButton workflowId={workflowId} months={months} />
+        </div>
       }
     >
       {groups.length === 0 ? (

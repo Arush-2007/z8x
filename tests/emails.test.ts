@@ -19,7 +19,9 @@ import {
   vi,
 } from "vitest";
 import type { Prisma } from "../packages/adapters/postgres/generated/client";
+import { databaseWithClock } from "./clock";
 import { engineTest, until } from "./engine/setup";
+import { addPastRuns } from "./past-runs";
 import {
   lookNow,
   makeConnection,
@@ -382,6 +384,57 @@ test("the end of a plan is told before and after, and again for the next one", a
   expect(await paidUntil(minutesAgo(1))).toEqual([soon, over]);
   expect(await paidUntil(days(30))).toHaveLength(2);
   expect(await paidUntil(days(1))).toEqual([soon, over, soon]);
+});
+
+test("the month before is told from the 25th at nine, once and only if it had runs", async () => {
+  const { database, setClock } = await databaseWithClock(
+    t.database(),
+    t.databaseUrl(),
+  );
+  const store = emailStore(database);
+  const lookAt = async (time: string) => {
+    await setClock(new Date(time));
+    await store.saveNews((news) => newsEmail(news, appUrl));
+    await store.saveNews((news) => newsEmail(news, appUrl));
+    return (await emails()).map(({ toAddress, subject }) => [
+      toAddress.split("@")[0],
+      subject.match(/spreadsheets of (\w+)/)?.[1],
+    ]);
+  };
+  const add = (workspaceId: string, workflowId: string, ends: string[]) =>
+    addPastRuns(
+      t.database(),
+      { workspaceId, workflowId },
+      ends.map((at) => ({ at, activeMs: 0 })),
+    );
+  const asha = await makeOwner("asha", {}, { failureEmails: false });
+  const [bills, leads] = [await makeWorkflow(asha), await makeWorkflow(asha)];
+  // The last minute of October and the first one of December do not count.
+  await add(asha, bills.workflowId, [
+    ...["2026-10-31T18:29:00Z", "2026-10-31T18:30:00Z", "2026-11-05T10:00:00Z"],
+    "2026-11-30T18:30:00Z",
+  ]);
+  await add(asha, leads.workflowId, ["2026-11-30T18:29:00Z"]);
+  const john = await makeOwner("john", { timeZone: "America/New_York" });
+  const johns = await makeWorkflow(john);
+  await add(john, johns.workflowId, ["2026-12-01T04:30:00Z"]);
+  await makeOwner("quiet");
+
+  expect(await lookAt("2026-12-25T03:29:00Z")).toEqual([]);
+  expect(await lookAt("2026-12-25T03:30:00Z")).toEqual([["asha", "November"]]);
+  expect(await lookAt("2026-12-25T13:59:00Z")).toHaveLength(1);
+  expect(await lookAt("2026-12-25T14:00:00Z")).toEqual([
+    ["asha", "November"],
+    ["john", "November"],
+  ]);
+  expect(await lookAt("2027-01-24T12:00:00Z")).toHaveLength(2);
+  expect(await lookAt("2027-01-25T12:00:00Z")).toHaveLength(3);
+  const [first] = await emails();
+  expect(first?.text).toContain("2 workflows had 3 runs in November 2026.");
+  expect(first?.text).toContain("On 1 January 2027, we delete");
+  expect(first?.text).toContain(
+    "https://app.example.com/workflows/spreadsheets?month=2026-11",
+  );
 });
 
 test("a run that waited is told again when it fails later", async () => {

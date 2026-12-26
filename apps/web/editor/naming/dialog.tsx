@@ -1,5 +1,6 @@
 "use client";
 
+import { inOrder } from "@z8x/core/references";
 import { ChevronDownIcon, SearchIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { LongText } from "../../components/long-text";
@@ -17,7 +18,6 @@ import { Input } from "../../components/ui/input";
 import { cn } from "../../lib/utils";
 import { Choice } from "../choice";
 import { useEditor } from "../editor-context";
-import { inOrder } from "../lib/earlier-steps";
 import { useValue } from "../lib/value";
 import {
   type PickerSource,

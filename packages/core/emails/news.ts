@@ -1,5 +1,6 @@
 import type { EmailContent } from "../contracts/email-sender";
 import type { News } from "../contracts/email-store";
+import { monthDeletedFrom, monthName } from "../dates";
 import { limits } from "../limits";
 import { emailContent } from "./content";
 
@@ -23,6 +24,8 @@ export function newsEmail(news: News, appUrl: string): EmailContent {
       return usageEmail(news, link);
     case "approval":
       return approvalEmail(news, link);
+    case "month":
+      return monthEmail(news, link);
     default:
       return planEmail(news, link);
   }
@@ -176,6 +179,29 @@ function approvalEmail(
             url: link("/executions?status=waiting"),
           },
     footer: "Opening this link does not approve anything.",
+  });
+}
+
+function monthEmail(
+  { month, workflows, ...news }: NewsOf<"month">,
+  link: Link,
+): EmailContent {
+  const name = monthName(month);
+  const day = monthDeletedFrom(month);
+  const subject = `Your spreadsheets of ${name}, before it is deleted`;
+  const who = workflows === 1 ? "One workflow" : `${workflows} workflows`;
+  return emailContent({
+    subject,
+    heading: `Your spreadsheets of ${name}`,
+    lines: [
+      `${who} had ${runs(news.runs)} in ${name}. There is a spreadsheet for each workflow, with what its runs worked with.`,
+      `On ${day}, we delete what these runs worked with. Download the spreadsheets before then if you want to keep it. The numbers on your dashboards stay.`,
+    ],
+    button: {
+      label: "Download the spreadsheets",
+      url: link(`/workflows/spreadsheets?month=${month}`),
+    },
+    footer: "You get this email once a month, because this workspace is yours.",
   });
 }
 

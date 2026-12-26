@@ -17,8 +17,8 @@ import {
 } from "@z8x/adapters/postgres";
 import type { PublishedWorkflow, WorkflowStep } from "@z8x/core/contracts";
 import type { AnyNode, Counted } from "@z8x/core/node-format";
+import { inOrder } from "@z8x/core/references";
 import { database } from "../../database";
-import { inOrder } from "../../editor/lib/earlier-steps";
 import { describe } from "../../runs/describe-step";
 import { formatDuration } from "../../runs/format-duration";
 import { timeOf } from "../../runs/run-name";

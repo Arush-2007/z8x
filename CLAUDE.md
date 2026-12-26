@@ -30,13 +30,14 @@ A workflow automation platform. Read the rules before changing anything.
 
 ```
 apps/web                      Next.js: the website, the editor and incoming webhooks
-apps/worker                   Starts startRunLoop, startTriggerLoop, startEmailLoop and startHistoryLoop
+apps/worker                   Starts startRunLoop, startTriggerLoop, startEmailLoop, startHistoryLoop and startSpreadsheetLoop
 apps/web/account              The Settings and Profile pages
 apps/web/approvals            The page where a person answers what a run asks
 apps/web/components/long-text.tsx  Text that may not fit. No page cuts text in another way
 apps/web/plan                 The Plan page, and the line above every page once a plan has ended
 apps/web/dashboard            The dashboard of a workflow. It reads only the lines of the history
 apps/web/dashboard/step       The page of one step, with what a click on a line opens. No code for a single node
+apps/web/spreadsheets         The button that downloads a month, and the page that the email on the 25th opens
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 apps/web/editor/naming        The window that asks which value names each run
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
@@ -44,6 +45,7 @@ packages/core/engine          The run loop: claims runs, runs their steps, saves
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
 packages/core/emails          The email loop: what the owner is told, and sending every email that waits
 packages/core/history         The history loop: writes what the dashboards show, from saved rows
+packages/core/spreadsheets    The spreadsheet loop: writes an Excel file with the runs of a month
 packages/core/limits          Every limit, one entry each
 packages/core/columns         The names of a table's columns, for steps and for the panel
 packages/core/compare         The question that Condition, Switch and other nodes ask about a value
@@ -56,6 +58,7 @@ packages/adapters/postgres    Prisma schema, migrations, client, queries and the
 packages/adapters/postgres/runs         The queue and the step results, in single statements
 packages/adapters/postgres/memory       What a workflow has seen before
 packages/adapters/postgres/history      The lines of the dashboards. They stay when their run is deleted
+packages/adapters/postgres/spreadsheets  What goes into the spreadsheet of a month, and its file in parts
 packages/adapters/postgres/connections  Saved logins. The web app's part never returns a secret
 packages/adapters/postgres/owner        What only the owner's commands read and change, in every workspace
 packages/adapters/keys        Seals logins with our own pair of keys. The half that opens them is only for the worker

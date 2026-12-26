@@ -526,7 +526,7 @@ test("a run that cannot be read holds up no other, and stays until it can", asyn
     errors.mockRestore();
     news.mockRestore();
   });
-  const old = new Date(Date.now() - (limits.daysRunsAreKept + 1) * 86_400_000);
+  const old = new Date(Date.now() - 70 * 86_400_000);
   const ended = { createdAt: old, finishedAt: old };
   const workflow = await publish([], []);
   const { workspaceId, workflowId, workflowVersionId } = workflow;

@@ -22,8 +22,10 @@ export interface SheetRow {
 
 /** What a click on a line shows. */
 export type OpenedContent =
-  /** `gone`: its run was deleted. `lost`: nobody knows what the app answered. */
-  | { kind: "gone" | "too-large" | "lost" }
+  /** Its run was deleted. It ended in this month, such as `2026-12`. */
+  | { kind: "gone"; month: string | null }
+  /** `lost`: nobody knows what the app answered. */
+  | { kind: "too-large" | "lost" }
   | {
       kind: "rows";
       spreadsheet: string;
@@ -65,7 +67,9 @@ export function contentOf(
   content: LineContent,
   settings: JsonObject,
 ): OpenedContent {
-  if (lines.every(({ isGone }) => isGone)) return { kind: "gone" };
+  if (lines.every(({ isGone }) => isGone)) {
+    return { kind: "gone", month: lines[0]?.month ?? null };
+  }
   if (lines.every(isTooLarge)) return { kind: "too-large" };
   const items = lines.flatMap(itemsOf);
   if (items.length > 0 && items.every((item) => ANSWER_LOST in item)) {

@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { compareDates, readDate, readMoment } from ".";
+import {
+  compareDates,
+  monthDeletedFrom,
+  monthName,
+  readDate,
+  readMoment,
+} from ".";
 
 test.each([
   ["2027-01-31 09:30", "Asia/Kolkata", "2027-01-31T04:00:00.000Z"],
@@ -77,4 +83,10 @@ test("a day counted from today follows the calendar of the zone", () => {
   expect(day("2027-01-31")).toBe("2027-01-31");
   expect(day("next week")).toBeNull();
   expect(day("")).toBeNull();
+});
+
+test("a month is deleted once the one after it is over", () => {
+  expect(monthName("2026-12")).toBe("December 2026");
+  expect(monthDeletedFrom("2026-11")).toBe("1 January 2027");
+  expect(monthDeletedFrom("2026-12")).toBe("1 February 2027");
 });
