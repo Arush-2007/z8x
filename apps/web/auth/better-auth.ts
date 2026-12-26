@@ -22,6 +22,7 @@ import { accountEmails } from "./emails";
 import { newMark, readMark } from "./known-browser";
 import { LINK_SECONDS } from "./links";
 import { RESET_PASSWORD } from "./pages";
+import { passwords } from "./passwords";
 import { providers } from "./providers";
 import { SHORTEST_PASSWORD } from "./shortest-password";
 import { maySignUp } from "./sign-up-list";
@@ -64,6 +65,7 @@ const create = () =>
     emailAndPassword: {
       enabled: true,
       minPasswordLength: SHORTEST_PASSWORD,
+      password: passwords,
       // Otherwise anybody who knows an invited address could sign up with it.
       requireEmailVerification: true,
       sendResetPassword: ({ user, url }) =>
