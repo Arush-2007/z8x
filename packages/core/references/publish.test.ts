@@ -283,6 +283,23 @@ test("a draft without a layout is still a draft, and one with it can be publishe
   ).toBe(false);
 });
 
+test("runs cannot be named after a step that is gone", () => {
+  const workflow = draft({ form: ["form"], send: ["send"] }, "form > send");
+  const named = (stepId: string) =>
+    workflowDraft.parse({ ...workflow, runName: { stepId, path: "order.no" } });
+  expect(prepareVersion(named("send"), nodes).runName).toEqual({
+    stepId: "send",
+    path: "order.no",
+  });
+  expect(prepareVersion(named("send"), nodes).usedBy).toEqual({});
+  // Still a draft, because a step can be deleted before another value is chosen.
+  const gone = named("gone");
+  expect(checkDraft(gone, nodes).problems).toMatchObject([
+    { stepId: null, message: expect.stringContaining("no longer exists") },
+  ]);
+  expect(() => prepareVersion(gone, nodes)).toThrow("no longer exists");
+});
+
 test("each problem says where it is, and what kind it is", () => {
   const workflow = draft(
     {

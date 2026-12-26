@@ -5,10 +5,9 @@ const TRY_AGAIN_MS = 5_000;
 
 /**
  * Calls back with the run that the stream at `address` tells of, now and after
- * every change. The stream of one run ends with it, and
- * with all that a split made of it. The one of a workflow goes on
- * with its next run, and gives null before the first. Returns a function that
- * ends it.
+ * every change. The stream of one run ends once nothing of it changes by itself
+ * any more. The one of a workflow goes on with its next run, and gives null before
+ * the first. Returns a function that ends it.
  *
  * The browser connects again by itself. A hidden tab lets go of its stream,
  * because a browser opens only a few at once.
@@ -33,7 +32,7 @@ export function watchRun(
     stream = new EventSource(address);
     stream.onmessage = ({ data }) => {
       const run: RunView | null = JSON.parse(data);
-      isFinished = isOneRun && (run === null || run.isAllOver);
+      isFinished = isOneRun && (run === null || run.isFinal);
       // Otherwise the browser would connect again to a run that has ended.
       if (isFinished) letGo();
       callback(run);

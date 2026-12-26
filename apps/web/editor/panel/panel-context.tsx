@@ -2,17 +2,9 @@
 
 import type { WorkflowStep } from "@z8x/core/contracts";
 import type { NodeDescription } from "@z8x/core/node-format";
-import {
-  createContext,
-  type ReactNode,
-  use,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-import type { GivenByStep } from "./picker/given-fields";
+import { createContext, type ReactNode, use, useMemo } from "react";
 import { type PickerSource, pickerSources } from "./picker/picker-sources";
-import { readGivenFields } from "./requests";
+import { useGivenFields } from "./picker/use-given-fields";
 import type { AccountState } from "./use-account";
 
 interface Panel {
@@ -53,22 +45,10 @@ export function PanelProvider({
   account: AccountState | null;
   children: ReactNode;
 }) {
-  const [given, setGiven] = useState<Record<string, GivenByStep>>();
-  const [sourcesProblem, setSourcesProblem] = useState<string | null>(null);
-  const stepIds = earlierSteps.map(({ step }) => step.id).join(" ");
-
-  useEffect(() => {
-    if (stepIds === "") return;
-    let isOpen = true;
-    readGivenFields(workflowId, stepIds.split(" ")).then((answer) => {
-      if (!isOpen) return;
-      if ("problem" in answer) setSourcesProblem(answer.problem);
-      else setGiven(answer.given);
-    });
-    return () => {
-      isOpen = false;
-    };
-  }, [workflowId, stepIds]);
+  const { given, problem: sourcesProblem } = useGivenFields(
+    workflowId,
+    earlierSteps.map(({ step }) => step.id),
+  );
 
   const sources = useMemo(
     () => pickerSources(earlierSteps, given),

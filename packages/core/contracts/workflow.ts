@@ -39,12 +39,23 @@ const workflowInput = z.object({
 /** Where each step is on the canvas, by step id. The engine never reads it. */
 const layout = z.record(stepId, z.object({ x: z.number(), y: z.number() }));
 
+/**
+ * The value that tells the runs apart: a field of what a step gives, such as an
+ * order number. Without one, or in a run that never had it, runs are numbered.
+ */
+const runName = z.object({
+  stepId,
+  /** As in a reference. */
+  path: z.string().min(1),
+});
+
 /** What the editor saves as a draft. */
 export const workflowDraft = z
   .object({
     inputs: z.array(workflowInput),
     steps: z.array(workflowStep),
     lines: z.array(workflowLine),
+    runName: runName.optional(),
     /** Missing in older drafts, and for steps that nobody has placed yet. */
     layout: layout.optional(),
   })

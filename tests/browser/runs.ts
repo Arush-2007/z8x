@@ -5,6 +5,7 @@ import {
   type RunStatus,
   WORK_CHANNEL,
 } from "@z8x/adapters/postgres";
+import { postgresHistoryStore } from "@z8x/adapters/postgres/history";
 import { postgresRunStore } from "@z8x/adapters/postgres/runs";
 import type {
   Adapters,
@@ -13,6 +14,7 @@ import type {
   JsonObject,
 } from "@z8x/core/contracts";
 import { startRunLoop } from "@z8x/core/engine";
+import { startHistoryLoop } from "@z8x/core/history";
 import { nodes } from "@z8x/nodes";
 import type { publishReal } from "../real-workflow";
 import { databaseUrl } from "./settings";
@@ -88,16 +90,23 @@ export function startWorker(
     triggers: missing,
     code: missing,
     memory: missing,
-    history: missing,
+    history: postgresHistoryStore(database),
     emails: missing,
     emailSender: missing,
   };
-  const loop = startRunLoop(
-    { adapters, nodes, workerId: randomUUID() },
-    { lookEveryMs: 500 },
-  );
+  const loops = [
+    startRunLoop(
+      { adapters, nodes, workerId: randomUUID() },
+      { lookEveryMs: 500 },
+    ),
+    startHistoryLoop({
+      adapters,
+      nodes,
+      every: { write: 500, removeOld: 3_600_000 },
+    }),
+  ];
   return async () => {
-    loop.stop();
-    await loop.finished;
+    for (const loop of loops) loop.stop();
+    await Promise.all(loops.map((loop) => loop.finished));
   };
 }

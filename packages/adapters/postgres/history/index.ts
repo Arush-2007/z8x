@@ -86,11 +86,11 @@ export function postgresHistoryStore(database: Database): HistoryStore {
       return wanted.map((_, index) => found.get(index) ?? []);
     },
 
-    async writeLines(run, seen, lines) {
-      const [written] = await database.$queryRaw<{ isWritten: boolean }[]>(
-        writeQuery(run, seen, lines),
+    async writeRun(run, seen, written) {
+      const [answer] = await database.$queryRaw<{ isWritten: boolean }[]>(
+        writeQuery(run, seen, written),
       );
-      return written?.isWritten ?? false;
+      return answer?.isWritten ?? false;
     },
 
     async removeOld() {
@@ -244,7 +244,7 @@ const readQuery = (
     v.number AS version, l.version AS "lineVersion",
     r.first_version AS "firstVersion", r.moved_at AS "movedAt",
     CASE WHEN ${withWorkflow} THEN v.document END AS document,
-    r.start_node AS "startStepId",
+    r.start_node AS "startStepId", l.name IS NOT NULL AS "isNamed",
     jsonb_array_length(r.trigger_data) AS started,
     coalesce((
       SELECT jsonb_agg(${stepAsJson}) FROM run_steps s
@@ -291,7 +291,7 @@ const wantedFields = sql`(
 function writeQuery(
   { workspaceId, runId }: DueRun,
   seen: string,
-  lines: ActionLine[],
+  { lines, name }: { lines: ActionLine[]; name: string | null },
 ): Prisma.Sql {
   const rows = lines.map((line) => ({
     node_id: line.stepId,
@@ -323,7 +323,8 @@ function writeQuery(
     line AS (
       UPDATE run_lines l SET status = marked.status, version = v.number,
         active_ms = marked.active_ms, started_at = marked.started_at,
-        finished_at = marked.finished_at
+        finished_at = marked.finished_at,
+        name = coalesce(l.name, ${toPostgresJson([name])}::jsonb ->> 0)
       FROM marked JOIN workflow_versions v
         ON v.id = marked.workflow_version_id
       WHERE l.run_id = marked.id

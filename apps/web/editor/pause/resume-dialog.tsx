@@ -17,8 +17,8 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog";
 import { Button } from "../../components/ui/button";
+import { Choice } from "../choice";
 import { planResumeAction } from "./actions";
-import { Choice } from "./choice";
 import { busyText, heldText, movedText, PAUSE_TEXTS, runs } from "./texts";
 
 /** How often to look whether the busy runs are done. */

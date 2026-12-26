@@ -6,16 +6,20 @@ import { LongText } from "../components/long-text";
 import { Button } from "../components/ui/button";
 import { Card, CardDescription, CardTitle } from "../components/ui/card";
 import { formatDuration } from "./format-duration";
-import { addressOf, type RunFilter } from "./run-address";
+import { addressOf, addressOfRun, type RunFilter } from "./run-address";
+import { runName } from "./run-name";
 import { RunStatusIcon } from "./status-icon";
 import { TestBadge } from "./test-badge";
 import { STATUS_NAMES, whyHeld } from "./words";
 
 export function RunList({
   runs,
+  from,
   isFiltered,
 }: {
   runs: RunSummary[];
+  /** The address of this page, for the way back from a run. */
+  from: string;
   isFiltered: boolean;
 }) {
   if (runs.length === 0) {
@@ -33,19 +37,19 @@ export function RunList({
     <ul aria-label="Executions" className="flex flex-col gap-y-3.5">
       {runs.map((run) => (
         <li key={run.id}>
-          <RunItem run={run} />
+          <RunItem run={run} from={from} />
         </li>
       ))}
     </ul>
   );
 }
 
-function RunItem({ run }: { run: RunSummary }) {
+function RunItem({ run, from }: { run: RunSummary; from: string }) {
   const { status, startedAt, finishedAt, createdAt } = run;
   const when = formatDistanceToNow(startedAt ?? createdAt, { addSuffix: true });
   const why = whyHeld(run);
   const details = [
-    run.workflowName,
+    STATUS_NAMES[status],
     ...(run.splitItem === null ? [] : [`Item ${run.splitItem + 1} of a split`]),
     startedAt ? `Started ${when}` : `Added ${when}`,
     ...(startedAt && finishedAt
@@ -54,15 +58,15 @@ function RunItem({ run }: { run: RunSummary }) {
     ...(why ? [why] : []),
   ];
   return (
-    <Link href={`/executions/${run.id}`} prefetch={false}>
+    <Link href={addressOfRun(run.id, from)} prefetch={false}>
       <Card className="flex-row items-center gap-3 rounded-2xl border-border/70 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-accent/35 hover:shadow-md">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10">
           <RunStatusIcon status={status} />
         </div>
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
-            <CardTitle className="text-base font-medium">
-              {STATUS_NAMES[status]}
+            <CardTitle className="min-w-0 text-base font-medium">
+              <LongText label="Name">{runName(run)}</LongText>
             </CardTitle>
             {run.isTest && <TestBadge />}
           </div>

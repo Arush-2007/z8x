@@ -129,7 +129,9 @@ test("a person cannot reach the runs of another workspace", async ({
   ).toEqual([{ status: "paused" }]);
 
   await tina.goto(`/executions/${secret.id}`);
-  await expect(tina.getByText("Execution for Plan of tina")).toBeVisible();
+  await expect(
+    tina.getByRole("heading", { name: /^Plan of tina_/ }),
+  ).toBeVisible();
 });
 
 test("the bell shows what is new since it was last opened", async ({
@@ -161,7 +163,7 @@ test("the bell shows what is new since it was last opened", async ({
   await news.click();
   await expect(page).toHaveURL(`/executions/${id}`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Failed" })).toBeVisible();
+  await expect(page.getByText("Failed", { exact: true }).first()).toBeVisible();
   await expect(bell).toBeVisible();
   await expect(dot).toHaveCount(0);
 });

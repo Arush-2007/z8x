@@ -514,6 +514,8 @@ model RunLine {
   workflowId  String    @map("workflow_id") @db.Uuid
   /// Counts the runs of the workflow, from 1.
   number      Int
+  /// What it goes by instead of the number: the value that the workflow chose.
+  name        String?
   /// The number of the version it last went on with.
   version     Int
   /// As far as the history is written. `runs` knows better while the run goes on.

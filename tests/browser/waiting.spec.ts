@@ -81,7 +81,9 @@ test("a person finds a question in the bell, changes the text and approves it", 
   await expect(other.getByText(/^This was approved/)).toBeVisible();
 
   await page.getByRole("link", { name: "A run" }).click();
-  await expect(page.getByRole("heading", { name: "Success" })).toBeVisible();
+  await expect(
+    page.getByText("Success", { exact: true }).first(),
+  ).toBeVisible();
 });
 
 test("a question of another workspace is not found", async ({
@@ -128,7 +130,9 @@ test("a run that was split shows its runs, and stops all of them", async ({
   await page.getByRole("link", { name: "the run that was split" }).click();
 
   // The run itself has ended, but what came of it has not.
-  await expect(page.getByRole("heading", { name: "Success" })).toBeVisible();
+  await expect(
+    page.getByText("Success", { exact: true }).first(),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByText("All have ended.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
