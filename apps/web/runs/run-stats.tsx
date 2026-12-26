@@ -1,4 +1,5 @@
 import type { RunStats } from "@z8x/adapters/postgres";
+import { LongText } from "../components/long-text";
 import { Card, CardContent } from "../components/ui/card";
 import { formatDuration } from "./format-duration";
 
@@ -47,12 +48,12 @@ export function RunStatsView({
                   key={at}
                   className="flex items-center justify-between gap-2 text-sm"
                 >
-                  <span className="truncate">
+                  <LongText label="Node and workflow">
                     {stepName}{" "}
                     <span className="text-xs text-muted-foreground">
                       {workflowName}
                     </span>
-                  </span>
+                  </LongText>
                   <span className="tabular-nums text-muted-foreground">
                     {runs}
                   </span>

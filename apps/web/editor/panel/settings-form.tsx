@@ -3,6 +3,7 @@
 import type { DescribedSchema } from "@z8x/core/node-format";
 import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { type ComponentType, type ReactNode, useId, useState } from "react";
+import { LongText } from "../../components/long-text";
 import { Button } from "../../components/ui/button";
 import {
   Collapsible,
@@ -346,20 +347,27 @@ function Group({
   const isOpen = isOpened || hasProblems;
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpened}>
-      <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-sm py-1 text-left text-muted-foreground text-xs transition-colors hover:text-foreground">
-        <ChevronRight
-          className={cn(
-            "size-3.5 shrink-0 transition-transform",
-            isOpen && "rotate-90",
-          )}
-        />
-        <span className="shrink-0 font-medium">{title}</span>
+      <div className="relative flex items-center gap-1.5 py-1 text-muted-foreground text-xs">
+        {/* A click anywhere on the line opens it, except on the dots. */}
+        <CollapsibleTrigger className="flex shrink-0 items-center gap-1.5 rounded-sm text-left font-medium transition-colors after:absolute after:inset-0 hover:text-foreground">
+          <ChevronRight
+            className={cn(
+              "size-3.5 shrink-0 transition-transform",
+              isOpen && "rotate-90",
+            )}
+          />
+          {title}
+        </CollapsibleTrigger>
         {!isOpen && summary ? (
-          <span className="min-w-0 truncate text-muted-foreground/70">
+          <LongText
+            label="Changed settings"
+            whole={summary}
+            className="text-muted-foreground/70"
+          >
             → {summary}
-          </span>
+          </LongText>
         ) : null}
-      </CollapsibleTrigger>
+      </div>
       <CollapsibleContent className="pt-1.5">
         <div className="space-y-2.5 rounded-md border bg-muted/30 p-3">
           {children}

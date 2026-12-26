@@ -196,7 +196,7 @@ function WorkflowsList({ workflows }: { workflows: ListedWorkflow[] }) {
               </>
             }
             image={
-              <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10">
                 <WorkflowIcon className="size-5 text-muted-foreground" />
               </div>
             }

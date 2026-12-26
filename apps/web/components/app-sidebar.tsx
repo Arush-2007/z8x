@@ -9,9 +9,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useId } from "react";
 import { brand } from "../brand";
 import { later } from "./later";
 import { BrandLogo } from "./logo";
+import { LongText } from "./long-text";
 import {
   Sidebar,
   SidebarContent,
@@ -46,6 +48,7 @@ export function AppSidebar({
   workspaceName: string;
 }) {
   const pathname = usePathname();
+  const userId = useId();
   const { buttonProps, menuProps } = useMenu(UserMenu);
   // Sliding would make the canvas in the editor stutter.
   const isEditor = pathname.startsWith("/workflows/");
@@ -87,7 +90,9 @@ export function AppSidebar({
               <p className="text-xs uppercase tracking-wide text-muted-foreground">
                 Current Space
               </p>
-              <p className="truncate text-sm font-semibold">{workspaceName}</p>
+              <p className="text-sm font-semibold">
+                <LongText label="Current space">{workspaceName}</LongText>
+              </p>
             </div>
           </div>
         </div>
@@ -122,22 +127,34 @@ export function AppSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              {...buttonProps}
+              asChild
               tooltip={user.name}
-              className="h-12 gap-x-3 rounded-xl px-2 transition-all duration-200 hover:bg-sidebar-accent/80 group-data-[collapsible=icon]:!h-10 group-data-[collapsible=icon]:!w-8 group-data-[collapsible=icon]:!p-0.5"
+              className="relative h-12 gap-x-3 rounded-xl px-2 transition-all duration-200 hover:bg-sidebar-accent/80 group-data-[collapsible=icon]:!h-10 group-data-[collapsible=icon]:!w-8 group-data-[collapsible=icon]:!p-0.5"
             >
-              <UserAvatar
-                name={user.name}
-                email={user.email}
-                image={user.image}
-              />
-              <div className="min-w-0 text-left group-data-[collapsible=icon]:hidden">
-                <p className="truncate text-[13px] font-semibold leading-tight">
-                  {user.name}
-                </p>
-                <p className="truncate text-[11px] leading-tight text-muted-foreground">
-                  {user.email}
-                </p>
+              <div>
+                {/* Beside the texts, whose dots are buttons too. */}
+                <button
+                  {...buttonProps}
+                  type="button"
+                  aria-labelledby={userId}
+                  className="absolute inset-0 cursor-pointer rounded-xl outline-none ring-inset ring-sidebar-ring focus-visible:ring-2"
+                />
+                <UserAvatar
+                  name={user.name}
+                  email={user.email}
+                  image={user.image}
+                />
+                <div
+                  id={userId}
+                  className="min-w-0 text-left group-data-[collapsible=icon]:hidden"
+                >
+                  <p className="text-[13px] font-semibold leading-tight">
+                    <LongText label="Name">{user.name}</LongText>
+                  </p>
+                  <p className="text-[11px] leading-tight text-muted-foreground">
+                    <LongText label="Email address">{user.email}</LongText>
+                  </p>
+                </div>
               </div>
             </SidebarMenuButton>
             {menuProps && <UserMenu {...menuProps} />}

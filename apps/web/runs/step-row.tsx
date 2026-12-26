@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import { LongText } from "../components/long-text";
 import { Button } from "../components/ui/button";
 import {
   DataSection,
@@ -43,7 +44,9 @@ export function StepRow({
       <div className="flex items-center gap-2">
         <StepStatusIcon step={step} />
         {icon}
-        <span className="truncate text-sm font-medium">{step.name}</span>
+        <LongText label="Name" className="text-sm font-medium">
+          {step.name}
+        </LongText>
         {step.nodeName && (
           <span className="shrink-0 text-xs text-muted-foreground">
             {step.nodeName}

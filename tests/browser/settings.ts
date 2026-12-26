@@ -121,6 +121,8 @@ export const people = [
   "weight",
   "widen",
   "widens",
+  "wordy",
+  "words",
   "wrong",
   "yash",
   "zara",

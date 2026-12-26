@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
+import { LongText } from "../components/long-text";
 import { toast } from "../components/toast";
 import { Button } from "../components/ui/button";
 import {
@@ -62,8 +63,10 @@ export function RunPage({
                     <h1>{run.statusName}</h1>
                     {run.isTest && <TestBadge />}
                   </CardTitle>
-                  <CardDescription className="truncate">
-                    Execution for {run.workflow.name}
+                  <CardDescription>
+                    <LongText label="Workflow" whole={run.workflow.name}>
+                      Execution for {run.workflow.name}
+                    </LongText>
                   </CardDescription>
                 </div>
               </div>
@@ -179,7 +182,9 @@ const Detail = ({
 }) => (
   <div className="min-w-0">
     <p className="text-sm font-medium text-muted-foreground">{title}</p>
-    <p className="truncate text-sm">{children}</p>
+    <p className="text-sm">
+      <LongText label={title}>{children}</LongText>
+    </p>
   </div>
 );
 
@@ -327,7 +332,9 @@ function Skipped({
             className="flex items-center gap-2 rounded-md border border-dashed p-2 text-muted-foreground"
           >
             <span className="opacity-60">{icons[id]}</span>
-            <span className="truncate text-sm">{name}</span>
+            <LongText label="Name" className="text-sm">
+              {name}
+            </LongText>
           </div>
         ))}
       </CardContent>

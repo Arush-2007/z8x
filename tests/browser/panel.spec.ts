@@ -36,6 +36,7 @@ test("the picker shows what the latest runs gave, and writes it", async ({
           "Phone no.": "98200",
           "A < B": "yes",
           "Bill\nno.": "7",
+          Comment: `Please ${"call me ".repeat(12)}tomorrow`,
         },
       },
     ],
@@ -85,7 +86,9 @@ test("the picker shows what the latest runs gave, and writes it", async ({
   await expect(picker.getByText("Asha", { exact: true })).toBeVisible();
   const blocked = picker.getByRole("button", { name: /^A < B/ });
   await expect(blocked).toBeDisabled();
-  await expect(blocked).toContainText("A name with < or > cannot be used.");
+  await expect(blocked).toHaveAccessibleName(
+    /A name with < or > cannot be used\.$/,
+  );
   await field.pressSequentially("onses.ph");
   await expect(picker.getByText("98200", { exact: true })).toBeVisible();
   await field.press("Enter");
@@ -96,6 +99,20 @@ test("the picker shows what the latest runs gave, and writes it", async ({
   const value = panel.getByLabel("Value", { exact: true });
   await value.click();
   await expect(picker).toHaveCount(1);
+  // Reading a long example picks nothing, and the picker stays.
+  await picker.getByRole("button", { name: /GOOGLE_FORM_1/ }).click();
+  await picker
+    .getByRole("button", { name: "Show full example", exact: true })
+    .last()
+    .click();
+  const popup = page.getByRole("dialog", { name: "Example" });
+  await expect(popup.getByText(/^Please call .* tomorrow$/)).toBeVisible();
+  await popup.getByRole("button", { name: "Close" }).first().click();
+  await expect(popup).toHaveCount(0);
+  await expect(value).toHaveValue("");
+  await picker
+    .getByRole("button", { name: "Back to the list of nodes" })
+    .click();
   await picker.getByRole("button", { name: /CODE_1/ }).click();
   await expect(
     picker.getByText("The last output is too large to show here."),

@@ -8,6 +8,7 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
+import { LongText } from "./long-text";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardTitle } from "./ui/card";
 import {
@@ -221,13 +222,13 @@ export function EntityItem({
             {image}
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-2">
-                <CardTitle className="truncate text-base font-medium">
-                  {title}
+                <CardTitle className="min-w-0 text-base font-medium">
+                  <LongText label="Name">{title}</LongText>
                 </CardTitle>
                 {titleBadge}
               </div>
-              <CardDescription className="truncate text-xs">
-                {subtitle}
+              <CardDescription className="text-xs">
+                <LongText label="Details">{subtitle}</LongText>
               </CardDescription>
             </div>
           </div>

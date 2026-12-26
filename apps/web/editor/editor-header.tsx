@@ -4,6 +4,7 @@ import { CheckIcon, EllipsisVerticalIcon, Loader2Icon } from "lucide-react";
 import Link from "next/link";
 import { type KeyboardEvent, useState } from "react";
 import { later } from "../components/later";
+import { LongText } from "../components/long-text";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -66,14 +67,16 @@ function WorkflowName() {
   if (typed === null) {
     return (
       <BreadcrumbItem className="min-w-0">
-        <button
-          type="button"
-          title="Rename"
-          className="truncate transition-colors hover:text-foreground"
-          onClick={() => setTyped(name)}
-        >
-          {name}
-        </button>
+        <LongText label="Name" whole={name}>
+          <button
+            type="button"
+            title="Rename"
+            className="text-left transition-colors hover:text-foreground"
+            onClick={() => setTyped(name)}
+          >
+            {name}
+          </button>
+        </LongText>
       </BreadcrumbItem>
     );
   }
