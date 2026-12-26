@@ -16,7 +16,7 @@ A workflow automation platform. Read the rules before changing anything.
 - Every query on customer data takes a `workspaceId`. A test with two workspaces checks that neither can reach the other's data.
 - A database change only adds. Remove old columns in a later deploy, so old and new code can run side by side.
 - Never copy code, node files or table layouts from n8n.
-- Do not build anything listed in [After version 1](https://claude.ai/artifact/1HAD6XqrLG3wUZFysJzKfL). If you put something new off, do not build it either: list it under "Put off" in the pull request, with why it waits and what should trigger adding it. The owner adds it to that document.
+- Do not build anything listed in [After version 1](https://claude.ai/artifact/1HAD6XqrLG3wUZFysJzKfL). If you put something new off, do not build it either: add a row to that document yourself, with why it waits and what should trigger adding it. The pull request does not mention it.
 - `guideboard` is reference material. Move its logic and tests over, but not its Inngest code or its node registries.
 
 ### Commits and merging
