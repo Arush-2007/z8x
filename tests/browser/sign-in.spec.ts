@@ -139,6 +139,29 @@ test("a password cannot be guessed by trying many", async ({ request }) => {
   expect(statuses).toContain(429);
 });
 
+test("one visitor cannot make us send many emails", async ({ request }) => {
+  const most = limits.accountEmailRequestsPerHourPerVisitor;
+  const ask = (path: string, visitor: string) =>
+    request.post(`/api/auth${path}`, {
+      // None of them is invited or has an account, so no email is saved here.
+      data: { name: "Eve", email: "eve@example.com", password },
+      headers: { origin: address, "x-forwarded-for": visitor },
+    });
+  for (const path of [
+    "/sign-up/email",
+    "/request-password-reset",
+    "/send-verification-email",
+  ]) {
+    const visitor = someAddress();
+    for (let asked = 0; asked < most; asked += 1) {
+      expect((await ask(path, visitor)).status(), path).not.toBe(429);
+    }
+    expect((await ask(path, visitor)).status(), path).toBe(429);
+    // Nobody else has to wait.
+    expect((await ask(path, someAddress())).status(), path).not.toBe(429);
+  }
+});
+
 test("many visitors together cannot guess one person's password", async ({
   page,
   request,

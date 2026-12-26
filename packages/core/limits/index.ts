@@ -141,6 +141,13 @@ export const limits = {
   /** Emails about signing in, such as a new password, to one address. */
   accountEmailsPerHour: 5,
   /**
+   * Requests from one internet address that make us send such an email, whoever it
+   * is to: signing up, a new password, and the link once more. Each kind counts on
+   * its own. After that, the visitor waits until an hour after the last one. An
+   * office or a college can share one address.
+   */
+  accountEmailRequestsPerHourPerVisitor: 10,
+  /**
    * Passwords tried for one email address, from wherever they come. After that,
    * none is looked at until the minutes since the first try are over. A browser
    * in which the person has signed in before, or chosen a new password, has as
@@ -235,6 +242,7 @@ interface Limits {
   draft: { steps: number; bytes: number };
   minutesBetweenEmails: number;
   accountEmailsPerHour: number;
+  accountEmailRequestsPerHourPerVisitor: number;
   signInTries: { atMost: number; minutes: number };
   failedLooksBeforeEmail: number;
   usageWarningPercent: number;
