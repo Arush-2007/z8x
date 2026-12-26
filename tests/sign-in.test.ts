@@ -3,6 +3,7 @@ import {
   listWorkflows,
   readProfile,
 } from "@z8x/adapters/postgres";
+import { hashPassword } from "better-auth/crypto";
 import pg from "pg";
 import { expect, test, vi } from "vitest";
 import { address, password, signInTest } from "./sign-in-setup";
@@ -44,8 +45,18 @@ test("signing up begins a trial of 14 days, with Google too", async () => {
 test("the password is not saved as it was typed", async () => {
   await signUp("asha@example.com");
   const [account] = await database().account.findMany();
-  expect(account?.password).toBeTruthy();
+  expect(account?.password).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/);
   expect(JSON.stringify(account)).not.toContain(password);
+});
+
+test("a password that was saved with scrypt still signs in", async () => {
+  await join("asha@example.com");
+  await database().account.updateMany({
+    data: { password: await hashPassword(password) },
+  });
+  const wrong = await signIn("asha@example.com", browser(), "a wrong password");
+  expect(wrong.status).toBe(401);
+  expect((await signIn("asha@example.com")).status).toBe(200);
 });
 
 test("a cookie that was changed, or a session that ended, is nobody", async () => {
