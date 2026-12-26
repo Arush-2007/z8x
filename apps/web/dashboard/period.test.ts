@@ -5,11 +5,13 @@ import {
   daysName,
   PERIOD_CHOICES,
   type PeriodChoice,
+  periodName,
   periodOf,
   periodQuery,
   readPeriod,
   todayIn,
   unitOf,
+  usualPeriod,
 } from "./period";
 
 const TODAY = "2026-12-24";
@@ -60,6 +62,42 @@ test("an address that nobody could have made gives the usual period", () => {
     { from: "yesterday", to: "today" },
   ]) {
     expect(readPeriod(asked, TODAY)).toEqual(usual);
+  }
+});
+
+test("a closed workflow opens with the month of its last run", () => {
+  const at = (closedAt: string | null, lastRunAt: string | null) =>
+    usualPeriod(
+      {
+        closedAt: closedAt === null ? null : new Date(closedAt),
+        lastRunAt: lastRunAt === null ? null : new Date(lastRunAt),
+        timeZone: "Asia/Kolkata",
+      },
+      TODAY,
+    );
+  // On the calendar of the workspace, it is November already.
+  const november = at("2026-11-08T05:00Z", "2026-10-31T20:00Z");
+  expect(november).toEqual({
+    from: "2026-11-01",
+    to: "2026-11-30",
+    choice: null,
+  });
+  expect(periodName(november, TODAY)).toBe("November");
+  expect(readPeriod({}, TODAY, november)).toEqual(november);
+  // Whoever chooses the last 30 days gets them.
+  const usual = periodOf("30d", TODAY);
+  expect(readPeriod(periodQuery(usual), TODAY, november)).toEqual(usual);
+
+  const december = at("2026-12-20T05:00Z", "2026-12-20T05:00Z");
+  expect(december).toMatchObject({ from: "2026-12-01", to: TODAY });
+  expect(periodName(december, TODAY)).toBe("1 Dec – 24 Dec");
+  for (const open of [
+    at(null, "2026-11-08T05:00Z"),
+    at("2026-11-08T05:00Z", null),
+    // Its history is gone.
+    at("2025-03-08T05:00Z", "2025-03-08T05:00Z"),
+  ]) {
+    expect(open).toEqual(usual);
   }
 });
 

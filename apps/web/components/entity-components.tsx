@@ -225,13 +225,13 @@ export function EntityItem({
       >
         {image}
         <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-x-2 gap-y-1 max-sm:flex-wrap">
             <CardTitle className="min-w-0 text-base font-medium">
               <LongText label="Name">{title}</LongText>
             </CardTitle>
             {titleBadge}
           </div>
-          <CardDescription className="text-xs">
+          <CardDescription className="mt-1 text-xs">
             <LongText label="Details">{subtitle}</LongText>
           </CardDescription>
         </div>

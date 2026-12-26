@@ -167,6 +167,8 @@ model Workflow {
   pauseToldAt     DateTime? @map("pause_told_at") @db.Timestamptz(3)
   /// Only failures after this count toward the next pause.
   resumedAt       DateTime? @map("resumed_at") @db.Timestamptz(3)
+  /// It never runs again. Its dashboard stays.
+  closedAt        DateTime? @map("closed_at") @db.Timestamptz(3)
   /// How many of its runs may go at once. Null means the limit in `packages/core/limits`.
   runsAtOnce      Int?      @map("runs_at_once")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

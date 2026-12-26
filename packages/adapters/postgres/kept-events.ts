@@ -160,7 +160,7 @@ export async function startKeptEvents(
  * that is sent again is still known. Returns how many there were.
  */
 export async function discardKeptEvents(
-  database: Database,
+  database: Pick<Database, "$queryRaw">,
   chosen: Chosen,
 ): Promise<number> {
   const [answer] = await database.$queryRaw<{ discarded: number }[]>`

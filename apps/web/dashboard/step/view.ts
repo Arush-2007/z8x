@@ -24,7 +24,13 @@ import { formatDuration } from "../../runs/format-duration";
 import { timeOf } from "../../runs/run-name";
 import { webhookOf } from "../../triggers";
 import { inFull, inWords, numberOf } from "../numbers";
-import { dayName, type Period, readPeriod, todayIn } from "../period";
+import {
+  dayName,
+  type Period,
+  readPeriod,
+  todayIn,
+  usualPeriod,
+} from "../period";
 import {
   type Counts,
   type KnownStep,
@@ -77,6 +83,8 @@ export interface StepLineView {
 export interface StepPageView {
   stepId: string;
   workflowName: string;
+  /** The workflow was closed, so nobody can change the step any more. */
+  isClosed: boolean;
   name: string;
   nodeName: string;
   kind: Pick<WorkflowStep, "type" | "version">;
@@ -140,7 +148,7 @@ export async function readStepPage(
 
   const { node, step } = known;
   const today = todayIn(timeZone);
-  const period = readPeriod(asked, today);
+  const period = readPeriod(asked, today, usualPeriod(found, today));
   const days: DashboardDays = { ...scope, ...period, timeZone };
   const isTrigger = node.start !== undefined;
   const each = node.dashboard?.each;
@@ -192,6 +200,7 @@ export async function readStepPage(
   return {
     stepId,
     workflowName: found.name,
+    isClosed: found.closedAt !== null,
     name: step.name,
     nodeName: node.name,
     kind: { type: step.type, version: step.version },

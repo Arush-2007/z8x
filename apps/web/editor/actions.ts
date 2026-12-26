@@ -21,7 +21,8 @@ export type NotReady =
   | { result: "refused"; problems: DraftProblem[] };
 
 const NOT_FOUND = {
-  problem: "This workflow was not found. Someone may have deleted it.",
+  problem:
+    "This workflow was not found. Someone may have deleted or closed it.",
 };
 
 /** Finds a workflow only in the person's own workspace. */

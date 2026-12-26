@@ -31,12 +31,13 @@ const isOfWorkflow = ({ workspaceId, workflowId }: WorkflowScope) => sql`(
     WHERE v.id = r.workflow_version_id))`;
 
 const isWorkflow = ({ workspaceId, workflowId }: WorkflowScope) => sql`(
-  w.id = ${idOf(workflowId)}::uuid AND w.workspace_id = ${workspaceId}::uuid)`;
+  w.id = ${idOf(workflowId)}::uuid AND w.workspace_id = ${workspaceId}::uuid
+  AND w.closed_at IS NULL)`;
 
 /**
  * Pauses a workflow, which holds every run that no worker has. One that was
  * already paused for another reason, such as ten failures in a row, keeps that
- * reason. Null if the workspace has no such workflow.
+ * reason. Null if the workspace has no such workflow, or if it was closed.
  */
 export async function pauseWorkflow(
   database: Database,

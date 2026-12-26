@@ -16,6 +16,7 @@ export const TEST_RUN_TEXTS: Record<NotStarted, string> = {
     "Your plan has ended, so the workflow was not started. You find the plans in Settings.",
   "not-in-plan":
     "This workflow uses AI, which is not in your plan, so it was not started. You find the plans in Settings.",
+  closed: "This workflow was closed, so it cannot run any more.",
   "no-manual-trigger":
     "Only a workflow with a manual trigger can be started here. Add one from the list of nodes.",
 };

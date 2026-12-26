@@ -73,6 +73,7 @@ export async function listNotices(
           workspaceId,
           pausedAt: { not: null },
           pauseReason: "failures",
+          closedAt: null,
         },
         select: { id: true, name: true, pausedAt: true },
         orderBy: { pausedAt: "desc" },

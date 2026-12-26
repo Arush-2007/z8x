@@ -41,10 +41,11 @@ export async function runAgainAction(
         problem:
           "This month's runs are used up. New runs can start next month.",
       };
-    // These are only for a run that tested a draft.
+    // All but the last are only for a run that tested a draft.
     case "test-limit-reached":
     case "plan-ended":
     case "not-in-plan":
+    case "closed":
       return { problem: TEST_RUN_TEXTS[answer.result] };
     case "kept":
       return {

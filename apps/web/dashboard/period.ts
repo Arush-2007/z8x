@@ -95,26 +95,55 @@ const isDay = (text: unknown): text is string =>
   !Number.isNaN(asDate(text).getTime()) &&
   asDay(asDate(text)) === text;
 
-/** The period that an address asks for. Days without history are left out. */
+/**
+ * The period that a dashboard opens with. That of a closed workflow opens with the
+ * month of its last run, because later ones have nothing to show.
+ */
+export function usualPeriod(
+  {
+    closedAt,
+    lastRunAt,
+    timeZone,
+  }: { closedAt: Date | null; lastRunAt: Date | null; timeZone: string },
+  today: string,
+): Period {
+  const usual = periodOf(USUAL, today);
+  if (!closedAt || !lastRunAt) return usual;
+  const start = monthStart(todayIn(timeZone, lastRunAt));
+  const end = addDays(monthStart(start, 1), -1);
+  if (end < firstDay(today)) return usual;
+  return {
+    from: later(start, firstDay(today)),
+    to: earlier(end, today),
+    choice: null,
+  };
+}
+
+/**
+ * The period that an address asks for, or else the usual one. Days without history
+ * are left out.
+ */
 export function readPeriod(
   { period, from, to }: Record<string, unknown>,
   today: string,
+  usual = periodOf(USUAL, today),
 ): Period {
   if (isDay(from) && isDay(to) && from <= to) {
     const inside = (day: string) => later(firstDay(today), earlier(day, today));
     return { from: inside(from), to: inside(to), choice: null };
   }
-  return periodOf(PERIOD_CHOICES.find((one) => one === period) ?? USUAL, today);
+  const choice = PERIOD_CHOICES.find((one) => one === period);
+  return choice ? periodOf(choice, today) : usual;
 }
 
-/** What an address needs to ask for the period. The usual one needs nothing. */
+/** What an address needs to ask for the period. */
 export function periodQuery({
   from,
   to,
   choice,
 }: Period): Record<string, string> {
   if (!choice) return { from, to };
-  return choice === USUAL ? {} : { period: choice };
+  return { period: choice };
 }
 
 const DAY = { day: "numeric", month: "short", timeZone: "UTC" } as const;
@@ -131,6 +160,32 @@ export const daysName = ({ from, to }: Period, today: string) =>
   from === to
     ? dayName(from, today)
     : `${dayName(from, today)} – ${dayName(to, today)}`;
+
+/** Such as “Last 30 days”, “November” or “25 Nov – 3 Dec”. */
+export function periodName(period: Period, today: string): string {
+  const { from, to, choice } = period;
+  if (choice) return PERIOD_NAMES[choice];
+  const isMonth =
+    from === monthStart(from) && to === addDays(monthStart(from, 1), -1);
+  return isMonth ? monthName(from, today) : daysName(period, today);
+}
+
+const monthName = (day: string, today: string) =>
+  asDate(day).toLocaleDateString("en-GB", {
+    month: "long",
+    timeZone: "UTC",
+    ...(day.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }),
+  });
+
+/** Such as “24 Dec at 08:22”, on the clock of the workspace. */
+export function momentName(date: Date, timeZone: string): string {
+  const time = date.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
+  });
+  return `${dayName(todayIn(timeZone, date), todayIn(timeZone))} at ${time}`;
+}
 
 // ----------------------------------------------------------------- The chart
 

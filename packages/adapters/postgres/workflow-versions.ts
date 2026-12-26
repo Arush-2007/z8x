@@ -25,7 +25,7 @@ export class OutdatedError extends Error {
  * testing a draft. Any other becomes the one that triggers start, and saves the
  * triggers with it.
  *
- * Returns null if the workspace has no such workflow. Throws a `PublishError`
+ * Returns null if the workspace has no such workflow, or if it was closed. Throws a `PublishError`
  * when a trigger could never start, such as a schedule that cannot be read, and
  * an `OutdatedError` when the draft is no longer at `revision`.
  */
@@ -56,6 +56,7 @@ export async function saveWorkflowVersion(
         w.draft_revision AS revision
       FROM workflows w JOIN workspaces s ON s.id = w.workspace_id
       WHERE w.id = ${workflowId}::uuid AND w.workspace_id = ${workspaceId}::uuid
+        AND w.closed_at IS NULL
       FOR NO KEY UPDATE OF w FOR SHARE OF s`;
     if (!found) return null;
     // Nobody can save the draft while the lock is held, so an older revision

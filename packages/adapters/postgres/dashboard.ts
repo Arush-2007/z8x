@@ -21,6 +21,7 @@ import type { WorkflowScope } from "./drafts";
 import { Prisma, type RunStatus } from "./generated/client";
 import { idOf } from "./runs-by-hand";
 import { type StoppedBecause, stoppedBecause } from "./stopped";
+import { lastRunAt } from "./workflows";
 
 export type {
   CountedLines,
@@ -39,6 +40,7 @@ export interface DashboardWorkflow {
   isPublished: boolean;
   /** Why it starts nothing now. */
   stopped: StoppedBecause | null;
+  closedAt: Date | null;
   /** The live version, or what is being built if none was ever published. */
   steps: Pick<WorkflowDraft, "steps" | "lines">;
   /** Of all time, not only of the chosen days. Null before the first run. */
@@ -58,9 +60,7 @@ export async function readDashboardWorkflow(
     SELECT w.name, s.time_zone AS "timeZone",
       w.active_version_id IS NOT NULL AS "isPublished",
       ${stoppedBecause} AS stopped, coalesce(v.document, w.draft) AS document,
-      (SELECT max(l.created_at) FROM run_lines l
-        WHERE l.workflow_id = w.id AND l.workspace_id = w.workspace_id)
-        AS "lastRunAt",
+      w.closed_at AS "closedAt", ${lastRunAt} AS "lastRunAt",
       CASE WHEN ${stoppedBecause} IS NULL THEN (
         SELECT min(t.next_run_at) FROM triggers t
         WHERE t.workflow_id = w.id AND t.workspace_id = w.workspace_id

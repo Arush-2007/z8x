@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  closeWorkflow,
   copyWorkflow,
   createWorkflow,
   deleteWorkflow,
@@ -14,7 +15,8 @@ import { LONGEST_NAME } from "./names";
 export type Outcome<Made> = Made | { problem: string };
 
 const NOT_FOUND = {
-  problem: "This workflow was not found. Someone may have deleted it.",
+  problem:
+    "This workflow was not found. Someone may have deleted or closed it.",
 };
 
 export async function createWorkflowAction(
@@ -44,6 +46,19 @@ export async function copyWorkflowAction(
   });
   refresh();
   return copy ? { name: copy.name } : NOT_FOUND;
+}
+
+/** Closes it for good. Its dashboard stays. */
+export async function closeWorkflowAction(
+  workflowId: string,
+): Promise<Outcome<object>> {
+  const { workspace } = await requireWorkspace();
+  const isClosed = await closeWorkflow(database(), {
+    workspaceId: workspace.id,
+    workflowId: String(workflowId),
+  });
+  refresh();
+  return isClosed ? {} : NOT_FOUND;
 }
 
 export async function deleteWorkflowAction(

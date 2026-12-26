@@ -31,12 +31,11 @@ export function DeleteWorkflowDialog<Workflow extends { name: string }>({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="break-words">
-            Delete &ldquo;{workflow?.name}&rdquo;?
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            Its run history is deleted too, and a run that is going stops. This
-            cannot be undone.
+          <AlertDialogTitle>Delete workflow?</AlertDialogTitle>
+          <AlertDialogDescription className="break-words">
+            &ldquo;{workflow?.name}&rdquo; and all its runs, settings and
+            dashboard data will be deleted, and a run that is going stops. This
+            can&rsquo;t be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -51,7 +50,7 @@ export function DeleteWorkflowDialog<Workflow extends { name: string }>({
             ) : (
               <TrashIcon className="size-4" />
             )}
-            Delete
+            Delete workflow
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

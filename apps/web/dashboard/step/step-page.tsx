@@ -61,7 +61,8 @@ function Heading({
   workflowId: string;
   view: StepPageView;
 }) {
-  const { workflowName, name, nodeName, kind, place, period, today } = view;
+  const { workflowName, isClosed, name, nodeName, kind, place } = view;
+  const { period, today } = view;
   const dashboard = withPeriod(
     dashboardOf(workflowId),
     new URLSearchParams(periodQuery(period)),
@@ -98,12 +99,14 @@ function Heading({
         </div>
         <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-1">
           <PeriodPicker period={period} today={today} zone={view.zone} />
-          <Button asChild>
-            <Link href={`/workflows/${workflowId}`}>
-              <WorkflowIcon />
-              Open editor
-            </Link>
-          </Button>
+          {!isClosed && (
+            <Button asChild>
+              <Link href={`/workflows/${workflowId}`}>
+                <WorkflowIcon />
+                Open editor
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
     </header>
