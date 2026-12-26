@@ -108,6 +108,22 @@ export default defineNode({
   output,
   dashboard: {
     output: { rowNumber: "value", change: "value", changedColumns: "value" },
+    numbers: [
+      {
+        count: "items",
+        one: "row added",
+        many: "rows added",
+        short: "added",
+        when: { kept: "change", is: "added" },
+      },
+      {
+        count: "items",
+        one: "row changed",
+        many: "rows changed",
+        short: "changed",
+        when: { kept: "change", is: "changed" },
+      },
+    ],
   },
   items: "many",
   start: {

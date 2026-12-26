@@ -57,7 +57,12 @@ export default defineNode({
   connection,
   input,
   output,
-  dashboard: { output: { rowNumber: "value" } },
+  dashboard: {
+    output: { rowNumber: "value" },
+    numbers: [
+      { count: "done", one: "row added", many: "rows added", isMain: true },
+    ],
+  },
   sideEffect: "write",
   ifUnsure: "ask",
   run: ({ items, connection, tools }) =>

@@ -193,6 +193,9 @@ export default defineNode({
     output: { status: "value" },
     settings: { url: "address" },
     failedWay: { branch: FAILED, reason: ["status", "body"] },
+    numbers: [
+      { count: "done", one: "request answered", many: "requests answered" },
+    ],
   },
   sideEffect: "write",
   // Reading a page twice is harmless.

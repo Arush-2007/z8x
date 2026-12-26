@@ -20,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../components/ui/card";
+import { DashboardButton } from "../dashboard/dashboard-button";
 import { useChange } from "../lib/use-change";
 import { runAgainAction, stopRunAction, tryAgainAction } from "./actions";
 import { EventButtons } from "./events/event-buttons";
@@ -86,6 +87,7 @@ export function RunPage({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <DashboardButton workflowId={run.workflow.id} />
                   {run.event && (
                     <EventButtons
                       workflowId={run.workflow.id}

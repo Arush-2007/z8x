@@ -29,6 +29,17 @@ export default defineNode({
       "Skip items that an earlier run of this workflow has already passed on, such as orders that you have told your customer about. Test runs skip them too, but nothing they see is remembered.",
     ),
   output: z.object({ key: z.string().meta(shown({ title: "Its value" })) }),
+  dashboard: {
+    numbers: [
+      { count: "items", one: "new item", many: "new items", short: "new" },
+      {
+        count: "left-out",
+        one: "repeat left out",
+        many: "repeats left out",
+        short: "seen before",
+      },
+    ],
+  },
   sideEffect: "read",
   run: async ({ items, tools }) => {
     const keyOf = (item: (typeof items)[number]) => item.input.key.trim();

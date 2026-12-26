@@ -16,7 +16,7 @@ A workflow automation platform. Read the rules before changing anything.
 - Every query on customer data takes a `workspaceId`. A test with two workspaces checks that neither can reach the other's data.
 - A database change only adds. Remove old columns in a later deploy, so old and new code can run side by side.
 - Never copy code, node files or table layouts from n8n.
-- Do not build anything listed in [After version 1](https://claude.ai/artifact/1HAD6XqrLG3wUZFysJzKfL). If you put something new off, do not build it either: list it under "Put off" in the pull request, with why it waits and what should trigger adding it. The owner adds it to that document.
+- Do not build anything listed in [After version 1](https://claude.ai/artifact/1HAD6XqrLG3wUZFysJzKfL). If you put something new off, do not build it either: add a row to that document yourself, with why it waits and what should trigger adding it. The pull request does not mention it.
 - `guideboard` is reference material. Move its logic and tests over, but not its Inngest code or its node registries.
 
 ### Commits and merging
@@ -35,6 +35,7 @@ apps/web/account              The Settings and Profile pages
 apps/web/approvals            The page where a person answers what a run asks
 apps/web/components/long-text.tsx  Text that may not fit. No page cuts text in another way
 apps/web/plan                 The Plan page, and the line above every page once a plan has ended
+apps/web/dashboard            The dashboard of a workflow. It reads only the lines of the history
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 apps/web/editor/naming        The window that asks which value names each run
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
@@ -101,6 +102,6 @@ Add one entry to `packages/core/connections/logins.ts`. The Credentials page, th
 2. Import only from `@z8x/core`, including `z`, and from `../shared/<app>`. The build fails otherwise.
 3. Name every setting that is a formula or code in `neverFilled`, and take the values it uses in separate settings.
 4. If it asks an AI, set `usesAi`, because not every plan has such steps.
-5. If the dashboards must show a value of it for a year, such as the address of an email, name it in `dashboard`.
+5. If the dashboards must show a value of it for a year, such as the address of an email, name it in `dashboard`. What people count of it, such as emails sent, goes in `dashboard.numbers`. The dashboard of a workflow shows those without code of its own.
 6. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, what a trigger that watches something sees when it `looks`, or the `outcome` of a node that waits.
 7. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.

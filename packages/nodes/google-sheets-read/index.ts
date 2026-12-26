@@ -18,6 +18,9 @@ export default defineNode({
       "Reads a whole tab, and continues once for each row. The first row of the tab must name the columns. Empty rows are left out.",
     ),
   output: z.object(rowFields),
+  dashboard: {
+    numbers: [{ count: "items", one: "row read", many: "rows read" }],
+  },
   sideEffect: "read",
   items: "many",
   async run({ items, connection, tools }) {

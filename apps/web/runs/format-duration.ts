@@ -1,5 +1,5 @@
 /**
- * A duration as people read it: `340ms`, `1.2s`, `1m 5s`, `2h 5m`. A dash for one
+ * A duration as people read it: `340ms`, `1.2s`, `1m 5s`, `2h 5m`, `3d 4h`. A dash for one
  * that is not known.
  */
 export function formatDuration(ms: number | null): string {
@@ -10,7 +10,8 @@ export function formatDuration(ms: number | null): string {
   if (seconds < 60) return `${seconds}s`;
   const whole = Math.round(ms / 1000);
   if (whole < 3600) return twoParts(whole, 60, "m", "s");
-  return twoParts(Math.round(whole / 60), 60, "h", "m");
+  if (whole < 48 * 3600) return twoParts(Math.round(whole / 60), 60, "h", "m");
+  return twoParts(Math.round(whole / 3600), 24, "d", "h");
 }
 
 function twoParts(value: number, size: number, large: string, small: string) {

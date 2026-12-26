@@ -60,7 +60,10 @@ export default defineNode({
       .string()
       .meta(shown({ title: "Expression that was calculated" })),
   }),
-  dashboard: { output: { formula: "value", result: "range" } },
+  dashboard: {
+    output: { formula: "value", result: "range" },
+    numbers: [{ count: "items", one: "result", many: "results" }],
+  },
   neverFilled: ["formula"],
   sideEffect: "none",
   run: ({ items }) => ({

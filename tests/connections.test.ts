@@ -261,7 +261,7 @@ describe("renewing", () => {
     const { connections } = t.adapters(
       async () => {
         most = Math.max(most, ++atOnce);
-        await pause(30);
+        await pause(150);
         atOnce--;
         return { body: { access_token: "new" } };
       },

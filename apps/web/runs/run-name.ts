@@ -18,7 +18,7 @@ export const runName = ({
   `${workflowName}_${ownName ?? timeOf(startedAt ?? createdAt, timeZone)}`;
 
 /** Such as “23 Dec, 17:05:00”. */
-const timeOf = (date: Date, timeZone: string) =>
+export const timeOf = (date: Date, timeZone: string) =>
   date.toLocaleString("en-GB", {
     day: "numeric",
     month: "short",

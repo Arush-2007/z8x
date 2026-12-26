@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { LongText } from "./long-text";
 import { Button } from "./ui/button";
-import { Card, CardContent, CardDescription, CardTitle } from "./ui/card";
+import { Card, CardDescription, CardTitle } from "./ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -188,13 +188,14 @@ export function EmptyView({
   );
 }
 
-/** One row of a list. The whole row is a link. */
+/** One row of a list. All of it is a link, except for its buttons. */
 export function EntityItem({
   href,
   title,
   titleBadge,
   subtitle,
   image,
+  button,
   menuItems,
   onRemove,
   isRemoving,
@@ -204,67 +205,59 @@ export function EntityItem({
   titleBadge?: ReactNode;
   subtitle: ReactNode;
   image: ReactNode;
+  /** What people do most often, beside the menu. */
+  button?: ReactNode;
   /** `DropdownMenuItem`s, shown above Delete. */
   menuItems?: ReactNode;
   onRemove: () => void;
   isRemoving: boolean;
 }) {
   return (
-    <Link href={href}>
-      <Card
-        className={cn(
-          "cursor-pointer rounded-2xl border-border/70 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-accent/35 hover:shadow-md",
-          isRemoving && "opacity-50 cursor-not-allowed",
-        )}
+    <Card
+      className={cn(
+        "flex-row items-center gap-2 rounded-2xl border-border/70 p-0 pr-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-accent/35 hover:shadow-md",
+        isRemoving && "opacity-50 cursor-not-allowed",
+      )}
+    >
+      <Link
+        href={href}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-4"
       >
-        <CardContent className="flex flex-row items-center justify-between p-0">
-          <div className="flex min-w-0 items-center gap-3">
-            {image}
-            <div className="min-w-0">
-              <div className="flex min-w-0 items-center gap-2">
-                <CardTitle className="min-w-0 text-base font-medium">
-                  <LongText label="Name">{title}</LongText>
-                </CardTitle>
-                {titleBadge}
-              </div>
-              <CardDescription className="text-xs">
-                <LongText label="Details">{subtitle}</LongText>
-              </CardDescription>
-            </div>
+        {image}
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
+            <CardTitle className="min-w-0 text-base font-medium">
+              <LongText label="Name">{title}</LongText>
+            </CardTitle>
+            {titleBadge}
           </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="rounded-full"
-                aria-label={`Actions for ${title}`}
-                disabled={isRemoving}
-                // Stops the link around it.
-                onClick={(event) => event.preventDefault()}
-              >
-                <MoreVerticalIcon className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              // The menu is drawn elsewhere, but for React it is still inside
-              // the link.
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-              }}
-            >
-              {menuItems}
-              {menuItems && <DropdownMenuSeparator />}
-              <DropdownMenuItem onClick={onRemove}>
-                <TrashIcon className="size-4" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </CardContent>
-      </Card>
-    </Link>
+          <CardDescription className="text-xs">
+            <LongText label="Details">{subtitle}</LongText>
+          </CardDescription>
+        </div>
+      </Link>
+      {button}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="rounded-full"
+            aria-label={`Actions for ${title}`}
+            disabled={isRemoving}
+          >
+            <MoreVerticalIcon className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {menuItems}
+          {menuItems && <DropdownMenuSeparator />}
+          <DropdownMenuItem onClick={onRemove}>
+            <TrashIcon className="size-4" />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </Card>
   );
 }

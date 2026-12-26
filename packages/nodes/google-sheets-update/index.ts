@@ -123,7 +123,26 @@ export default defineNode({
   connection,
   input,
   output,
-  dashboard: { output: { rowNumber: "value" } },
+  dashboard: {
+    output: { rowNumber: "value" },
+    numbers: [
+      {
+        count: "done",
+        one: "row updated",
+        many: "rows updated",
+        short: "updated",
+        isMain: true,
+        when: { branch: "updated" },
+      },
+      {
+        count: "done",
+        one: "row not found",
+        many: "rows not found",
+        short: "not found",
+        when: { branch: "not-found" },
+      },
+    ],
+  },
   sideEffect: "write",
   // Writing the same values into the same row twice changes nothing.
   ifUnsure: "resend",

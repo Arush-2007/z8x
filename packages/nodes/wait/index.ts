@@ -105,6 +105,9 @@ export default defineNode({
   output: z.object({
     time: z.string().meta(shown({ title: "When it went on (ISO)" })),
   }),
+  dashboard: {
+    numbers: [{ count: "done", one: "wait ended", many: "waits ended" }],
+  },
   sideEffect: "none",
   run: ({ items, tools, resumed }) => {
     const now = new Date();

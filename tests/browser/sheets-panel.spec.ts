@@ -316,16 +316,16 @@ test("going back while Google's window is open leaves a page that works", async 
     draftOf([["read", "google-sheets-read", "GOOGLE_SHEETS_READ_1"]]),
   );
   await page.goto("/workflows");
-  await page.getByRole("link", { name: /Unpaid bills/ }).click();
+  await page.getByRole("link", { name: /^Unpaid bills/ }).click();
   await page.locator('[data-slot="base-node"]').dblclick();
   const panel = page.getByRole("dialog", { name: "GOOGLE_SHEETS_READ_1" });
   await spreadsheet(panel).click();
   await expect(inPicker(page).getByLabel("Search")).toBeVisible();
 
   await page.goBack();
-  await expect(page.getByRole("link", { name: /Unpaid bills/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Unpaid bills/ })).toBeVisible();
   await expect(page.locator(".picker-dialog")).toHaveCount(0);
-  await page.getByRole("link", { name: /Unpaid bills/ }).click();
+  await page.getByRole("link", { name: /^Unpaid bills/ }).click();
   await expect(page.locator('[data-slot="base-node"]')).toBeVisible();
 });
 

@@ -41,6 +41,9 @@ export default defineNode({
     number: z.number().meta(shown({ title: "Its number, from 1" })),
   }),
   items: "many",
+  dashboard: {
+    numbers: [{ count: "items", one: "item made", many: "items made" }],
+  },
   sideEffect: "none",
   run: ({ items }) => ({
     items: items.flatMap((item): Result | Result[] => {

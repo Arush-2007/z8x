@@ -65,6 +65,11 @@ export default defineNode({
     count: z.number().meta(shown({ title: "How many items were combined" })),
   }),
   items: "merged",
+  dashboard: {
+    numbers: [
+      { count: "arrived", one: "item combined", many: "items combined" },
+    ],
+  },
   sideEffect: "none",
   run: ({ items }) => {
     const [first] = items;

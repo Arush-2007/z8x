@@ -14,6 +14,7 @@ import { toast } from "../components/toast";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { DropdownMenuItem } from "../components/ui/dropdown-menu";
+import { DashboardButton } from "../dashboard/dashboard-button";
 import { useChange } from "../lib/use-change";
 import { copyWorkflowAction, deleteWorkflowAction } from "./actions";
 import { CopyNoticeDialog, isCopyNoticeHidden } from "./copy-notice-dialog";
@@ -199,6 +200,13 @@ function WorkflowsList({ workflows }: { workflows: ListedWorkflow[] }) {
               <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10">
                 <WorkflowIcon className="size-5 text-muted-foreground" />
               </div>
+            }
+            button={
+              <DashboardButton
+                workflowId={workflow.id}
+                of={workflow.name}
+                nameClassName="max-sm:sr-only"
+              />
             }
             menuItems={
               <DropdownMenuItem
