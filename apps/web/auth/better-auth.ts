@@ -30,6 +30,12 @@ import { maySignUp } from "./sign-up-list";
 const SIGN_IN = "/sign-in/email";
 const DAY_SECONDS = 24 * 60 * 60;
 
+/** For each address on the internet. Every one of these can cost us an email. */
+const emailRequests = {
+  window: 60 * 60,
+  max: limits.accountEmailRequestsPerHourPerVisitor,
+};
+
 /**
  * Reads the session's token from the cookie and checks its signature, without
  * the database. It has no address, so only our own code can call it.
@@ -115,6 +121,15 @@ const create = () =>
       // Somebody else may have made the account with the same address, and would
       // still know its password.
       accountLinking: { disableImplicitLinking: true },
+    },
+    // Without these, one visitor could sign up with a new made-up address every few
+    // seconds, and use up the emails that we can send in a day.
+    rateLimit: {
+      customRules: {
+        "/sign-up/email": emailRequests,
+        "/request-password-reset": emailRequests,
+        "/send-verification-email": emailRequests,
+      },
     },
     // Better Auth itself limits only the tries from each visitor's address, and
     // whoever has many of those could go on for ever.
