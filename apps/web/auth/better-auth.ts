@@ -125,6 +125,9 @@ const create = () =>
     // Without these, one visitor could sign up with a new made-up address every few
     // seconds, and use up the emails that we can send in a day.
     rateLimit: {
+      // Several copies of the web app run, and each has a memory of its own.
+      storage: "database",
+      modelName: "visitorRequests",
       customRules: {
         "/sign-up/email": emailRequests,
         "/request-password-reset": emailRequests,

@@ -78,6 +78,8 @@ test("every customer table has a workspace_id", async () => {
     "sign_in_tries",
     "users",
     "verifications",
+    // Counts for an internet address, before anybody knows who it is.
+    "visitor_requests",
     "workers",
     "workspaces",
   ]);

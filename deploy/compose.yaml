@@ -23,7 +23,7 @@ services:
     ports: ["0.0.0.0:80:80", "0.0.0.0:443:443", "0.0.0.0:443:443/udp"]
     environment: { DOMAIN: "${DOMAIN:?}" }
     # `manage.sh` puts the file of a version there once that version works, and
-    # beside it the name of the web app that gets the visits.
+    # beside it the names of the web apps that get the visits.
     volumes: ["./caddy:/etc/caddy:ro", "caddy-data:/data"]
 
   web:

@@ -162,28 +162,41 @@ update_tables() { # <version>
   with_version "$1" run --rm migrate
 }
 
-# In one move, because Caddy reads the name for every visit. On a full disk `echo`
-# fails and the old name stays, but `docker inspect` would say nothing.
-send_visits_to() { # <web app>
-  local name
-  name=$(docker inspect --format '{{slice .Name 1}}' "$1") &&
-    echo "$name" >caddy/web.new && mv caddy/web.new caddy/web
+# In one move, because Caddy reads the names for every visit. On a full disk `echo`
+# fails and the old names stay, but `docker inspect` would say nothing.
+send_visits_to() { # <web app> <web app>
+  local n name
+  for n in 1 2; do
+    name=$(docker inspect --format '{{slice .Name 1}}' "${!n}") || return 1
+    echo "$name" >"caddy/web-$n.new" || return 1
+  done
+  mv caddy/web-1.new caddy/web-1 && mv caddy/web-2.new caddy/web-2
+}
+are_healthy() { # <containers...>
+  local container
+  for container in "$@"; do
+    wait_until 90 is_decided "$container" && is_healthy "$container" || return 1
+  done
 }
 
-# The new web app gets the visits before the old one stops, so visitors notice nothing.
+# Two new copies of the web app get the visits before the old ones stop, so visitors
+# notice nothing. Both at once, because a page of one version asks for files that the
+# other version does not have.
 start_web() { # <version>
   say "Starting the web app"
   local old new
-  # One that somebody stopped would only be started again, and taken for the new one.
+  # One that somebody stopped would only be started again, and taken for a new one.
   with_version "$1" rm --force web || return 1
   mapfile -t old < <(with_version "$1" ps --quiet web)
   with_version "$1" up --detach --no-deps --no-recreate \
-    --scale "web=$((${#old[@]} + 1))" web || return 1
-  new=$(with_version "$1" ps --all --quiet web | grep -vxF "$(printf '%s\n' "${old[@]:-none}")") ||
-    return 1
-  if ! wait_until 90 is_decided "$new" || ! is_healthy "$new" || ! send_visits_to "$new"; then
-    docker logs --tail 100 "$new"
-    docker rm --force "$new"
+    --scale "web=$((${#old[@]} + 2))" web || return 1
+  mapfile -t new < <(with_version "$1" ps --all --quiet web |
+    grep -vxF "$(printf '%s\n' "${old[@]:-none}")")
+  [ ${#new[@]} = 2 ] || return 1
+  if ! are_healthy "${new[@]}" || ! send_visits_to "${new[@]}"; then
+    docker logs --tail 100 "${new[0]}"
+    docker logs --tail 100 "${new[1]}"
+    docker rm --force "${new[@]}"
     return 1
   fi
   if [ ${#old[@]} -gt 0 ]; then
