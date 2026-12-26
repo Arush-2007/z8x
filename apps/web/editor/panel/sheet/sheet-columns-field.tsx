@@ -2,6 +2,7 @@
 
 import { Trash2, Wand2 } from "lucide-react";
 import { useId, useState } from "react";
+import { LongText } from "../../../components/long-text";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -155,9 +156,11 @@ function Column({
   const id = useId();
   return (
     <div className={ROW}>
-      <Label htmlFor={id} className="min-w-0" title={name}>
-        <span className="truncate">{name}</span>
-      </Label>
+      <LongText label="Column" whole={name} className="text-sm">
+        <Label htmlFor={id} className="inline leading-normal">
+          {name}
+        </Label>
+      </LongText>
       <VariableInput
         id={id}
         placeholder="Type a value or insert a field"

@@ -35,11 +35,11 @@ export function GoogleSheetField({
         disabled={isReading}
         onClick={choose}
         className={cn(
-          "w-full justify-between rounded-xl px-3 font-normal",
+          "h-auto min-h-9 w-full justify-between whitespace-normal rounded-xl px-3 text-left font-normal",
           !name && "text-muted-foreground",
         )}
       >
-        <span className="min-w-0 truncate">
+        <span className="wrap-anywhere min-w-0">
           {name || "Select a spreadsheet"}
         </span>
         {isReading ? (

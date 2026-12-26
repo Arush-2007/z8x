@@ -2,6 +2,7 @@ import type { RunSummary } from "@z8x/adapters/postgres";
 import { formatDistanceToNow } from "date-fns";
 import Link from "next/link";
 import { EmptyView } from "../components/entity-components";
+import { LongText } from "../components/long-text";
 import { Button } from "../components/ui/button";
 import { Card, CardDescription, CardTitle } from "../components/ui/card";
 import { formatDuration } from "./format-duration";
@@ -60,13 +61,13 @@ function RunItem({ run }: { run: RunSummary }) {
         </div>
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
-            <CardTitle className="truncate text-base font-medium">
+            <CardTitle className="text-base font-medium">
               {STATUS_NAMES[status]}
             </CardTitle>
             {run.isTest && <TestBadge />}
           </div>
-          <CardDescription className="truncate text-xs">
-            {details.join(" • ")}
+          <CardDescription className="text-xs">
+            <LongText label="Details">{details.join(" • ")}</LongText>
           </CardDescription>
         </div>
       </Card>

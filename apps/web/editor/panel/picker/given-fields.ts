@@ -7,7 +7,7 @@ export interface GivenField {
   path: string;
   /** Its own name, the last part of the path. */
   name: string;
-  /** What it held, cut to one short line. */
+  /** What it held, on one line. Of a long text only the beginning. */
   example: string;
 }
 
@@ -17,7 +17,8 @@ export interface GivenByStep {
   isTooLarge: boolean;
 }
 
-const LONGEST_EXAMPLE = 60;
+/** It is only an example. The page of the run has all of it. */
+const LONGEST_EXAMPLE = 500;
 const DEEPEST = 6;
 const MOST_FIELDS = 300;
 
@@ -50,7 +51,10 @@ export function fieldsIn(items: JsonObject[]): GivenField[] {
 }
 
 function shorten(text: string): string {
-  const line = text.slice(0, 1_000).replace(/\s+/g, " ").trim();
+  const line = text
+    .slice(0, 2 * LONGEST_EXAMPLE)
+    .replace(/\s+/g, " ")
+    .trim();
   return line.length > LONGEST_EXAMPLE
     ? `${line.slice(0, LONGEST_EXAMPLE)}…`
     : line;

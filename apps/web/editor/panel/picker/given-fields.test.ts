@@ -26,9 +26,9 @@ test("shows the last example that was not empty", () => {
   expect(email?.example).toBe("asha@example.com");
 });
 
-test("an example is one short line", () => {
+test("an example is one line, and only the beginning of a long text", () => {
   const [text] = fieldsIn([{ text: `a\n  b ${"x".repeat(5_000)}` }]);
-  expect(text?.example).toMatch(/^a b x{56}…$/);
+  expect(text?.example).toMatch(/^a b x{496}…$/);
 });
 
 test("never gives more than a person could look through", () => {

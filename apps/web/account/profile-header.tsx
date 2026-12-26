@@ -4,6 +4,7 @@ import { BadgeCheckIcon, CheckIcon, PencilIcon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { authRequest } from "../auth/request";
+import { LongText } from "../components/long-text";
 import { toast } from "../components/toast";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -39,8 +40,8 @@ export function ProfileHeader({
           <div className="min-w-0 space-y-1">
             <Name name={person.name} />
             <div className="flex flex-wrap items-center gap-2">
-              <p className="truncate text-sm text-muted-foreground">
-                {person.email}
+              <p className="min-w-0 text-sm text-muted-foreground">
+                <LongText label="Email address">{person.email}</LongText>
               </p>
               {/* Nobody is signed in with an address that is not confirmed. */}
               <Badge
@@ -93,8 +94,8 @@ function Name({ name: saved }: { name: string }) {
   if (!isEditing) {
     return (
       <div className="flex items-center gap-1.5">
-        <h1 className="truncate text-xl font-semibold tracking-tight">
-          {saved}
+        <h1 className="min-w-0 text-xl font-semibold tracking-tight">
+          <LongText label="Name">{saved}</LongText>
         </h1>
         <Button
           size="icon"

@@ -11,6 +11,7 @@ import {
   EntityItem,
   EntitySearch,
 } from "../components/entity-components";
+import { LongText } from "../components/long-text";
 import { toast } from "../components/toast";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -275,10 +276,14 @@ function AppRow({
           <Tile>{icon}</Tile>
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">
-              <p className="truncate text-base font-medium">{name}</p>
+              <p className="min-w-0 text-base font-medium">
+                <LongText label="Name">{name}</LongText>
+              </p>
               {badge}
             </div>
-            <p className="truncate text-xs text-muted-foreground">{status}</p>
+            <p className="text-xs text-muted-foreground">
+              <LongText label="Details">{status}</LongText>
+            </p>
           </div>
         </div>
         <div className="ml-4 shrink-0">{action}</div>

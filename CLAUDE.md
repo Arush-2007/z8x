@@ -33,6 +33,7 @@ apps/web                      Next.js: the website, the editor and incoming webh
 apps/worker                   Starts startRunLoop, startTriggerLoop, startEmailLoop and startHistoryLoop
 apps/web/account              The Settings and Profile pages
 apps/web/approvals            The page where a person answers what a run asks
+apps/web/components/long-text.tsx  Text that may not fit. No page cuts text in another way
 apps/web/plan                 The Plan page, and the line above every page once a plan has ended
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 packages/core/contracts       What core needs from outside, and the shapes of saved rows

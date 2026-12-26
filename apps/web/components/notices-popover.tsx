@@ -3,6 +3,7 @@
 import type { Notice } from "@z8x/adapters/postgres";
 import Link from "next/link";
 import { events } from "../runs/events/texts";
+import { LongText } from "./long-text";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import type { MenuProps } from "./use-menu";
 
@@ -60,15 +61,18 @@ export function NoticesPopover({
                       {new Date(notice.at).toLocaleString()}
                     </span>
                   )}
-                  <span
-                    className={
-                      isError
-                        ? "truncate text-xs text-destructive"
-                        : "text-xs text-muted-foreground"
-                    }
-                  >
-                    {text}
-                  </span>
+                  {isError ? (
+                    <LongText
+                      label="Error"
+                      className="text-xs text-destructive"
+                    >
+                      {text}
+                    </LongText>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      {text}
+                    </span>
+                  )}
                 </Link>
               );
             })}

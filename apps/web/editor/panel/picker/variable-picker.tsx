@@ -6,9 +6,11 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
+import { LongText } from "../../../components/long-text";
 import { Button } from "../../../components/ui/button";
 import { OverlayCloseAction } from "../../../components/ui/close-button";
 import {
@@ -285,7 +287,7 @@ const Header = ({
   closeLabel?: string;
 }) => (
   <div className="relative border-b px-8 py-2 text-center text-sm font-medium">
-    <span className="line-clamp-2 break-words">{title}</span>
+    <span className="break-words">{title}</span>
     <OverlayCloseAction
       className="top-1.5 right-1.5"
       onClick={onClose}
@@ -361,36 +363,50 @@ const FieldRow = ({
   field: PickerField;
   isActive: boolean;
   onPick: () => void;
-}) => (
-  <li>
-    <button
-      type="button"
+}) => {
+  const id = useId();
+  return (
+    <li
       ref={useScrollIntoView(isActive)}
-      data-active={isActive || undefined}
-      aria-disabled={blocked !== null}
       className={cn(
-        "flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted",
+        "relative rounded-md px-2 py-1.5 text-sm hover:bg-muted",
         isActive && "bg-muted",
-        blocked && "cursor-not-allowed opacity-60",
+        blocked && "opacity-60",
       )}
-      onClick={onPick}
     >
-      <span className="flex w-full items-baseline justify-between gap-3">
-        <span className="min-w-0 break-words font-medium text-foreground">
-          {label}
-        </span>
-        {example ? (
-          <span className="max-w-[55%] shrink-0 truncate text-xs text-muted-foreground">
-            {example}
+      {/* Beside the texts, because the dots of the example are a button too. */}
+      <button
+        type="button"
+        data-active={isActive || undefined}
+        aria-disabled={blocked !== null}
+        aria-labelledby={id}
+        className={cn(
+          "absolute inset-0 rounded-md",
+          blocked && "cursor-not-allowed",
+        )}
+        onClick={onPick}
+      />
+      <div id={id} className="flex flex-col items-start gap-0.5">
+        <span className="flex w-full items-baseline justify-between gap-3">
+          <span className="min-w-0 break-words font-medium text-foreground">
+            {label}
           </span>
+          {example ? (
+            <LongText
+              label="Example"
+              className="max-w-[55%] shrink-0 text-muted-foreground text-xs"
+            >
+              {example}
+            </LongText>
+          ) : null}
+        </span>
+        <span className="w-full break-all font-mono text-xs text-muted-foreground">
+          {written(path)}
+        </span>
+        {blocked ? (
+          <span className="text-xs text-muted-foreground">{blocked}</span>
         ) : null}
-      </span>
-      <span className="w-full break-all font-mono text-xs text-muted-foreground">
-        {written(path)}
-      </span>
-      {blocked ? (
-        <span className="text-xs text-muted-foreground">{blocked}</span>
-      ) : null}
-    </button>
-  </li>
-);
+      </div>
+    </li>
+  );
+};

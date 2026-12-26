@@ -31,7 +31,7 @@ test("the workspace gets another name and time zone", async ({
 
   await page.goto("/settings");
   await expect(page.getByLabel("Time zone")).toHaveValue("Asia/Kolkata");
-  await page.getByLabel("Name").fill("Amit's bakery");
+  await page.getByRole("textbox", { name: "Name" }).fill("Amit's bakery");
   await page.getByLabel("Time zone").selectOption("Asia/Tokyo");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Settings saved")).toBeVisible();
@@ -39,10 +39,12 @@ test("the workspace gets another name and time zone", async ({
   await expect(page.getByText("Amit's bakery")).toBeVisible();
   expect(await nextTime()).toBe("00:00");
   await page.reload();
-  await expect(page.getByLabel("Name")).toHaveValue("Amit's bakery");
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
+    "Amit's bakery",
+  );
   await expect(page.getByLabel("Time zone")).toHaveValue("Asia/Tokyo");
 
-  await page.getByLabel("Name").fill("   ");
+  await page.getByRole("textbox", { name: "Name" }).fill("   ");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Give the workspace a name.")).toBeVisible();
 });

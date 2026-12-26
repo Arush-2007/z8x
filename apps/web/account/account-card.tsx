@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import { RESET_PASSWORD } from "../auth/pages";
 import { authRequest } from "../auth/request";
 import { later } from "../components/later";
+import { LongText } from "../components/long-text";
 import { toast } from "../components/toast";
 import { Button } from "../components/ui/button";
 import { CopyButton } from "../editor/panel/copy-button";
@@ -54,7 +55,7 @@ export function AccountCard({
         description={
           <span className="flex items-center gap-1.5">
             <AtSignIcon className="size-3.5 shrink-0" />
-            <span className="truncate">{email}</span>
+            <LongText label="Email address">{email}</LongText>
           </span>
         }
       >
@@ -103,8 +104,8 @@ export function AccountCard({
         label="User ID"
         description="Quote this when you contact support — it identifies your account without exposing anything personal."
       >
-        <code className="max-w-[14rem] truncate rounded-lg bg-muted px-2.5 py-1.5 font-mono text-xs">
-          {id}
+        <code className="max-w-[14rem] rounded-lg bg-muted px-2.5 py-1.5 font-mono text-xs">
+          <LongText label="User ID">{id}</LongText>
         </code>
         <CopyButton
           value={id}

@@ -33,7 +33,7 @@ export function WorkflowFilter({
       <SelectTrigger
         size="sm"
         aria-label="Workflow"
-        className="ml-auto h-9 w-[200px] rounded-full border-border/80 bg-card shadow-none"
+        className="ml-auto min-w-[200px] max-w-md rounded-3xl border-border/80 bg-card shadow-none"
       >
         <SelectValue placeholder="All workflows" />
       </SelectTrigger>
