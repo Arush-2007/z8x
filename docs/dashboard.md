@@ -32,21 +32,24 @@ The dashboard shows what one workflow did over time, and has a page for each of 
 
 ## 3. The search on the page of a node
 
-The design has a search bar on the page of a node. What it looks through is **open**: the owner has not answered the proposal below.
+The design has a search bar on the page of a node.
 
-**Proposed:** it is the same search for every node. It looks through the short lines of that node in the chosen period, and works together with the filters. Only the grey hint in the bar differs.
+**Decided:**
+
+- A search looks through the short lines of the node, in the chosen period. It does not look through what opens in a popup, such as the answers of a form, the text of an AI or the cells of a row. That is deleted with its run after one to two months, so the same search would find less and less.
+- On Send Email a person searches by email address only, not by subject. This search bar is optional: build it if it is easy, and leave it out otherwise.
+
+**Proposed:** the other nodes below get the same search. It works together with the filters, and only the grey hint in the bar differs.
 
 | Node                                                             | What a person can search for                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Google Form Trigger                                              | The email address of who answered                                              |
 | Google Sheets Trigger, Add Row, Update Row, Find Rows, Read Rows | The row number, the sheet, the names of columns, as far as the line shows them |
-| Send Email                                                       | The address, the subject                                                       |
 | HTTP Request                                                     | The address, the status                                                        |
 
 - There is no search bar where all lines read alike, such as Trigger manually, Schedule Trigger, Webhook Trigger and AI.
-- It does not look through what opens in a popup, such as the answers of a form, the text of an AI or the cells of a row. That is deleted with its run after one to two months, so the same search would find less and less.
 
-**To measure first:** searching for a part of a word in a year of lines of a busy workflow. Only a search for one exact person was measured, at about 0.15 seconds in 600,000 lines.
+**To measure first:** searching for a part of an address or a word in a year of lines of a busy workflow. Only a search for one exact person was measured, at about 0.15 seconds in 600,000 lines.
 
 ## 4. Text that is longer than its space, in the whole app
 
