@@ -541,6 +541,8 @@ test("a run that cannot be read holds up no other, and stays until it can", asyn
   startWriter();
   await until(async () => (await t.run(good)).historyStatus !== null);
   expect((await t.run(unread)).historyStatus).toBeNull();
+  // It says so at the end of the round, after the other run is written.
+  await until(async () => errors.mock.calls.length > 0);
   expect(errors).toHaveBeenCalledTimes(1);
 
   const deletable = async () => {
