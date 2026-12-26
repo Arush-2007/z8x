@@ -190,6 +190,24 @@ export default defineNode({
     body: z.json().meta(shown({ title: "Response body" })),
   }),
   dashboard: {
+    about: "Request",
+    lines: [
+      {
+        label: "Failed",
+        text: "{setting.method} {url}",
+        when: { status: "failed" },
+      },
+      {
+        label: "No answer",
+        text: "{setting.method} {url} gave no answer",
+        when: { kept: "status", is: "0" },
+      },
+      {
+        label: "{status}",
+        text: "{setting.method} {url} answered {status}",
+      },
+      { label: "Answered", text: "Request answered" },
+    ],
     output: { status: "value" },
     settings: { url: "address" },
     failedWay: { branch: FAILED, reason: ["status", "body"] },

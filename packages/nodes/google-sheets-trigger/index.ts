@@ -107,6 +107,27 @@ export default defineNode({
   input,
   output,
   dashboard: {
+    about: "Sheet",
+    lines: [
+      {
+        label: "Added",
+        text: "Row {rowNumber} added to {setting.seen.tab}",
+        when: { kept: "change", is: "added" },
+      },
+      {
+        label: "Changed",
+        text: "Row {rowNumber} changed in {setting.seen.tab}: {changedColumns}",
+      },
+      { label: "Changed", text: "Row {rowNumber} changed" },
+    ],
+    content: {
+      kind: "rows",
+      field: "row",
+      one: "row",
+      many: "rows",
+      title: "{items|row|rows} {change}",
+      marked: { field: "changedColumns" },
+    },
     output: { rowNumber: "value", change: "value", changedColumns: "value" },
     numbers: [
       {

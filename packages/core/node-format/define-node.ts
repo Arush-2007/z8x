@@ -214,6 +214,10 @@ export type Start<Input, Output, Need extends Needed = Needed> =
  */
 export type KeptAs = "value" | "address" | "length" | "range";
 
+/** Holds for a line with this kept value, or for one that took this branch. */
+export type OnlyWhen<Kept extends string = string> =
+  { kept: Kept; is: string } | { branch: string };
+
 /**
  * What a number of the dashboard counts.
  * - `done`: what went well. Each email of a node that sends something, otherwise
@@ -223,6 +227,11 @@ export type KeptAs = "value" | "address" | "length" | "range";
  * - `left-out`: the items that it got and did not pass on.
  * - `different`: how many different people the kept value `of` has named. One
  *   with commas is a list.
+ *
+ * These stand only on the page of the step:
+ * - `waiting`: how many runs wait in it now.
+ * - `runs-worked` and `runs-failed`: how the runs that a split made have ended.
+ * - `least`, `average` and `most`: of the kept range `of`.
  */
 export type Counted<Kept extends string = string> = {
   /** What people read after the number, such as “email sent” and “emails sent”. */
@@ -235,10 +244,66 @@ export type Counted<Kept extends string = string> = {
 } & (
   | {
       count: "done" | "items" | "arrived" | "left-out";
-      /** Only where a kept value is this one, or only on this branch. */
-      when?: { kept: Kept; is: string } | { branch: string };
+      when?: OnlyWhen<Kept>;
     }
-  | { count: "different"; of: Kept }
+  | { count: "waiting" | "runs-worked" | "runs-failed" }
+  | { count: "different" | "least" | "average" | "most"; of: Kept }
+);
+
+/**
+ * What the page of a step says for each thing that it did, such as “Row 214 added
+ * to Enquiries”. These stand for values in `text` and `below`:
+ * - `{rowNumber}`: a kept value. `{result.least}` is a part of one.
+ * - `{setting.seen.tab}`: a setting, as it was written then.
+ * - `{items}`, `{arrived}` and `{left-out}`: as in `Counted`.
+ * - `{branch}`: the name of the branch that it took.
+ * - `{took}` and `{ended}`: how long it took, and when it ended.
+ * - `{worked}`: how many of the runs that a split made have worked.
+ *
+ * `{items|row|rows}` adds the word for one or for many, and `{time|clock}` gives
+ * the hour of a time.
+ */
+export interface LineWords<Kept extends string = string> {
+  /** The small label in front, such as “Added”. */
+  label: string;
+  /**
+   * It follows the name of the run. If it begins with a small letter, it goes on
+   * with that, as in “Z-1122 went to True”.
+   */
+  text: string;
+  /** In small letters below it, such as the subject of an email. */
+  below?: string;
+  when?: OnlyWhen<Kept> | { status: "failed" } | { items: 1 };
+  /** Nothing went wrong, but nothing was done, such as “Not found”. */
+  isQuiet?: true;
+}
+
+/**
+ * What a click on a line opens. It is read from the run, so it is there only as
+ * long as that.
+ * - `rows`: the row of a sheet in each item, with its `rowNumber`.
+ * - `fields`: a record, such as the questions of a form with their answers.
+ * - `text`: such as the answer of an AI.
+ */
+export type LineContent<Setting extends string = string, Field = string> = {
+  /** On the button after “View”, for one item and for several. */
+  one: string;
+  many: string;
+  /** Of the popup. It may have values as in `LineWords`. */
+  title: string;
+  field: Field;
+  when?: { branch: string };
+} & (
+  | { kind: "fields" | "text" }
+  | {
+      kind: "rows";
+      /**
+       * The cells to mark: every one, those whose columns this field of the item
+       * names, or those whose columns this setting has. An item with an empty
+       * list has all of them marked.
+       */
+      marked?: "all" | { field: Field } | { setting: Setting };
+    }
 );
 
 /**
@@ -258,6 +323,27 @@ export interface Dashboard<Input, Output> {
    * each one. Two nodes with the same words are added up at the top of the page.
    */
   numbers?: Counted<(keyof Output | keyof Input) & string>[];
+  /**
+   * What the titles on the page of the step begin with, such as “Email” for
+   * “Email activity” and “Email setup”.
+   */
+  about: string;
+  /**
+   * The first one that holds, and whose values are all known, is used. Without
+   * any, a line says which branch was taken. One that failed needs no words.
+   */
+  lines?: LineWords<(keyof Output | keyof Input) & string>[];
+  content?: LineContent<keyof Input & string, keyof Output & string>;
+  /** Such as an email, if people count and search those and not the runs. */
+  each?: {
+    one: string;
+    many: string;
+    /** The kept value that the search looks through, and what people call it. */
+    searchBy: (keyof Output | keyof Input) & string;
+    searchName: string;
+  };
+  /** A kept value that is nearly always the same. It stands with the settings. */
+  shownOnce?: { kept: keyof Output & string; title: string };
 }
 
 interface Common<Input, Output, Need extends Needed> {
@@ -297,7 +383,7 @@ interface Common<Input, Output, Need extends Needed> {
    * Publishing refuses them. Take the values in separate settings instead.
    */
   neverFilled?: NoInfer<keyof Input & string>[];
-  /** Leave it out if a line needs no values, such as “Went to True”. */
+  /** What people see of it on the dashboards. */
   dashboard?: Dashboard<NoInfer<Input>, NoInfer<Output>>;
 }
 

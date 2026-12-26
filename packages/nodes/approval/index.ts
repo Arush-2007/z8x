@@ -66,7 +66,51 @@ export default defineNode({
       .string()
       .meta(shown({ title: "Answer (approved, rejected or expired)" })),
   }),
-  dashboard: { output: { answer: "value" } },
+  dashboard: {
+    about: "Approval",
+    output: { answer: "value" },
+    numbers: [
+      {
+        count: "done",
+        one: "approved",
+        many: "approved",
+        when: { kept: "answer", is: "approved" },
+      },
+      {
+        count: "done",
+        one: "rejected",
+        many: "rejected",
+        when: { kept: "answer", is: "rejected" },
+      },
+      {
+        count: "done",
+        one: "expired",
+        many: "expired",
+        when: { kept: "answer", is: "expired" },
+      },
+      { count: "waiting", one: "waiting", many: "waiting" },
+    ],
+    lines: [
+      {
+        label: "Approved",
+        text: "approved after {took}",
+        when: { kept: "answer", is: "approved" },
+      },
+      {
+        label: "Rejected",
+        text: "rejected after {took}",
+        when: { kept: "answer", is: "rejected" },
+        isQuiet: true,
+      },
+      {
+        label: "Expired",
+        text: "No answer within {setting.days|day|days}",
+        when: { kept: "answer", is: "expired" },
+        isQuiet: true,
+      },
+      { label: "Expired", text: "No answer in time", isQuiet: true },
+    ],
+  },
   sideEffect: "none",
   branches: ["approved", "rejected"],
   branchNames: () => ({ approved: "Approved", rejected: "Rejected" }),

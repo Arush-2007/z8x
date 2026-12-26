@@ -5,12 +5,32 @@ import {
   workflowDraft,
 } from "@z8x/core/contracts";
 import type { Database } from "./client";
+import {
+  type CountedLines,
+  countedLines,
+  type DashboardDays,
+  isInDays,
+  isWrong,
+  type KeptByStep,
+  linesIn,
+  tookMs,
+  wentWrong,
+  worked,
+} from "./dashboard-lines";
 import type { WorkflowScope } from "./drafts";
 import { Prisma, type RunStatus } from "./generated/client";
 import { idOf } from "./runs-by-hand";
 import { type StoppedBecause, stoppedBecause } from "./stopped";
 
+export type {
+  CountedLines,
+  DashboardDays,
+  KeptByStep,
+} from "./dashboard-lines";
+
 const { sql } = Prisma;
+
+const isOpen = sql`(l.finished_at IS NULL)`;
 
 /** What the dashboard shows above everything else. */
 export interface DashboardWorkflow {
@@ -56,40 +76,6 @@ export async function readDashboardWorkflow(
   return { ...workflow, steps: { steps, lines } };
 }
 
-/** The runs that began on these days, both included, in the workspace's zone. */
-export interface DashboardDays extends WorkflowScope {
-  /** Such as `2026-12-24`. */
-  from: string;
-  to: string;
-  timeZone: string;
-}
-
-const isInDays = ({
-  workspaceId,
-  workflowId,
-  from,
-  to,
-  timeZone,
-}: DashboardDays) => sql`(
-  l.workflow_id = ${idOf(workflowId)}::uuid
-  AND l.workspace_id = ${workspaceId}::uuid
-  AND l.created_at >= ${from}::date::timestamp AT TIME ZONE ${timeZone}
-  AND l.created_at < (${to}::date + 1)::timestamp AT TIME ZONE ${timeZone})`;
-
-/** The lines of what the steps did in those runs. */
-const linesIn = (days: DashboardDays) => sql`
-  FROM run_lines l
-  JOIN action_lines a ON a.run_id = l.run_id AND a.workflow_id = l.workflow_id
-  WHERE ${isInDays(days)}`;
-
-const tookMs = sql`(extract(epoch FROM a.finished_at - a.started_at) * 1000)`;
-/** Also one that the workflow went on after. */
-const isWrong = sql`(a.status = 'failed' OR a.error IS NOT NULL)`;
-
-const worked = sql`(l.status = 'succeeded')`;
-const wentWrong = sql`(l.status IN ('failed', 'done_with_errors'))`;
-const isOpen = sql`(l.finished_at IS NULL)`;
-
 export interface RunCounts {
   /** When this hour, day, week or month begins on the clock of the workspace. */
   at: string;
@@ -131,29 +117,6 @@ export async function countRuns(
     GROUP BY 1 ORDER BY 1`;
 }
 
-/** Which kept value of a step to count by, by the id of the step. */
-export type KeptByStep = Record<string, string>;
-
-/** What a step did on one branch, and with one kept value. */
-export interface CountedLines {
-  stepId: string;
-  branch: string | null;
-  kept: string | null;
-  /** The lines that went well. */
-  done: number;
-  items: number;
-  arrived: number;
-  /** The newest version that has such lines. */
-  version: number;
-}
-
-const countedLines = (countBy: KeptByStep) => sql`
-  a.node_id AS "stepId", a.way AS branch,
-  a.kept ->> (${JSON.stringify(countBy)}::jsonb ->> a.node_id) AS kept,
-  count(*) FILTER (WHERE a.status = 'succeeded')::int AS done,
-  coalesce(sum(a.items), 0)::int AS items,
-  coalesce(sum(a.arrived), 0)::int AS arrived, max(a.version) AS version`;
-
 export interface StepCounts {
   stepId: string;
   /** How many runs came to it, and in how many something of it went wrong. */
@@ -169,14 +132,19 @@ export interface StepCounts {
   version: number;
 }
 
-/** What each step did, also steps that the workflow no longer has. */
+/**
+ * What each step did, also steps that the workflow no longer has. With `stepId`,
+ * only that one.
+ */
 export async function countSteps(
   database: Database,
   days: DashboardDays,
   {
     countBy,
     different,
+    stepId,
   }: {
+    stepId?: string;
     countBy: KeptByStep;
     /** Kept values whose different texts to count, and what those are called. */
     different: { stepId: string; kept: string; words: string }[];
@@ -196,12 +164,12 @@ export async function countSteps(
         bool_or(a.started_at IS NOT NULL) AS "takesTime",
         bool_or(a.place > 0) AS "hasMany",
         bool_or(a.waited_for IS NOT NULL) AS "isWait"
-      ${linesIn(days)} GROUP BY 1, 2, 3`,
+      ${linesIn(days, stepId)} GROUP BY 1, 2, 3`,
     database.$queryRaw<{ stepId: string; failed: number; broke: number }[]>`
       SELECT a.node_id AS "stepId", count(DISTINCT a.run_id)::int AS failed,
         count(DISTINCT a.run_id) FILTER (WHERE a.status = 'failed')::int
           AS broke
-      ${linesIn(days)} AND ${isWrong} GROUP BY a.node_id`,
+      ${linesIn(days, stepId)} AND ${isWrong} GROUP BY a.node_id`,
     different.length === 0
       ? []
       : database.$queryRaw<
@@ -232,7 +200,7 @@ export async function countSteps(
           SELECT "stepId", sum(ms)::float8 AS ms FROM (
             SELECT a.node_id AS "stepId", extract(epoch FROM
               max(a.finished_at) - min(a.started_at)) * 1000 AS ms
-            ${linesIn(days)} AND a.node_id = ANY(${many})
+            ${linesIn(days, stepId)} AND a.node_id = ANY(${many})
             GROUP BY a.node_id, a.run_id
           ) one GROUP BY "stepId"`;
   const spanOf = new Map(spans.map(({ stepId, ms }) => [stepId, ms]));
@@ -277,16 +245,16 @@ export interface FailureReason {
   wentOn: boolean;
 }
 
-/** Each reason once, the most frequent first. */
+/** Each reason once, the most frequent first. With `stepId`, only of that step. */
 export async function listReasons(
   database: Database,
   days: DashboardDays,
-  { atMost }: { atMost: number },
+  { atMost, stepId }: { atMost: number; stepId?: string },
 ): Promise<FailureReason[]> {
   return database.$queryRaw<FailureReason[]>`
     SELECT a.node_id AS "stepId", a.error AS reason, count(*)::int AS times,
       bool_and(a.status = 'succeeded') AS "wentOn"
-    ${linesIn(days)} AND ${isWrong}
+    ${linesIn(days, stepId)} AND ${isWrong}
     GROUP BY a.node_id, a.error
     ORDER BY times DESC, max(a.finished_at) DESC, a.node_id, a.error
     LIMIT ${atMost}`;

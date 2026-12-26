@@ -23,6 +23,7 @@ export default defineNode({
       "Compare two operands and route the workflow down the True or False output. Each side can be a fixed value or a reference to a previous node's output.",
     ),
   output: z.object({ result: z.boolean().meta(shown({ title: "Result" })) }),
+  dashboard: { about: "Condition" },
   sideEffect: "none",
   branches: ["true", "false"],
   branchNames: () => ({ true: "True", false: "False" }),

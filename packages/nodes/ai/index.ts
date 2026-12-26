@@ -104,6 +104,18 @@ export default defineNode({
     model: z.string().meta(shown({ title: "Model that answered" })),
   }),
   dashboard: {
+    about: "AI",
+    lines: [
+      { label: "Written", text: "Answer written by the {model} model" },
+      { label: "Written", text: "Answer written" },
+    ],
+    content: {
+      kind: "text",
+      field: "text",
+      one: "answer",
+      many: "answers",
+      title: "AI answer",
+    },
     settings: { model: "value" },
     numbers: [
       {

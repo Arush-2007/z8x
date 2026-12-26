@@ -62,7 +62,25 @@ export default defineNode({
   }),
   dashboard: {
     output: { formula: "value", result: "range" },
-    numbers: [{ count: "items", one: "result", many: "results" }],
+    about: "Calculation",
+    numbers: [
+      { count: "items", one: "result", many: "results" },
+      { count: "least", of: "result", one: "smallest", many: "smallest" },
+      { count: "average", of: "result", one: "average", many: "average" },
+      { count: "most", of: "result", one: "largest", many: "largest" },
+    ],
+    lines: [
+      {
+        label: "Calculated",
+        text: "{formula} = {result.sum}",
+        when: { items: 1 },
+      },
+      {
+        label: "Calculated",
+        text: "{items|result|results} from {result.least} to {result.most}",
+      },
+      { label: "Calculated", text: "{items|result|results}" },
+    ],
   },
   neverFilled: ["formula"],
   sideEffect: "none",

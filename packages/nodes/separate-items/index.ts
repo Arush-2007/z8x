@@ -42,6 +42,13 @@ export default defineNode({
   }),
   items: "many",
   dashboard: {
+    about: "Item",
+    lines: [
+      {
+        label: "Separated",
+        text: "{items|item|items} made from {arrived|list|lists}",
+      },
+    ],
     numbers: [{ count: "items", one: "item made", many: "items made" }],
   },
   sideEffect: "none",

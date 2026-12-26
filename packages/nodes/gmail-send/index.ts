@@ -104,6 +104,17 @@ export default defineNode({
     messageId: z.string().meta(shown({ title: "Message ID" })),
   }),
   dashboard: {
+    about: "Email",
+    lines: [
+      { label: "Failed", text: "{to}", when: { status: "failed" } },
+      { label: "Sent", text: "{to}", below: "{subject}" },
+    ],
+    each: {
+      one: "email",
+      many: "emails",
+      searchBy: "to",
+      searchName: "email address",
+    },
     output: { to: "value", subject: "value" },
     numbers: [
       { count: "done", one: "email sent", many: "emails sent", isMain: true },

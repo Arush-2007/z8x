@@ -48,6 +48,57 @@ export default defineNode({
       "Continues by Found once for each row that fits, and by Not found when there is none. The first row of the tab must name the columns.",
     ),
   output: z.object(maybeRowFields),
+  dashboard: {
+    about: "Sheet",
+    numbers: [
+      {
+        count: "done",
+        one: "time found",
+        many: "times found",
+        when: { branch: "found" },
+      },
+      {
+        count: "done",
+        one: "time not found",
+        many: "times not found",
+        short: "not found",
+        when: { branch: "not-found" },
+      },
+      {
+        count: "items",
+        one: "row found",
+        many: "rows found",
+        when: { branch: "found" },
+      },
+    ],
+    lines: [
+      {
+        label: "Not found",
+        text: "No matching row in {setting.seen.tab}",
+        when: { branch: "not-found" },
+        isQuiet: true,
+      },
+      {
+        label: "Not found",
+        text: "No matching row",
+        when: { branch: "not-found" },
+        isQuiet: true,
+      },
+      {
+        label: "Found",
+        text: "{items|row|rows} found in {setting.seen.tab}",
+      },
+      { label: "Found", text: "{items|row|rows} found" },
+    ],
+    content: {
+      kind: "rows",
+      field: "row",
+      one: "row",
+      many: "rows",
+      title: "{items|row|rows} found",
+      when: { branch: "found" },
+    },
+  },
   sideEffect: "read",
   items: "many",
   branches: ["found", "not-found"],

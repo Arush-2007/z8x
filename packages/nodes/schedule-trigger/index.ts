@@ -49,6 +49,10 @@ export default defineNode({
     time: z.string().meta(shown({ title: "Scheduled time (ISO)" })),
   }),
   dashboard: {
+    about: "Schedule",
+    lines: [
+      { label: "Started", text: "started for the {time|clock} schedule" },
+    ],
     output: { time: "value" },
     numbers: [
       { count: "done", one: "scheduled start", many: "scheduled starts" },

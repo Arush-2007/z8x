@@ -7,6 +7,8 @@ import {
 } from "@playwright/test";
 import { connectDatabase, type Database } from "@z8x/adapters/postgres";
 import { type WorkflowDraft, workflowDraft } from "@z8x/core/contracts";
+import { prepareVersion } from "@z8x/core/references";
+import { nodes } from "@z8x/nodes";
 import { address, databaseUrl, emailOf, type Person } from "./settings";
 
 export { expect } from "@playwright/test";
@@ -138,6 +140,35 @@ export async function addWorkflow(
     data: { workspaceId, name, draft },
   });
   return { workspaceId, workflowId, path: `/workflows/${workflowId}` };
+}
+
+/** Publishes the workflow, also with logins that nobody has made. */
+export async function addPublished(
+  database: Database,
+  person: Person,
+  drafts: WorkflowDraft[],
+  name: string,
+) {
+  const [last] = drafts.slice(-1);
+  if (!last) throw new Error("There is nothing to publish");
+  const added = await addWorkflow(database, person, last, name);
+  const { workspaceId, workflowId } = added;
+  for (const [index, draft] of drafts.entries()) {
+    for (const step of draft.steps) {
+      if (nodes.find(step.type, step.version)?.connection) {
+        step.connectionId = "a-login";
+      }
+    }
+    const document = prepareVersion(draft, nodes);
+    const { id: activeVersionId } = await database.workflowVersion.create({
+      data: { workspaceId, workflowId, number: index + 1, document },
+    });
+    await database.workflow.update({
+      where: { id: workflowId },
+      data: { activeVersionId },
+    });
+  }
+  return { ...added, dashboard: `${added.path}/dashboard` };
 }
 
 /** Opens the menu of a workflow in the list and picks something. */

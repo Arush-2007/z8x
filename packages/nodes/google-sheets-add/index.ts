@@ -58,6 +58,23 @@ export default defineNode({
   input,
   output,
   dashboard: {
+    about: "Sheet",
+    lines: [
+      {
+        label: "Added",
+        text: "Row {rowNumber} added to {setting.seen.tab}",
+      },
+      { label: "Added", text: "Row added to {setting.seen.tab}" },
+      { label: "Added", text: "Row added" },
+    ],
+    content: {
+      kind: "rows",
+      field: "row",
+      one: "row",
+      many: "rows",
+      title: "{items|row|rows} added",
+      marked: "all",
+    },
     output: { rowNumber: "value" },
     numbers: [
       { count: "done", one: "row added", many: "rows added", isMain: true },

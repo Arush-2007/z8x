@@ -45,6 +45,8 @@ export default defineNode({
       .meta(shown({ title: "Query parameters" })),
   }),
   dashboard: {
+    about: "Request",
+    lines: [{ label: "Received", text: "Request received" }],
     numbers: [
       { count: "done", one: "request received", many: "requests received" },
     ],

@@ -122,6 +122,15 @@ export default defineNode({
   input,
   output: z.object({ text: z.string().meta(shown({ title: "Text" })) }),
   dashboard: {
+    about: "Text",
+    lines: [{ label: "Written", text: "Text written" }],
+    content: {
+      kind: "text",
+      field: "text",
+      one: "text",
+      many: "texts",
+      title: "{items|text|texts} written",
+    },
     numbers: [{ count: "items", one: "text written", many: "texts written" }],
   },
   sideEffect: "none",

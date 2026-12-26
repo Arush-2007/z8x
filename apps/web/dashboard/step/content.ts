@@ -1,0 +1,162 @@
+import {
+  type OpenedLine,
+  readOpenedLines,
+  readVersions,
+  type WorkflowScope,
+} from "@z8x/adapters/postgres";
+import { findColumn } from "@z8x/core/columns";
+import { ANSWER_LOST, type Json, type JsonObject } from "@z8x/core/contracts";
+import type { LineContent, SeenTab } from "@z8x/core/node-format";
+import { nodes } from "@z8x/nodes";
+import { database } from "../../database";
+
+const MOST_BYTES = 1024 * 1024;
+const ROWS_SHOWN = 100;
+/** As many runs as stand together on the page. */
+const MOST_LINES = 50;
+
+export interface SheetRow {
+  number: string;
+  cells: { value: string; isMarked: boolean }[];
+}
+
+/** What a click on a line shows. */
+export type OpenedContent =
+  /** `gone`: its run was deleted. `lost`: nobody knows what the app answered. */
+  | { kind: "gone" | "too-large" | "lost" }
+  | {
+      kind: "rows";
+      spreadsheet: string;
+      tab: string;
+      columns: string[];
+      rows: SheetRow[];
+      count: number;
+      /** Only of rows in which some cells are marked, and others not. */
+      markedColumns: string[];
+    }
+  | { kind: "fields"; fields: { name: string; value: string }[] }
+  | { kind: "text"; texts: string[] };
+
+/** Null if the workspace has no such line, or if its node has nothing to open. */
+export async function readContent(
+  scope: WorkflowScope,
+  stepId: string,
+  asked: { runId: string; place: number }[],
+): Promise<OpenedContent | null> {
+  const places = asked.slice(0, MOST_LINES);
+  const lines = await readOpenedLines(database(), scope, stepId, {
+    lines: places,
+    mostBytes: Math.floor(MOST_BYTES / Math.max(1, places.length)),
+  });
+  const [newest] = lines.toSorted((a, b) => b.version - a.version);
+  if (!newest) return null;
+  const versions = await readVersions(database(), scope, [newest.version]);
+  const step = versions
+    .get(newest.version)
+    ?.steps.find(({ id }) => id === stepId);
+  const content =
+    step && nodes.find(step.type, step.version)?.dashboard?.content;
+  if (!content) return null;
+  return contentOf(lines, content, step.settings);
+}
+
+export function contentOf(
+  lines: OpenedLine[],
+  content: LineContent,
+  settings: JsonObject,
+): OpenedContent {
+  if (lines.every(({ isGone }) => isGone)) return { kind: "gone" };
+  if (lines.every(isTooLarge)) return { kind: "too-large" };
+  const items = lines.flatMap(itemsOf);
+  if (items.length > 0 && items.every((item) => ANSWER_LOST in item)) {
+    return { kind: "lost" };
+  }
+  switch (content.kind) {
+    case "rows":
+      return rowsOf(items, content, settings);
+    case "fields":
+      return {
+        kind: "fields",
+        fields: Object.entries(asObject(items[0]?.[content.field])).map(
+          ([name, value]) => ({ name, value: asText(value) }),
+        ),
+      };
+    case "text":
+      return {
+        kind: "text",
+        texts: items.map((item) => asText(item[content.field] ?? null)),
+      };
+  }
+}
+
+const isTooLarge = ({ isTooLarge, output }: OpenedLine) =>
+  isTooLarge || output?.kind === "file";
+
+/** The items that took the branch of this line. */
+function itemsOf({ output, branches, way }: OpenedLine): JsonObject[] {
+  if (!output || output.kind === "file") return [];
+  return branches
+    ? output.items.filter((_, index) => (branches[index] ?? null) === way)
+    : output.items;
+}
+
+function rowsOf(
+  items: JsonObject[],
+  { field, marked }: Extract<LineContent, { kind: "rows" }>,
+  settings: JsonObject,
+): OpenedContent {
+  const seen = asObject(settings.seen) as Partial<SeenTab>;
+  const rows = items.map((item) => ({ item, row: asObject(item[field]) }));
+  const named = new Set(rows.flatMap(({ row }) => Object.keys(row)));
+  // Postgres does not keep the order of the columns. The panel saw it.
+  const columns = [
+    ...(seen.columns ?? []).filter((column) => named.delete(column)),
+    ...named,
+  ];
+  const changed = new Set<string>();
+  const markedIn = (item: JsonObject): string[] => {
+    if (marked === undefined) return [];
+    if (marked === "all") return columns;
+    const names =
+      "field" in marked
+        ? asList(item[marked.field])
+        : Object.keys(asObject(settings[marked.setting]));
+    const found = names.flatMap((name) => {
+      const column = columns[findColumn(columns, name)];
+      return column === undefined ? [] : [column];
+    });
+    if (found.length === 0) return columns;
+    for (const column of found) changed.add(column);
+    return found;
+  };
+  return {
+    kind: "rows",
+    spreadsheet: seen.spreadsheet ?? "",
+    tab: seen.tab ?? "",
+    columns,
+    rows: rows.slice(0, ROWS_SHOWN).map(({ item, row }) => {
+      const names = new Set(markedIn(item));
+      return {
+        number: asText(item.rowNumber ?? null),
+        cells: columns.map((column) => ({
+          value: asText(row[column] ?? null),
+          isMarked: names.has(column),
+        })),
+      };
+    }),
+    count: rows.length,
+    markedColumns: columns.filter((column) => changed.has(column)),
+  };
+}
+
+const asObject = (value: Json | undefined): JsonObject =>
+  value && typeof value === "object" && !Array.isArray(value) ? value : {};
+const asList = (value: Json | undefined): string[] =>
+  Array.isArray(value) ? value.map(String) : [];
+
+/** A question of a form can have several answers. */
+function asText(value: Json): string {
+  if (value === null) return "";
+  if (Array.isArray(value)) return value.map(asText).join(", ");
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}

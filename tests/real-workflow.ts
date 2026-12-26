@@ -47,11 +47,7 @@ export async function publishReal(
         connectionId,
       }),
     ),
-    lines: lines.map((line) => {
-      const [from = "", to = ""] = line.split(" > ");
-      const [id, branch = null] = from.split(":");
-      return { from: id, to, branch };
-    }),
+    lines: lines.map(lineOf),
     runName,
   });
   const { id: workflowId } = await database.workflow.create({
@@ -73,6 +69,38 @@ export async function publishReal(
     });
   }
   return { workspaceId, workflowId, workflowVersionId, startNode: "order" };
+}
+
+/** Publishes other steps for it, as `[id, type, settings, name]`. */
+export async function publishAgain(
+  database: Database,
+  { workspaceId, workflowId }: { workspaceId: string; workflowId: string },
+  steps: [id: string, type: string, settings?: JsonObject, name?: string][],
+  lines: string[],
+) {
+  const draft = workflowDraft.parse({
+    inputs: [],
+    steps: steps.map(([id, type, settings = {}, name = `Step_${id}`]) => ({
+      ...{ id, name, type, version: 1, settings, connectionId: "a-login" },
+    })),
+    lines: lines.map(lineOf),
+  });
+  const number =
+    1 + (await database.workflowVersion.count({ where: { workflowId } }));
+  const document = prepareVersion(draft, nodes);
+  const { id: activeVersionId } = await database.workflowVersion.create({
+    data: { workspaceId, workflowId, number, document },
+  });
+  await database.workflow.update({
+    where: { id: workflowId },
+    data: { activeVersionId },
+  });
+}
+
+function lineOf(line: string) {
+  const [from = "", to = ""] = line.split(" > ");
+  const [id, branch = null] = from.split(":");
+  return { from: id, to, branch };
 }
 
 /** What the trigger of `publishReal` gives for this many orders. */

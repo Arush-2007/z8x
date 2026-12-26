@@ -11,6 +11,7 @@ import {
   type Field,
   failureOf,
   inputItems,
+  type LineWords,
   NoAnswerError,
   type NodeError,
   type NodeResult,
@@ -23,6 +24,7 @@ import {
 } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
+import { placesIn } from "../apps/web/dashboard/step/line-words";
 
 /**
  * Every node is tested here, also ones added later. Each folder in
@@ -238,6 +240,9 @@ const newest = nodes.all.filter(
     ),
 );
 
+/** What a line of a step may say beside the values of its node. */
+const WORDS = "items arrived left-out branch took ended worked".split(" ");
+
 describe.each(newest.map((node) => [node.type, node] as const))(
   "%s",
   (_type, node) => {
@@ -271,14 +276,23 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       }
     });
 
+    test("it has a page on the dashboards", () => {
+      expect(node.dashboard, "add `dashboard`, at least `about`").toBeDefined();
+    });
+
     if (node.dashboard) {
       const {
         output = {},
         settings = {},
         failedWay,
         numbers = [],
+        about,
+        lines = [],
+        content,
+        each,
+        shownOnce,
       } = node.dashboard;
-      test("the dashboards keep only values that it has", async () => {
+      test("the dashboards use only values that it has", async () => {
         const [described] = describeNodes({ all: [node], find: () => node });
         const types = {
           address: ["string"],
@@ -296,18 +310,51 @@ describe.each(newest.map((node) => [node.type, node] as const))(
             expect(types[as], `${name} as ${as}`).toContain(field?.type);
           }
         }
+        const kept = { ...output, ...settings };
+        const { branches } = node;
+        const allHold = (when: LineWords["when"]) => {
+          if (when && "kept" in when) expect(kept).toHaveProperty(when.kept);
+          if (when && "branch" in when && typeof branches !== "function") {
+            expect(branches).toContain(when.branch);
+          }
+        };
         for (const one of numbers) {
-          const kept =
-            one.count === "different"
-              ? one.of
-              : one.when && "kept" in one.when && one.when.kept;
-          if (kept) expect({ ...output, ...settings }).toHaveProperty(kept);
-          if (one.count === "different" || !one.when) continue;
-          if (!("branch" in one.when)) continue;
-          const { branches = [] } = node;
-          if (typeof branches === "function") continue;
-          expect(branches).toContain(one.when.branch);
+          if ("of" in one) expect(kept).toHaveProperty(one.of);
+          if ("when" in one) allHold(one.when);
         }
+
+        const { input, output: given } = described ?? {};
+        const allKnown = (text: string) => {
+          for (const place of placesIn(text)) {
+            if (WORDS.includes(place)) continue;
+            const [first = "", second = ""] = place.split(".");
+            if (first === "setting") {
+              expect(input?.properties, place).toHaveProperty(second);
+            } else expect(kept, place).toHaveProperty(first);
+          }
+        };
+        expect(about, "it needs `about`").toMatch(/^[A-Z][A-Za-z]*$/);
+        for (const { label, text, below = "", when } of lines) {
+          allKnown(`${label} ${text} ${below}`);
+          allHold(when);
+        }
+        expect(
+          branches !== undefined || lines.length > 0,
+          "without branches it needs `lines`",
+        ).toBe(true);
+        if (content) {
+          allKnown(content.title);
+          allHold(content.when);
+          expect(given?.properties).toHaveProperty(content.field);
+          const marked = "marked" in content ? content.marked : undefined;
+          if (marked && marked !== "all") {
+            if ("field" in marked) {
+              expect(given?.properties).toHaveProperty(marked.field);
+            } else expect(input?.properties).toHaveProperty(marked.setting);
+          }
+        }
+        if (each) expect(kept).toHaveProperty(each.searchBy);
+        if (shownOnce) expect(output).toHaveProperty(shownOnce.kept);
         if (!failedWay) return;
         for (const name of failedWay.reason) {
           expect(described?.output.properties).toHaveProperty(name);

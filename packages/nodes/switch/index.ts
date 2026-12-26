@@ -52,6 +52,7 @@ export default defineNode({
   output: z.object({
     matched: z.string().meta(shown({ title: "Matched branch" })),
   }),
+  dashboard: { about: "Switch" },
   sideEffect: "none",
   branches: ({ cases }) => [
     ...(Array.isArray(cases) ? cases.flatMap(idOf) : []),
