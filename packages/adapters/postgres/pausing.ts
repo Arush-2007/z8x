@@ -182,6 +182,10 @@ export async function resumeWorkflow(
                 AND r.workflow_version_id <> w.active_version_id
               THEN coalesce(r.first_version, v.number)
               ELSE r.first_version END,
+            moved_at = CASE WHEN c.is_moved THEN now() ELSE r.moved_at END,
+            -- Its line in the history names the version.
+            history_status = CASE WHEN c.is_moved
+              THEN NULL ELSE r.history_status END,
             -- A worker that only froze must not take its run back, because it
             -- would go on with the version that it has read.
             claimed_by = NULL, claim_expires_at = NULL

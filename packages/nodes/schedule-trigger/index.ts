@@ -48,6 +48,7 @@ export default defineNode({
   output: z.object({
     time: z.string().meta(shown({ title: "Scheduled time (ISO)" })),
   }),
+  dashboard: { output: { time: "value" } },
   start: {
     kind: "schedule",
     schedule: ({ cron, timeZone }) =>

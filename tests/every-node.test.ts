@@ -271,6 +271,34 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       }
     });
 
+    if (node.dashboard) {
+      const { output = {}, settings = {}, failedWay } = node.dashboard;
+      test("the dashboards keep only values that it has", async () => {
+        const [described] = describeNodes({ all: [node], find: () => node });
+        const types = {
+          address: ["string"],
+          length: ["array"],
+          range: ["number", "integer"],
+        };
+        for (const [kept, schema] of [
+          [output, described?.output],
+          [settings, described?.input],
+        ] as const) {
+          for (const [name, as = "value"] of Object.entries(kept)) {
+            const field = schema?.properties?.[name];
+            expect(field, `it has no “${name}”`).toBeDefined();
+            if (as === "value") continue;
+            expect(types[as], `${name} as ${as}`).toContain(field?.type);
+          }
+        }
+        if (!failedWay) return;
+        for (const name of failedWay.reason) {
+          expect(described?.output.properties).toHaveProperty(name);
+        }
+        expect(node.branches, "`failedWay` needs a branch").toBeDefined();
+      });
+    }
+
     if (node.connection) {
       const { app, scopes = [] } = node.connection;
       test("people can log in to its app", () => {

@@ -66,6 +66,7 @@ export default defineNode({
       .string()
       .meta(shown({ title: "Answer (approved, rejected or expired)" })),
   }),
+  dashboard: { output: { answer: "value" } },
   sideEffect: "none",
   branches: ["approved", "rejected"],
   branchNames: () => ({ approved: "Approved", rejected: "Rejected" }),

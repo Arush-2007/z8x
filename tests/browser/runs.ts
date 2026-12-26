@@ -88,6 +88,7 @@ export function startWorker(
     triggers: missing,
     code: missing,
     memory: missing,
+    history: missing,
     emails: missing,
     emailSender: missing,
   };

@@ -103,6 +103,7 @@ export default defineNode({
     subject: z.string().meta(shown({ title: "Subject" })),
     messageId: z.string().meta(shown({ title: "Message ID" })),
   }),
+  dashboard: { output: { to: "value", subject: "value" } },
   sideEffect: "write",
   // Gmail does not recognise a repeated email.
   ifUnsure: "ask",

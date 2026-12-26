@@ -33,6 +33,7 @@ export default defineNode({
       "Add a small Apps Script to the form so each submission starts this workflow.",
     ),
   output: answers,
+  dashboard: { output: { respondentEmail: "value", formTitle: "value" } },
   start: {
     kind: "webhook",
     // The script does it.

@@ -204,6 +204,30 @@ export type Start<Input, Output, Need extends Needed = Needed> =
       check(args: CheckArgs<Input, Need>): Promise<CheckResult<Output>>;
     };
 
+/**
+ * How a value is kept.
+ * - `value`: that of the first item, as it is.
+ * - `address`: the same for a web address, without what follows a “?” or “#” and
+ *   without a password in it, because keys often stand there.
+ * - `length`: how many entries the lists of all items have together.
+ * - `range`: `{ least, most, sum }` of the numbers of all items.
+ */
+export type KeptAs = "value" | "address" | "length" | "range";
+
+/**
+ * What the dashboards keep of everything that the node does. It stays for a year,
+ * long after the run is deleted, so name only what a line needs. Plain data,
+ * because the browser reads it too.
+ */
+export interface Dashboard<Input, Output> {
+  /** Fields of what it gives. If it failed, the setting of the same name counts. */
+  output?: { [Name in keyof Output & string]?: KeptAs };
+  /** Settings, with their references filled in. */
+  settings?: { [Name in keyof Input & string]?: KeptAs };
+  /** The branch for what went wrong, and the fields that together say why. */
+  failedWay?: { branch: string; reason: (keyof Output & string)[] };
+}
+
 interface Common<Input, Output, Need extends Needed> {
   /** The name of the node's folder. */
   type: string;
@@ -241,6 +265,8 @@ interface Common<Input, Output, Need extends Needed> {
    * Publishing refuses them. Take the values in separate settings instead.
    */
   neverFilled?: NoInfer<keyof Input & string>[];
+  /** Leave it out if a line needs no values, such as “Went to True”. */
+  dashboard?: Dashboard<NoInfer<Input>, NoInfer<Output>>;
 }
 
 type Trigger<Input, Output, Need extends Needed> = {
