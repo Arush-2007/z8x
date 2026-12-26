@@ -15,6 +15,7 @@ import { postgresConnectionStore } from "./postgres/connections";
 import { postgresHistoryStore } from "./postgres/history";
 import { postgresMemory } from "./postgres/memory";
 import { postgresRunStore } from "./postgres/runs";
+import { postgresSpreadsheetStore } from "./postgres/spreadsheets";
 import { areEmailsShown, resendEmailSender, resendSettings } from "./resend";
 import { createCodeRunner } from "./sandbox";
 import { isOnThisComputer } from "./this-computer";
@@ -55,6 +56,7 @@ export function connectAdapters(
       code: createCodeRunner(),
       memory: postgresMemory(database),
       history: postgresHistoryStore(database),
+      spreadsheets: postgresSpreadsheetStore(database),
       emails: emailStore(database),
       emailSender,
     },

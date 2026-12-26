@@ -12,5 +12,6 @@ export type * from "./key-vault";
 export type * from "./loop";
 export type * from "./memory";
 export * from "./run-store";
+export type * from "./spreadsheet-store";
 export type * from "./trigger-store";
 export * from "./workflow";

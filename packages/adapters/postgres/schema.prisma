@@ -126,6 +126,7 @@ model Workspace {
   usage           Usage[]
   payments        Payment[]
   emails          Email[]
+  spreadsheets    Spreadsheet[]
 
   @@map("workspaces")
 }
@@ -180,6 +181,7 @@ model Workflow {
   ownChanges      OwnChange[]
   runLines        RunLine[]
   runCount        RunCount?
+  spreadsheets    Spreadsheet[]
 
   @@index([workspaceId, updatedAt])
   @@map("workflows")
@@ -536,6 +538,8 @@ model RunLine {
   @@index([workflowId, createdAt])
   @@index([parentRunId])
   @@index([finishedAt])
+  /// The runs that ended in a month, for its spreadsheets and the email about them.
+  @@index([workspaceId, finishedAt])
   @@map("run_lines")
 }
 
@@ -580,6 +584,44 @@ model RunCount {
   workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
 
   @@map("run_counts")
+}
+
+/// A spreadsheet with the runs that ended in one month. Somebody asks for it, the
+/// worker makes it, and it is deleted after a day.
+model Spreadsheet {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  workflowId     String    @map("workflow_id") @db.Uuid
+  /// Such as `2026-12`, in the time zone of the workspace.
+  month          String
+  /// How often a worker began it. Its number is the proof that it still may.
+  tries          Int       @default(0)
+  claimExpiresAt DateTime? @map("claim_expires_at") @db.Timestamptz(3)
+  madeAt         DateTime? @map("made_at") @db.Timestamptz(3)
+  /// Why it was given up, in words for the person.
+  problem        String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow  Workflow          @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  parts     SpreadsheetPart[]
+
+  @@index([workspaceId])
+  @@index([workflowId, month])
+  @@map("spreadsheets")
+}
+
+/// The file in pieces, because the web app has no key to the other files.
+model SpreadsheetPart {
+  workspaceId   String @map("workspace_id") @db.Uuid
+  spreadsheetId String @map("spreadsheet_id") @db.Uuid
+  place         Int
+  data          Bytes
+
+  spreadsheet Spreadsheet @relation(fields: [spreadsheetId], references: [id], onDelete: Cascade)
+
+  @@id([spreadsheetId, place])
+  @@map("spreadsheet_parts")
 }
 
 // ------------------------------------------------- Files, sign-ins, usage

@@ -5,9 +5,11 @@ import {
   type DashboardWorkflow,
   listReasons,
   listRunGroups,
+  type MonthOfRuns,
   type RunGroup,
   type RunsShown,
   readDashboardWorkflow,
+  readMonths,
   type WorkflowScope,
 } from "@z8x/adapters/postgres";
 import type { WorkflowStep } from "@z8x/core/contracts";
@@ -88,6 +90,8 @@ export interface GroupView {
 }
 
 export interface DashboardView {
+  /** The months that have a spreadsheet, the newest first. */
+  months: MonthOfRuns[];
   workflow: Omit<DashboardWorkflow, "steps">;
   period: Period;
   today: string;
@@ -145,7 +149,7 @@ export async function readDashboard(
   const days: DashboardDays = { ...scope, ...period, timeZone };
 
   const live = knownSteps(document.steps);
-  const [slots, counted, reasons, latest] = await Promise.all([
+  const [slots, counted, reasons, latest, months] = await Promise.all([
     countRuns(database(), days, unit),
     countSteps(database(), days, whatToCount(live)),
     listReasons(database(), days, { atMost: REASONS }),
@@ -156,6 +160,7 @@ export async function readDashboard(
       runsPerGroup: RUNS_PER_GROUP,
       countBy: whatToCount(live).countBy,
     }),
+    readMonths(database(), scope),
   ]);
 
   const total = (
@@ -171,6 +176,7 @@ export async function readDashboard(
   const time = (date: Date | null) => date && timeOf(date, timeZone);
 
   return {
+    months,
     workflow,
     period,
     today,

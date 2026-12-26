@@ -90,6 +90,7 @@ export function engineTest() {
       code: missing,
       memory: missing,
       history: missing,
+      spreadsheets: missing,
       emails: missing,
       emailSender: missing,
     };

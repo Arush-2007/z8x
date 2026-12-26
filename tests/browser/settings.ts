@@ -73,6 +73,7 @@ export const people = [
   "meera",
   "mira",
   "mohan",
+  "month",
   "moved",
   "named",
   "neha",

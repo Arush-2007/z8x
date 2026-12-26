@@ -9,6 +9,7 @@ import { limits, planOf } from "@z8x/core/limits";
 import { approvalLink, isOpenApproval } from "./approvals";
 import type { Database } from "./client";
 import { Prisma } from "./generated/client";
+import { isInMonth } from "./month";
 import { toPostgresJson } from "./runs/json";
 import { withNames } from "./step-names";
 import { isListening } from "./triggers/add-runs";
@@ -64,7 +65,8 @@ export function emailStore(database: Database): EmailStore {
           OR EXISTS (SELECT 1 FROM triggers t WHERE ${isUntoldLoop})
           OR EXISTS (SELECT 1 FROM checks c WHERE ${isUntoldCheck})
           OR EXISTS (SELECT 1 FROM approvals a WHERE a.told_at IS NULL)
-          OR EXISTS (${untoldUsage}) OR EXISTS (${untoldPlans}) AS "isAny"`;
+          OR EXISTS (${untoldUsage}) OR EXISTS (${untoldPlans})
+          OR EXISTS (${untoldMonths}) AS "isAny"`;
       if (!look?.isAny) return;
 
       await database.$transaction(async (tx) => {
@@ -77,6 +79,7 @@ export function emailStore(database: Database): EmailStore {
           ...(await checkNews(tx)),
           ...(await usageNews(tx)),
           ...(await planNews(tx)),
+          ...(await monthNews(tx)),
           ...(await approvalNews(tx)),
         ];
         await saveEmails(tx, found, write);
@@ -417,6 +420,52 @@ async function planNews(tx: Transaction): Promise<Found[]> {
     about,
     isAboutFailure: false,
     news,
+  }));
+}
+
+/**
+ * From the 25th on, at nine in the morning on the clocks of the workspace. A month
+ * without runs has nothing to download.
+ */
+const untoldMonths = sql`
+  SELECT s.id AS workspace_id, s.time_zone, told.month, told.about
+  FROM workspaces s
+  CROSS JOIN LATERAL (
+    SELECT now() AT TIME ZONE s.time_zone AS clock
+  ) AS here
+  CROSS JOIN LATERAL (
+    SELECT month, concat_ws(' ', 'month', s.id, month) AS about FROM (
+      SELECT to_char(here.clock - interval '1 month', 'YYYY-MM') AS month
+    ) AS before
+  ) AS told
+  WHERE here.clock >= date_trunc('month', here.clock)
+      + ${limits.dayOfDeletingEmail - 1}::int * interval '1 day'
+      + interval '9 hours'
+    AND NOT EXISTS (SELECT 1 FROM emails e WHERE e.about = told.about)
+    AND EXISTS (SELECT 1 FROM run_lines l WHERE l.workspace_id = s.id
+      AND ${isInMonth(sql`l.finished_at`, sql`told.month`, sql`s.time_zone`)})`;
+
+async function monthNews(tx: Transaction): Promise<Found[]> {
+  const months = await tx.$queryRaw<
+    {
+      workspaceId: string;
+      about: string;
+      month: string;
+      workflows: number;
+      runs: number;
+    }[]
+  >`
+    SELECT u.workspace_id::text AS "workspaceId", u.about, u.month,
+      count(DISTINCT l.workflow_id)::int AS workflows, count(*)::int AS runs
+    FROM (${untoldMonths}) u JOIN run_lines l
+      ON l.workspace_id = u.workspace_id
+      AND ${isInMonth(sql`l.finished_at`, sql`u.month`, sql`u.time_zone`)}
+    GROUP BY u.workspace_id, u.about, u.month`;
+  return months.map(({ workspaceId, about, ...news }) => ({
+    workspaceId,
+    about,
+    isAboutFailure: false,
+    news: { kind: "month", ...news },
   }));
 }
 

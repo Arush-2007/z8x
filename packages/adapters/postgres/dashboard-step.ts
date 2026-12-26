@@ -313,6 +313,8 @@ export interface OpenedLine {
   version: number;
   way: string | null;
   isGone: boolean;
+  /** In which its run ended, such as `2026-12`. Null while it goes on. */
+  month: string | null;
   /** Null if it is too large for a page, or if the step gave nothing. */
   output: SavedOutput | null;
   isTooLarge: boolean;
@@ -334,6 +336,7 @@ export async function readOpenedLines(
   if (asked.length === 0) return [];
   return database.$queryRaw<OpenedLine[]>`
     SELECT a.version, a.way, r.id IS NULL AS "isGone",
+      to_char(l.finished_at AT TIME ZONE s.time_zone, 'YYYY-MM') AS month,
       CASE WHEN size.bytes <= ${mostBytes} THEN found.output END AS output,
       coalesce(size.bytes > ${mostBytes}, false) AS "isTooLarge",
       found.branches
@@ -341,6 +344,7 @@ export async function readOpenedLines(
       AS x("runId" uuid, place int)
     JOIN action_lines a ON a.run_id = x."runId" AND a.place = x.place
     JOIN run_lines l ON l.run_id = a.run_id
+    JOIN workspaces s ON s.id = a.workspace_id
     LEFT JOIN runs r ON r.id = a.run_id AND r.workspace_id = a.workspace_id
     LEFT JOIN LATERAL (
       -- What a trigger gave stands in the run itself.

@@ -102,7 +102,7 @@ test("a step leads to its page, and its rows open in a popup", async ({
   // The run of the oldest line was deleted.
   await activity.getByRole("button", { name: "View row" }).last().click();
   await expect(page.getByRole("dialog")).toContainText(
-    "The content of this run was deleted.",
+    "The content of this run was deleted, together with all runs of",
   );
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Order updates" }).click();

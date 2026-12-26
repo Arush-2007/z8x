@@ -10,7 +10,7 @@ const seen = {
 };
 const line = (items: JsonObject[], rest?: Partial<OpenedLine>): OpenedLine => ({
   ...{ version: 1, way: null, isGone: false, isTooLarge: false },
-  ...{ output: { kind: "full", items }, branches: null },
+  ...{ output: { kind: "full", items }, branches: null, month: null },
   ...rest,
 });
 const none = { output: null };
@@ -103,8 +103,11 @@ test("a question with several answers has all of them", () => {
 });
 
 test("it says why there is nothing to show", () => {
-  const gone = line([], { ...none, isGone: true });
-  expect(open("ai", [gone])).toEqual({ kind: "gone" });
+  const gone = line([], { ...none, isGone: true, month: "2026-10" });
+  expect(open("ai", [gone])).toEqual({
+    kind: "gone",
+    month: "2026-10",
+  });
   expect(open("ai", [line([], { ...none, isTooLarge: true })])).toEqual({
     kind: "too-large",
   });

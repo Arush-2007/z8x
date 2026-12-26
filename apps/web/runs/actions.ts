@@ -7,7 +7,6 @@ import {
   tryAgain,
   type UnsureAnswer,
 } from "@z8x/adapters/postgres";
-import { limits } from "@z8x/core/limits";
 import { nodes } from "@z8x/nodes";
 import { refresh } from "next/cache";
 import { requireWorkspace } from "../auth/workspace";
@@ -58,7 +57,8 @@ export async function runAgainAction(
       };
     case "too-old":
       return {
-        problem: `This run ended more than ${limits.daysRunsAreKept} days ago. It will be deleted soon, so it cannot run again.`,
+        problem:
+          "This run is so old that it is about to be deleted, so it cannot run again.",
       };
   }
 }

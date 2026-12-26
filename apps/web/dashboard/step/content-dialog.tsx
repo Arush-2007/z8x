@@ -1,6 +1,6 @@
 "use client";
 
-import { limits } from "@z8x/core/limits";
+import { monthName } from "@z8x/core/dates";
 import { ChevronRightIcon, CopyIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "../../components/toast";
@@ -96,8 +96,10 @@ function Content({ content }: { content: ReturnType<typeof useContent> }) {
     case "gone":
       return (
         <Note>
-          The content of this run was deleted. What a run worked with is kept
-          for {limits.daysRunsAreKept} days, and its line here for a year.
+          The content of this run was deleted
+          {content.month &&
+            `, together with all runs of ${monthName(content.month)}`}
+          . It was in the spreadsheet of that month.
         </Note>
       );
     case "too-large":

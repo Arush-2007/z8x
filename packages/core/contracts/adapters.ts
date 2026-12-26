@@ -8,6 +8,7 @@ import type { HttpClient } from "./http-client";
 import type { KeyVault } from "./key-vault";
 import type { Memory } from "./memory";
 import type { RunStore } from "./run-store";
+import type { SpreadsheetStore } from "./spreadsheet-store";
 import type { TriggerStore } from "./trigger-store";
 
 /** Every outside tool, supplied once at start-up so tests can replace any of them. */
@@ -21,6 +22,7 @@ export interface Adapters {
   code: CodeRunner;
   memory: Memory;
   history: HistoryStore;
+  spreadsheets: SpreadsheetStore;
   emails: EmailStore;
   emailSender: EmailSender;
 }

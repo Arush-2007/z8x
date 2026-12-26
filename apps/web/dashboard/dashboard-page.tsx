@@ -67,6 +67,8 @@ export function DashboardPage({
       />
       <Reasons reasons={reasons} failed={failed} />
       <LatestRuns
+        workflowId={workflowId}
+        months={view.months}
         groups={view.groups}
         show={view.show}
         page={view.page}

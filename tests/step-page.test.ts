@@ -208,7 +208,10 @@ test("the content is gone with its run, but the line stays", async () => {
   const open = (runId: string) =>
     readContent(workflow, "ai", [{ runId, place: 0 }]);
   expect(await open(there)).toEqual({ kind: "text", texts: ["Hello Asha"] });
-  expect(await open(gone)).toEqual({ kind: "gone" });
+  expect(await open(gone)).toEqual({
+    kind: "gone",
+    month: expect.stringMatching(/^\d{4}-\d\d$/),
+  });
   const view = await show(workflow, "ai", { period: "6m" });
   expect(view.lines.map(({ runs }) => runs[0]?.isGone)).toEqual([false, true]);
   // Too large for a page. It is still in the run.

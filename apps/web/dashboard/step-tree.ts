@@ -1,5 +1,5 @@
 import type { WorkflowDraft } from "@z8x/core/contracts";
-import { inOrder } from "../editor/lib/earlier-steps";
+import { inOrder } from "@z8x/core/references";
 
 type Workflow = Pick<WorkflowDraft, "steps" | "lines">;
 

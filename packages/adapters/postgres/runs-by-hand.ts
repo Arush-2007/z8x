@@ -152,7 +152,8 @@ export async function runAgain(
     SELECT workflow_id::text AS "workflowId",
       workflow_version_id::text AS "versionId", start_node AS "startNode",
       parent_run_id::text AS "parentRunId", repeat_of::text AS "repeatOf",
-      status::text, coalesce(finished_at < ${longAgo}, false) AS "isOld"
+      status::text, coalesce(
+        finished_at < ${longAgo(sql`runs.workspace_id`)}, false) AS "isOld"
     FROM runs WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid`;
   if (!old) return null;
   // The event itself still waits to be started. Otherwise it would run twice.

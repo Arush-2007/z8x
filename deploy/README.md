@@ -79,7 +79,7 @@ The host keeps its own backups of the database. They are the first choice when s
 
 Every night at 02:00 in India, the whole database is copied, put into an empty one to see that it can be read, locked with `BACKUP_PASSWORD`, and saved in the second bucket for 14 days. `./manage.sh status` says how old the last one is. `./manage.sh backup now` makes one at once, for example before a risky change.
 
-The large results in the bucket for files are not copied. They only matter to runs that are not over yet, and go after 30 days.
+The large results in the bucket for files are not copied. They only matter to runs that are not over yet, and go after one to two months, together with them.
 
 To put a backup back, on this server or on a new one:
 

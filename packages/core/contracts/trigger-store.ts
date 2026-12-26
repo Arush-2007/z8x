@@ -222,7 +222,7 @@ export interface TriggerStore {
   removeOld(): Promise<void>;
 
   /**
-   * Runs that ended more than `daysRunsAreKept` ago, the oldest first. The ones
+   * Runs from the months that are not kept any more, the oldest first. The ones
    * that were made from another run are in its `family`.
    *
    * @param after the last one of the look before

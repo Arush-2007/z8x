@@ -3,7 +3,7 @@ import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
 import { isWritten } from "../history/due";
-import { longAgo } from "../long-ago";
+import { longAgo, roughlyLongAgo } from "../long-ago";
 import { triesForgotten } from "../sign-in-tries";
 import { mayGoOn } from "../stopped";
 
@@ -48,7 +48,9 @@ export function upkeepQueries(
         WITH RECURSIVE first AS MATERIALIZED (
           SELECT f.id, f.workspace_id, f.finished_at,
             ${isWritten(sql`f`)} AS is_written FROM runs f
-          WHERE f.finished_at < ${longAgo} AND f.parent_run_id IS NULL
+          WHERE f.finished_at < ${roughlyLongAgo}
+            AND f.finished_at < ${longAgo(sql`f.workspace_id`)}
+            AND f.parent_run_id IS NULL
             AND (SELECT r.id FROM runs r WHERE r.id = f.repeat_of) IS NULL
             ${after ? sql`AND (f.finished_at, f.id) > (${after.finishedAt}, ${after.runId}::uuid)` : Prisma.empty}
           ORDER BY f.finished_at, f.id LIMIT ${atMost}
@@ -73,7 +75,8 @@ export function upkeepQueries(
           -- A run that has not ended has no date. One whose history is not
           -- written would be missing in the dashboards.
           CASE WHEN bool_and(family.is_written
-              AND coalesce(family.finished_at < ${longAgo}, false))
+              AND coalesce(
+                family.finished_at < ${longAgo(sql`first.workspace_id`)}, false))
             -- A run cannot go while there are still runs that a split made of it.
             THEN array_agg(family.id::text ORDER BY family.depth DESC)
             END AS family

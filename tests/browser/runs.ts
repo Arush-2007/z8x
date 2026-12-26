@@ -7,6 +7,7 @@ import {
 } from "@z8x/adapters/postgres";
 import { postgresHistoryStore } from "@z8x/adapters/postgres/history";
 import { postgresRunStore } from "@z8x/adapters/postgres/runs";
+import { postgresSpreadsheetStore } from "@z8x/adapters/postgres/spreadsheets";
 import type {
   Adapters,
   HttpRequest,
@@ -15,6 +16,7 @@ import type {
 } from "@z8x/core/contracts";
 import { startRunLoop } from "@z8x/core/engine";
 import { startHistoryLoop } from "@z8x/core/history";
+import { startSpreadsheetLoop } from "@z8x/core/spreadsheets";
 import { nodes } from "@z8x/nodes";
 import type { publishReal } from "../real-workflow";
 import { databaseUrl } from "./settings";
@@ -91,6 +93,7 @@ export function startWorker(
     code: missing,
     memory: missing,
     history: postgresHistoryStore(database),
+    spreadsheets: postgresSpreadsheetStore(database),
     emails: missing,
     emailSender: missing,
   };
@@ -104,6 +107,7 @@ export function startWorker(
       nodes,
       every: { write: 500, removeOld: 3_600_000 },
     }),
+    startSpreadsheetLoop({ adapters, nodes }),
   ];
   return async () => {
     for (const loop of loops) loop.stop();

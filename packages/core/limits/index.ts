@@ -46,8 +46,16 @@ export const limits = {
   keptEventsPerWorkflow: 1_000,
   /** An unpaid workspace's resources are watched for as long. */
   daysEventsAreKept: 30,
-  /** Counted from their end. A run stays while another one still needs it. */
-  daysRunsAreKept: 30,
+  /**
+   * The runs that ended in this month stay, and those of as many months before
+   * it. A run stays longer while another one still needs it.
+   */
+  monthsRunsAreKept: 1,
+  /** From this day on, the owner hears that the month before will be deleted. */
+  dayOfDeletingEmail: 25,
+  /** Packed. Excel itself opens hardly any that is larger. */
+  spreadsheetBytes: 100_000_000,
+  hoursSpreadsheetsAreKept: 24,
   /** What the dashboards show, counted from the end of each run. */
   daysHistoryIsKept: 365,
   /** Above this, the sender hears “try later”. */
@@ -187,7 +195,10 @@ interface Limits {
   daysOfGrace: number;
   keptEventsPerWorkflow: number;
   daysEventsAreKept: number;
-  daysRunsAreKept: number;
+  monthsRunsAreKept: number;
+  dayOfDeletingEmail: number;
+  spreadsheetBytes: number;
+  hoursSpreadsheetsAreKept: number;
   daysHistoryIsKept: number;
   webhooksPerMinutePerAddress: number;
   webhookBodyBytes: number;

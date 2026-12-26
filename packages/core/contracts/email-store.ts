@@ -46,7 +46,12 @@ export type News =
     }
   /** The runs of this month passed this share of the plan's limit. */
   | { kind: "usage"; percent: number; runs: number; runsPerMonth: number }
-  | { kind: "plan-ends" | "plan-ended"; at: Date; timeZone: string };
+  | { kind: "plan-ends" | "plan-ended"; at: Date; timeZone: string }
+  /**
+   * What the runs of this month worked with, such as `2026-11`, is deleted soon.
+   * It was the month before when this was saved.
+   */
+  | { kind: "month"; month: string; workflows: number; runs: number };
 
 /** The table of emails. The email loop reaches it only through this. */
 export interface EmailStore {
