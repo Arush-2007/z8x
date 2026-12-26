@@ -48,6 +48,8 @@ export const limits = {
   daysEventsAreKept: 30,
   /** Counted from their end. A run stays while another one still needs it. */
   daysRunsAreKept: 30,
+  /** What the dashboards show, counted from the end of each run. */
+  daysHistoryIsKept: 365,
   /** Above this, the sender hears “try later”. */
   webhooksPerMinutePerAddress: 60,
   /** A larger webhook is refused. */
@@ -186,6 +188,7 @@ interface Limits {
   keptEventsPerWorkflow: number;
   daysEventsAreKept: number;
   daysRunsAreKept: number;
+  daysHistoryIsKept: number;
   webhooksPerMinutePerAddress: number;
   webhookBodyBytes: number;
   checksAtOncePerWorker: number;

@@ -106,6 +106,9 @@ export default defineNode({
   connection,
   input,
   output,
+  dashboard: {
+    output: { rowNumber: "value", change: "value", changedColumns: "value" },
+  },
   items: "many",
   start: {
     kind: "check",

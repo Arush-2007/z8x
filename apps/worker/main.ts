@@ -3,6 +3,7 @@ import { connectAdapters } from "@z8x/adapters";
 import type { LoopContext } from "@z8x/core/contracts";
 import { startEmailLoop } from "@z8x/core/emails";
 import { startRunLoop } from "@z8x/core/engine";
+import { startHistoryLoop } from "@z8x/core/history";
 import { startTriggerLoop } from "@z8x/core/triggers";
 import { nodes } from "@z8x/nodes";
 
@@ -16,6 +17,7 @@ const loops = [
   startRunLoop(context),
   startTriggerLoop(context),
   startEmailLoop({ ...adapters, appUrl }),
+  startHistoryLoop(context),
 ];
 
 // Keeps the program running even while neither loop has anything to wait for.

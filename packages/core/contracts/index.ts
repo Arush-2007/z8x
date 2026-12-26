@@ -4,6 +4,7 @@ export type * from "./connection-store";
 export type * from "./email-sender";
 export type * from "./email-store";
 export type * from "./file-store";
+export type * from "./history-store";
 export type * from "./http-client";
 export * from "./items";
 export type * from "./json";

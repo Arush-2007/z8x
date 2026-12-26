@@ -80,8 +80,13 @@ const hasFile = async ({ workspaceId }: Scope, id: string) =>
 const left = async () =>
   (await db().run.findMany({ select: { id: true } })).map(({ id }) => id);
 
+/** Stands for the history loop, without which no run is deleted. */
+const writeHistory = () =>
+  db().$executeRaw`UPDATE runs SET history_status = status`;
+
 /** What the worker does at its start, and then every hour. */
 async function removeOldRuns(store: FileStore = files) {
+  await writeHistory();
   const triggers = triggerStore(db());
   const looked = Promise.withResolvers<void>();
   startLoop(db(), testNodes(), {
@@ -153,6 +158,25 @@ test("a run that was split stays until all that came of it ended long ago", asyn
   for (const id of [first, ...parts, last]) {
     expect(await hasFile(form, id)).toBe(false);
   }
+});
+
+test("a run stays until its history is written, with all that came of it", async () => {
+  const form = await makeForm();
+  const first = await addRun(form, old);
+  const part = await addRun(form, old, { parentRunId: first, splitItem: 0 });
+  const again = await addRun(form, old, { repeatOf: first });
+  const written = await addRun(form, old);
+  await writeHistory();
+  // The worker took it once more after its history was written.
+  for (const id of [part, again]) {
+    await db().run.update({ where: { id }, data: { historyStatus: null } });
+    await removeRuns({ files, triggers: triggerStore(db()) }, () => false);
+    expect((await left()).toSorted()).toEqual([first, part, again].toSorted());
+    expect(await left()).not.toContain(written);
+    await writeHistory();
+  }
+  await removeOldRuns();
+  expect(await left()).toEqual([]);
 });
 
 test("a run that a person started again stays while the new one needs it", async () => {
@@ -243,6 +267,7 @@ test("what cannot be deleted stays, and holds up nothing else", async () => {
   for (let at = 0; at < 60; at += 1) await addRun(theirs, old);
 
   const triggers = triggerStore(db());
+  await writeHistory();
   const round = removeRuns(
     {
       triggers: {
@@ -291,6 +316,7 @@ test("a worker that stops deletes no more than what it has begun", async () => {
   await addRun(form, old);
   const triggers = triggerStore(db());
   let isStopping = false;
+  await writeHistory();
   await removeRuns(
     {
       files,
@@ -321,6 +347,7 @@ test("the worker says it when a file cannot be removed", async () => {
       throw new Error("The files cannot be reached");
     },
   };
+  await writeHistory();
   startLoop(db(), testNodes(), { files: broken });
   await eventually(async () =>
     expect(errors).toHaveBeenCalledWith(

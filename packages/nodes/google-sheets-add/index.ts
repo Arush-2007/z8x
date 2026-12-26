@@ -57,6 +57,7 @@ export default defineNode({
   connection,
   input,
   output,
+  dashboard: { output: { rowNumber: "value" } },
   sideEffect: "write",
   ifUnsure: "ask",
   run: ({ items, connection, tools }) =>

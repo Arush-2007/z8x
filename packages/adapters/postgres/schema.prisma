@@ -178,6 +178,8 @@ model Workflow {
   runs            Run[]
   rememberedItems RememberedItem[]
   ownChanges      OwnChange[]
+  runLines        RunLine[]
+  runCount        RunCount?
 
   @@index([workspaceId, updatedAt])
   @@map("workflows")
@@ -313,47 +315,53 @@ enum StepStatus {
 }
 
 model Run {
-  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId       String    @map("workspace_id") @db.Uuid
-  workflowId        String    @map("workflow_id") @db.Uuid
+  id                String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String     @map("workspace_id") @db.Uuid
+  workflowId        String     @map("workflow_id") @db.Uuid
   /// Another one after a pause, if the run went on with a newer version.
-  workflowVersionId String    @map("workflow_version_id") @db.Uuid
+  workflowVersionId String     @map("workflow_version_id") @db.Uuid
   /// The number of the version it began with, once it has gone on with another.
-  firstVersion      Int?      @map("first_version")
-  status            RunStatus @default(queued)
+  firstVersion      Int?       @map("first_version")
+  /// When it last went on with another one.
+  movedAt           DateTime?  @map("moved_at") @db.Timestamptz(3)
+  status            RunStatus  @default(queued)
+  /// The status that the run had when its history was last written. It is due
+  /// again while the two differ. Null once a worker takes the run, because it may
+  /// do more and then have the same status again.
+  historyStatus     RunStatus? @map("history_status")
   /// Why its event did not start it at once: `failures`, `unpaid` or `limit`. It
   /// stays after the run was started or discarded.
-  keptBecause       String?   @map("kept_because")
+  keptBecause       String?    @map("kept_because")
   /// The items the run starts with.
-  triggerData       Json      @map("trigger_data")
+  triggerData       Json       @map("trigger_data")
   /// The run this one was split from.
-  parentRunId       String?   @map("parent_run_id") @db.Uuid
+  parentRunId       String?    @map("parent_run_id") @db.Uuid
   /// Which item of the split step this run continues. Null for other runs.
-  splitItem         Int?      @map("split_item")
+  splitItem         Int?       @map("split_item")
   /// The first run of the same event, if a person started it again.
-  repeatOf          String?   @map("repeat_of") @db.Uuid
+  repeatOf          String?    @map("repeat_of") @db.Uuid
   /// The trigger, or the split step the run continues from.
-  startNode         String    @map("start_node")
+  startNode         String     @map("start_node")
   /// How many rounds of workflows starting workflows led here.
-  depth             Int       @default(0)
+  depth             Int        @default(0)
   /// Blocks a second run for the same event. Null when repeats are wanted.
-  duplicateKey      String?   @map("duplicate_key")
+  duplicateKey      String?    @map("duplicate_key")
   /// Do not start or continue before this time.
-  wakeAt            DateTime  @default(now()) @map("wake_at") @db.Timestamptz(3)
-  claimedBy         String?   @map("claimed_by")
-  claimExpiresAt    DateTime? @map("claim_expires_at") @db.Timestamptz(3)
-  attempts          Int       @default(0)
+  wakeAt            DateTime   @default(now()) @map("wake_at") @db.Timestamptz(3)
+  claimedBy         String?    @map("claimed_by")
+  claimExpiresAt    DateTime?  @map("claim_expires_at") @db.Timestamptz(3)
+  attempts          Int        @default(0)
   /// Time spent working, over every attempt. Waiting does not count.
-  activeMs          Int       @default(0) @map("active_ms")
-  stopRequested     Boolean   @default(false) @map("stop_requested")
+  activeMs          Int        @default(0) @map("active_ms")
+  stopRequested     Boolean    @default(false) @map("stop_requested")
   /// The node and items being sent right now: `InFlight` in `packages/core/contracts`.
-  inFlight          Json?     @map("in_flight")
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  startedAt         DateTime? @map("started_at") @db.Timestamptz(3)
-  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(3)
+  inFlight          Json?      @map("in_flight")
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt         DateTime?  @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime?  @map("finished_at") @db.Timestamptz(3)
   /// When it was put into an email that it failed or waits for a person. Cleared
   /// when a worker takes the run again, because it may pause once more.
-  toldAt            DateTime? @map("told_at") @db.Timestamptz(3)
+  toldAt            DateTime?  @map("told_at") @db.Timestamptz(3)
 
   workspace  Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   workflow   Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
@@ -381,6 +389,8 @@ model Run {
   @@index([repeatOf])
   // What the next emails must tell.
   @@index([status, toldAt])
+  // `runs_history_due_idx` is only in the migration, because Prisma cannot
+  // describe an index of some rows. It holds the runs whose history is due.
   @@map("runs")
 }
 
@@ -490,6 +500,84 @@ model OwnChange {
   @@index([workflowId])
   @@index([runId])
   @@map("own_changes")
+}
+
+// ---------------------------------------------------------------- History
+// What the dashboards show. It stays when the run itself is deleted, so it holds
+// no more of a customer's data than one line needs. Test runs are not in it.
+
+/// One line for each run.
+model RunLine {
+  /// The run may be gone.
+  runId       String    @id @map("run_id") @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  workflowId  String    @map("workflow_id") @db.Uuid
+  /// Counts the runs of the workflow, from 1.
+  number      Int
+  /// The number of the version it last went on with.
+  version     Int
+  /// As far as the history is written. `runs` knows better while the run goes on.
+  status      RunStatus
+  startNode   String    @map("start_node")
+  parentRunId String?   @map("parent_run_id") @db.Uuid
+  splitItem   Int?      @map("split_item")
+  activeMs    Int       @default(0) @map("active_ms")
+  /// The same for all runs that one look at a sheet started.
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+  startedAt   DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  workflow Workflow     @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  actions  ActionLine[]
+
+  @@unique([workflowId, number])
+  @@index([workflowId, createdAt])
+  @@index([parentRunId])
+  @@index([finishedAt])
+  @@map("run_lines")
+}
+
+/// One line for each thing that a step did. It never changes.
+model ActionLine {
+  workspaceId String     @map("workspace_id") @db.Uuid
+  workflowId  String     @map("workflow_id") @db.Uuid
+  runId       String     @map("run_id") @db.Uuid
+  nodeId      String     @map("node_id")
+  /// Which line of the step it is: see `ActionLine` in `packages/core/contracts`.
+  /// Exactly one line of each step has a place of 0 or less.
+  place       Int
+  /// The number of the version whose settings the step used.
+  version     Int
+  status      StepStatus
+  /// The id of the way out, such as `true` or a case of Switch.
+  way         String?
+  /// How many items it gave, and how many it got. Null if that is not known.
+  items       Int
+  arrived     Int?
+  /// The values that the node keeps for its line, by name.
+  kept        Json?
+  /// Why it failed, or some of its items did although the step succeeded.
+  error       String?
+  startedAt   DateTime?  @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime   @map("finished_at") @db.Timestamptz(3)
+  waitedFor   String?    @map("waited_for")
+
+  run RunLine @relation(fields: [runId], references: [runId], onDelete: Cascade)
+
+  @@id([runId, nodeId, place])
+  @@index([workflowId, nodeId, finishedAt])
+  @@map("action_lines")
+}
+
+/// How many runs of a workflow have a number.
+model RunCount {
+  workflowId  String @id @map("workflow_id") @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  runs        Int
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@map("run_counts")
 }
 
 // ------------------------------------------------- Files, sign-ins, usage

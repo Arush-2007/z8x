@@ -123,6 +123,7 @@ export default defineNode({
   connection,
   input,
   output,
+  dashboard: { output: { rowNumber: "value" } },
   sideEffect: "write",
   // Writing the same values into the same row twice changes nothing.
   ifUnsure: "resend",
