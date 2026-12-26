@@ -37,10 +37,11 @@ const savedNames = async (database: Database, id: string) =>
   (await draftIn(database, id)).steps.map(({ name }) => name);
 
 async function drag(page: Page, name: string, by: { x: number; y: number }) {
+  // Waits until it stands still. The canvas moves it once after the page loads.
+  await box(page, name).hover();
   const area = await box(page, name).boundingBox();
   if (!area) throw new Error(`${name} is not on the canvas`);
   const from = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
   await page.mouse.up();

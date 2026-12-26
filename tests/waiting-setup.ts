@@ -1,4 +1,4 @@
-import type { Database } from "@z8x/adapters/postgres";
+import { type Database, WORK_CHANNEL } from "@z8x/adapters/postgres";
 import { postgresMemory } from "@z8x/adapters/postgres/memory";
 import type { HttpRequest, JsonObject } from "@z8x/core/contracts";
 import type { EngineSettings } from "@z8x/core/engine";
@@ -36,6 +36,7 @@ export function realTest() {
       workers.push(t.worker({ nodes, adapters, ...options }));
     },
 
+    /** Adds a run and wakes the workers, as a trigger does. */
     async start(
       workflow: {
         workspaceId: string;
@@ -45,9 +46,10 @@ export function realTest() {
       },
       triggerData: JsonObject[],
     ): Promise<string> {
-      const { id } = await db().run.create({
-        data: { ...workflow, triggerData },
-      });
+      const [{ id }] = await db().$transaction([
+        db().run.create({ data: { ...workflow, triggerData } }),
+        db().$queryRaw`SELECT pg_notify(${WORK_CHANNEL}, '')::text`,
+      ]);
       return id;
     },
 
