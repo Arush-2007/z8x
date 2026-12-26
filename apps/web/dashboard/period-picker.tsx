@@ -4,7 +4,7 @@ import { CalendarDaysIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 import { later } from "../components/later";
 import { Button } from "../components/ui/button";
-import { daysName, PERIOD_NAMES, type Period } from "./period";
+import { type Period, periodName } from "./period";
 
 const PeriodDialog = later(() =>
   import("./period-dialog").then((loaded) => loaded.PeriodDialog),
@@ -33,7 +33,7 @@ export function PeriodPicker({
         onClick={() => setIsOpen(true)}
       >
         <CalendarDaysIcon />
-        {period.choice ? PERIOD_NAMES[period.choice] : daysName(period, today)}
+        {periodName(period, today)}
         <ChevronDownIcon className="text-muted-foreground" />
       </Button>
       {isOpen && (

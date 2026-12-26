@@ -6,12 +6,12 @@ import { stoppedBecause } from "../stopped";
 
 /**
  * Whether the events of a workflow `w` in a workspace `s` count. They are ignored
- * only while a person has paused it. If it is stopped for another reason, they
- * are kept.
+ * only while a person has closed or paused it. If it is stopped for another reason,
+ * they are kept.
  */
 export const isListening = Prisma.sql`(
   w.active_version_id IS NOT NULL
-  AND ${stoppedBecause} IS DISTINCT FROM 'person')`;
+  AND coalesce(${stoppedBecause}, '') NOT IN ('closed', 'person'))`;
 
 /** How `jsonb_to_record` reads a `WantedRun`. */
 export const wantedRun = Prisma.sql`(

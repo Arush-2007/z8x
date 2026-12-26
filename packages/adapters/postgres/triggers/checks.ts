@@ -175,6 +175,9 @@ export function checkQueries(
         wanted AS (
           SELECT x.* FROM held,
             jsonb_to_recordset(${jsonFor(runs)}::jsonb) AS x ${wantedRun}
+          -- Whoever closes the workflow deletes the trigger, and has to wait.
+          JOIN triggers t ON t.id = x."triggerId"
+          FOR KEY SHARE OF t
         ),
         ${addRuns("keep")}
         SELECT EXISTS (SELECT 1 FROM held) AS held,

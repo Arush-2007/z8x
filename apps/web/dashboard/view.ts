@@ -26,6 +26,7 @@ import {
   readPeriod,
   todayIn,
   unitOf,
+  usualPeriod,
 } from "./period";
 import {
   type Counts,
@@ -143,7 +144,7 @@ export async function readDashboard(
   const { steps: document, ...workflow } = found;
   const { timeZone } = workflow;
   const today = todayIn(timeZone);
-  const period = readPeriod(asked, today);
+  const period = readPeriod(asked, today, usualPeriod(workflow, today));
   const unit = unitOf(period);
   const show = SHOWN.find((one) => one === asked.show) ?? "all";
   const days: DashboardDays = { ...scope, ...period, timeZone };
@@ -285,7 +286,7 @@ const SHOWN: RunsShown[] = ["all", "worked", "failed"];
  * What the workflow did, in at most four numbers: what its steps sent and wrote,
  * or else what started it. Steps with the same words are added up.
  */
-function resultsOf(
+export function resultsOf(
   live: Map<string, KnownStep>,
   table: StepTable,
   different: Counts["different"],

@@ -27,6 +27,7 @@ export const isOver = (status: RunStatus) =>
   status === "stopped";
 
 const STOPPED_BECAUSE: Record<StoppedBecause, string> = {
+  closed: "The workflow was closed.",
   person: "The workflow is paused.",
   failures: "The workflow paused itself after ten failures in a row.",
   unpaid: "The plan has ended.",

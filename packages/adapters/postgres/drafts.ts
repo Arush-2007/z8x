@@ -19,10 +19,14 @@ import { readPlan } from "./plans";
 import { addRunByHand, idOf, type StartAnswer } from "./runs-by-hand";
 import { jsonFor } from "./triggers/json";
 import { OutdatedError, saveWorkflowVersion } from "./workflow-versions";
+import { hasChanges } from "./workflows";
 
 const { sql } = Prisma;
 
-/** Every function here returns null when the workspace has no such workflow. */
+/**
+ * Every function here returns null when the workspace has no such workflow, or when
+ * that was closed.
+ */
 export interface WorkflowScope {
   workspaceId: string;
   workflowId: string;
@@ -53,16 +57,8 @@ export interface Refused {
 }
 
 const isWorkflow = ({ workspaceId, workflowId }: WorkflowScope) => sql`(
-  w.id = ${idOf(workflowId)}::uuid AND w.workspace_id = ${workspaceId}::uuid)`;
-
-/**
- * Whether publishing would change anything. Moving steps on the canvas does not.
- * True while nothing is published.
- */
-const hasChanges = sql`NOT EXISTS (
-  SELECT 1 FROM workflow_versions v
-  WHERE v.id = w.active_version_id AND v.workspace_id = w.workspace_id
-    AND v.document - 'usedBy' - 'layout' = w.draft - 'layout')`;
+  w.id = ${idOf(workflowId)}::uuid AND w.workspace_id = ${workspaceId}::uuid
+  AND w.closed_at IS NULL)`;
 
 export async function readDraft(
   database: Database,

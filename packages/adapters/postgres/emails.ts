@@ -162,6 +162,7 @@ const isUntoldRun = sql`(
 
 const isUntoldPause = sql`(
   w.pause_reason = 'failures' AND w.paused_at IS NOT NULL
+  AND w.closed_at IS NULL
   AND w.pause_told_at IS DISTINCT FROM w.paused_at
   AND ${isQuiet(aboutWorkflow(sql`w.id`))})`;
 

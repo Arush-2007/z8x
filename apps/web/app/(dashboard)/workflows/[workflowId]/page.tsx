@@ -1,6 +1,12 @@
-import { listKeptEvents, readDraft, readPlanEnd } from "@z8x/adapters/postgres";
-import { notFound } from "next/navigation";
+import {
+  listKeptEvents,
+  readDraft,
+  readPlanEnd,
+  readWorkflow,
+} from "@z8x/adapters/postgres";
+import { notFound, redirect } from "next/navigation";
 import { requireWorkspace } from "../../../../auth/workspace";
+import { dashboardOf } from "../../../../dashboard/address";
 import { database } from "../../../../database";
 import { checkForEditor } from "../../../../editor/check";
 import { Editor } from "../../../../editor/editor";
@@ -18,7 +24,12 @@ export default async function WorkflowPage({
     readPlanEnd(database(), { workspaceId }),
     listKeptEvents(database(), { workspaceId, workflowId }),
   ]);
-  if (!saved) notFound();
+  if (!saved) {
+    const closed = await readWorkflow(database(), { workspaceId, workflowId });
+    // Links from before lead here, such as those of its runs.
+    if (closed?.closedAt) redirect(dashboardOf(workflowId));
+    notFound();
+  }
 
   const { pausedAt, pauseReason, ...workflow } = saved;
   return (

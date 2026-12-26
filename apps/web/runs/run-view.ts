@@ -156,7 +156,7 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
     isStopping: status === "running" && run.stopRequested,
     note: noteOf(run),
     needsSignIn,
-    canRunAgain: parentRunId === null && status !== "kept",
+    canRunAgain: parentRunId === null && status !== "kept" && !run.isClosed,
     question: openApprovalId && approvalLink(openApprovalId),
     part: parentRunId
       ? { of: parentRunId, number: (splitItem ?? 0) + 1 }

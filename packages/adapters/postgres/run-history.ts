@@ -89,6 +89,8 @@ export interface RunProgress extends RunSummary {
   parts: { all: number; open: number; failed: number };
   /** The question that somebody can answer now. */
   openApprovalId: string | null;
+  /** Its workflow was closed, so nothing of it can run again. */
+  isClosed: boolean;
   stopRequested: boolean;
   /** When a run in the queue goes on, such as after a failed try. */
   wakeAt: Date;
@@ -310,6 +312,7 @@ export async function readRunProgress(
       (SELECT a.id::text FROM approvals a
         WHERE a.run_id = r.id AND a.workspace_id = r.workspace_id
           AND ${isOpenApproval} LIMIT 1) AS "openApprovalId",
+      w.closed_at IS NOT NULL AS "isClosed",
       r.stop_requested AS "stopRequested", r.wake_at AS "wakeAt",
       r.in_flight AS "inFlight",
       coalesce((SELECT jsonb_agg(step) FROM (

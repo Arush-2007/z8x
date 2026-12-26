@@ -30,7 +30,9 @@ test("a person creates, copies and deletes workflows", async ({ signedIn }) => {
 
   await pick(page, "Unpaid bills", "Delete");
   const question = page.getByRole("alertdialog");
-  await expect(question.getByText(/run history is deleted/)).toBeVisible();
+  await expect(
+    question.getByText("“Unpaid bills” and all its runs, settings and"),
+  ).toBeVisible();
   await question.getByRole("button", { name: "Cancel" }).click();
   await expect(titles(page)).toHaveCount(3);
   await pick(page, "Unpaid bills", "Delete");

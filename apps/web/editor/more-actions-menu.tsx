@@ -1,6 +1,5 @@
 "use client";
 
-import type { ResumeChoice, ResumePlan } from "@z8x/adapters/postgres";
 import {
   CircleStopIcon,
   Loader2Icon,
@@ -30,15 +29,9 @@ import type { MenuProps } from "../components/use-menu";
 import { useChange } from "../lib/use-change";
 import { useEditor } from "./editor-context";
 import { useValue } from "./lib/value";
-import {
-  cancelRunsAction,
-  pauseAction,
-  planResumeAction,
-  resumeAction,
-} from "./pause/actions";
-import { PauseDialog, type Waiting } from "./pause/pause-dialog";
-import { ResumeDialog } from "./pause/resume-dialog";
-import { cancelledText, PAUSE_TEXTS, runs } from "./pause/texts";
+import { cancelRunsAction } from "./pause/actions";
+import { cancelledText, PAUSE_TEXTS } from "./pause/texts";
+import { usePausing } from "./pause/use-pausing";
 import { usePublish } from "./use-publish";
 
 const NameRunsDialog = later(() =>
@@ -46,12 +39,10 @@ const NameRunsDialog = later(() =>
 );
 
 type Question =
-  | { kind: "name-runs" }
-  | { kind: "pause" }
-  | { kind: "cancel-runs" }
+  | "name-runs"
+  | "cancel-runs"
   /** Before anything else, or a correction that is not published is forgotten. */
-  | { kind: "publish" }
-  | { kind: "resume"; plan: ResumePlan; isChanged: boolean };
+  | "publish";
 
 /** Everything behind the three dots, with the questions it asks first. */
 export function MoreActionsMenu(props: MenuProps) {
@@ -62,23 +53,17 @@ export function MoreActionsMenu(props: MenuProps) {
   const [question, setQuestion] = useState<Question | null>(null);
   const { isPending, run } = useChange();
   const { isPublishing, publish, whyNot } = usePublish();
-  const isBusy = isPending || isPublishing;
+  const pausing = usePausing({
+    workflowId,
+    hasChanges,
+    onChanged: (changed) => session.showPause(changed),
+  });
+  const isBusy = isPending || isPublishing || pausing.isPending;
   const close = () => setQuestion(null);
-
-  const pause = (waiting: Waiting) =>
-    run(
-      () => pauseAction(workflowId, waiting),
-      ({ cancelled, ...changed }) => {
-        session.showPause(changed);
-        toast.success(
-          [
-            "Workflow paused.",
-            ...(cancelled ? [cancelledText(cancelled)] : []),
-          ].join(" "),
-        );
-        close();
-      },
-    );
+  const resume = () => {
+    close();
+    pausing.askToResume();
+  };
 
   const cancelHeld = () =>
     run(
@@ -89,58 +74,13 @@ export function MoreActionsMenu(props: MenuProps) {
       },
     );
 
-  const resumeWith = async (choice: ResumeChoice) => {
-    const answer = await resumeAction(workflowId, choice);
-    if ("problem" in answer) return answer;
-    if (answer.result === "changed") {
-      setQuestion({ kind: "resume", plan: answer.plan, isChanged: true });
-      return {};
-    }
-    session.showPause(answer);
-    if (answer.result === "not-paused") {
-      toast.info("Somebody else has already resumed this workflow.");
-    } else {
-      const { continued, cancelled } = answer;
-      toast.success(
-        [
-          "Workflow resumed.",
-          ...(continued > 0
-            ? [`${runs(continued)} ${continued === 1 ? "goes" : "go"} on.`]
-            : []),
-          ...(cancelled > 0 ? [`${runs(cancelled)} cancelled.`] : []),
-        ].join(" "),
-      );
-    }
-    close();
-    return {};
-  };
-
-  /** Resumes at once if there is nothing to decide. */
-  const askAboutRuns = () =>
-    run(
-      async () => {
-        const { plan } = await planResumeAction(workflowId);
-        if (plan && (plan.held > 0 || plan.busy > 0)) {
-          setQuestion({ kind: "resume", plan, isChanged: false });
-          return {};
-        }
-        return resumeWith({
-          seen: plan?.seen ?? "",
-          able: "continue",
-          unable: "cancel",
-          busy: "wait",
-        });
-      },
-      () => {},
-    );
-
   return (
     <>
       <AnchoredMenu {...props} label="More actions" align="end">
         <DropdownMenuItem
           onPointerEnter={NameRunsDialog.preload}
           onFocus={NameRunsDialog.preload}
-          onClick={() => setQuestion({ kind: "name-runs" })}
+          onClick={() => setQuestion("name-runs")}
         >
           <TagIcon />
           Name each run
@@ -150,17 +90,13 @@ export function MoreActionsMenu(props: MenuProps) {
           <>
             <DropdownMenuItem
               onClick={() =>
-                isPublished && hasChanges
-                  ? setQuestion({ kind: "publish" })
-                  : askAboutRuns()
+                isPublished && hasChanges ? setQuestion("publish") : resume()
               }
             >
               <PlayIcon />
               Resume
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => setQuestion({ kind: "cancel-runs" })}
-            >
+            <DropdownMenuItem onClick={() => setQuestion("cancel-runs")}>
               <CircleStopIcon />
               Cancel waiting runs
             </DropdownMenuItem>
@@ -168,7 +104,7 @@ export function MoreActionsMenu(props: MenuProps) {
         ) : (
           <DropdownMenuItem
             disabled={!isPublished}
-            onClick={() => setQuestion({ kind: "pause" })}
+            onClick={() => pausing.askToPause()}
           >
             <PauseIcon />
             Pause
@@ -181,37 +117,14 @@ export function MoreActionsMenu(props: MenuProps) {
         )}
       </AnchoredMenu>
 
-      {question?.kind === "name-runs" && (
+      {question === "name-runs" && (
         <NameRunsDialog onClose={close} onFailed={close} />
       )}
 
-      {question?.kind === "pause" && (
-        <PauseDialog isBusy={isBusy} onClose={close} onPause={pause} />
-      )}
-
-      {question?.kind === "resume" && (
-        <ResumeDialog
-          {...question}
-          workflowId={workflowId}
-          onPlan={(plan) =>
-            setQuestion((now) =>
-              now?.kind === "resume" ? { ...now, plan } : now,
-            )
-          }
-          hasChanges={hasChanges}
-          isBusy={isBusy}
-          onClose={close}
-          onResume={(choice) =>
-            run(
-              () => resumeWith(choice),
-              () => {},
-            )
-          }
-        />
-      )}
+      {pausing.question}
 
       <AlertDialog
-        open={question?.kind === "cancel-runs"}
+        open={question === "cancel-runs"}
         onOpenChange={(open) => !open && close()}
       >
         <AlertDialogContent>
@@ -240,7 +153,7 @@ export function MoreActionsMenu(props: MenuProps) {
       </AlertDialog>
 
       <AlertDialog
-        open={question?.kind === "publish"}
+        open={question === "publish"}
         onOpenChange={(open) => !open && close()}
       >
         <AlertDialogContent>
@@ -253,14 +166,12 @@ export function MoreActionsMenu(props: MenuProps) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
-            <Button variant="outline" disabled={isBusy} onClick={askAboutRuns}>
+            <Button variant="outline" disabled={isBusy} onClick={resume}>
               Resume without them
             </Button>
             <Button
               disabled={isBusy || whyNot !== null}
-              onClick={() =>
-                publish({ onPublished: askAboutRuns, onRefused: close })
-              }
+              onClick={() => publish({ onPublished: resume, onRefused: close })}
             >
               {isBusy ? <Loader2Icon className="animate-spin" /> : <PlayIcon />}
               Publish and resume

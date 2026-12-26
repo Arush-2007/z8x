@@ -17,7 +17,8 @@ import { database } from "../../database";
 import type { Outcome } from "../../workflows/actions";
 
 const NOT_FOUND = {
-  problem: "This workflow was not found. Someone may have deleted it.",
+  problem:
+    "This workflow was not found. Someone may have deleted or closed it.",
 };
 const RESUMED: PauseState = { pausedAt: null, pauseReason: null };
 

@@ -168,6 +168,7 @@ test("each person's list holds only their own workflows", async () => {
     const visitor = await person.visitor();
     const { workflows } = await listWorkflows(database(), {
       workspaceId: visitor?.workspace.id ?? "",
+      isClosed: false,
       search: "",
       page: 1,
       pageSize: 5,

@@ -3,17 +3,20 @@ import {
   ArrowLeftIcon,
   CircleAlertIcon,
   ClockIcon,
+  LockIcon,
   WorkflowIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { LongText } from "../components/long-text";
 import { Button } from "../components/ui/button";
-import { cn } from "../lib/utils";
+import { dayOf } from "../plan/texts";
 import { KeepFresh } from "../runs/keep-fresh";
 import { NodeIcon } from "../runs/node-icon";
+import { CLOSED_WORKFLOWS } from "../workflows/address";
+import { StateBadge } from "../workflows/state-badge";
 import { LatestRuns } from "./latest-runs";
 import { inFull } from "./numbers";
-import { daysName } from "./period";
+import { daysName, momentName } from "./period";
 import { PeriodPicker } from "./period-picker";
 import { Reasons } from "./reasons";
 import { Results } from "./results";
@@ -41,6 +44,9 @@ export function DashboardPage({
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <Heading workflowId={workflowId} view={view} />
+      {workflow.closedAt && (
+        <ClosedNotice on={dayOf(workflow.closedAt, workflow.timeZone)} />
+      )}
       {worked === 0 && failed > 0 && (
         <AllFailed failed={failed} reasons={reasons} />
       )}
@@ -55,7 +61,7 @@ export function DashboardPage({
           days={daysName(period, today)}
           worked={worked}
           failed={failed}
-          isNew={workflow.lastRunAt === null}
+          isNew={workflow.lastRunAt === null && workflow.closedAt === null}
         />
         <RunTime time={view.time} icons={icons} />
       </div>
@@ -88,20 +94,7 @@ function Heading({
   workflowId: string;
   view: DashboardView;
 }) {
-  const { name, timeZone, lastRunAt, nextRunAt } = workflow;
-  const time = (date: Date) => {
-    const day = date.toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      timeZone,
-    });
-    const hour = date.toLocaleTimeString("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone,
-    });
-    return `${day} at ${hour}`;
-  };
+  const { name, timeZone, lastRunAt, nextRunAt, closedAt } = workflow;
   return (
     <header>
       <nav
@@ -109,11 +102,11 @@ function Heading({
         className="flex items-center gap-2 text-sm text-muted-foreground"
       >
         <Link
-          href="/workflows"
+          href={closedAt ? CLOSED_WORKFLOWS : "/workflows"}
           className="flex items-center gap-2 hover:text-foreground"
         >
           <ArrowLeftIcon className="size-4" />
-          Workflows
+          {closedAt ? "Closed workflows" : "Workflows"}
         </Link>
         <span aria-hidden="true">›</span>
         <span>Dashboard</span>
@@ -123,53 +116,45 @@ function Heading({
           <h1 className="min-w-0 text-2xl font-semibold tracking-tight">
             <LongText label="Name">{name}</LongText>
           </h1>
-          <State workflow={workflow} />
+          <StateBadge {...workflow} />
         </div>
         <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-1">
           <PeriodPicker period={period} today={today} zone={zone} />
-          <Button asChild>
-            <Link href={`/workflows/${workflowId}`}>
-              <WorkflowIcon />
-              Open editor
-            </Link>
-          </Button>
+          {!closedAt && (
+            <Button asChild>
+              <Link href={`/workflows/${workflowId}`}>
+                <WorkflowIcon />
+                Open editor
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
       <p className="mt-1.5 flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <ClockIcon className="size-3.5" />
-          {lastRunAt ? `Last run ${time(lastRunAt)}` : "No runs yet"}
+          {lastRunAt
+            ? `Last run ${momentName(lastRunAt, timeZone)}`
+            : closedAt
+              ? "It never ran"
+              : "No runs yet"}
         </span>
-        {nextRunAt && <span>Next run {time(nextRunAt)}</span>}
+        {nextRunAt && <span>Next run {momentName(nextRunAt, timeZone)}</span>}
       </p>
     </header>
   );
 }
 
-function State({
-  workflow: { isPublished, stopped },
-}: Pick<DashboardView, "workflow">) {
-  const [name, look] = !isPublished
-    ? ["Not published", "bg-muted text-muted-foreground"]
-    : stopped === "unpaid"
-      ? ["Plan ended", AMBER]
-      : stopped
-        ? ["Paused", AMBER]
-        : ["Active", "bg-green-500/10 text-green-800 dark:text-green-400"];
-  return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
-        look,
-      )}
-    >
-      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-      {name}
-    </span>
-  );
-}
-
-const AMBER = "bg-amber-500/15 text-amber-800 dark:text-amber-400";
+const ClosedNotice = ({ on }: { on: string }) => (
+  <div className="flex items-center gap-3 rounded-2xl border bg-muted/60 px-5 py-4 text-sm text-muted-foreground">
+    <LockIcon className="size-4 shrink-0" />
+    <p className="flex-1">
+      <span className="font-semibold text-foreground">Closed on {on}.</span>{" "}
+      This workflow won&rsquo;t run again. You can still review past activity.
+    </p>
+    <span className="shrink-0 text-xs max-sm:hidden">Read only</span>
+  </div>
+);
 
 function AllFailed({
   failed,

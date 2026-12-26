@@ -22,7 +22,9 @@ export type StartAnswer =
   /** A test run is never held, so without a plan it does not start at all. */
   | { result: "plan-ended" }
   /** A test run with a step that the workspace's plan does not have. */
-  | { result: "not-in-plan" };
+  | { result: "not-in-plan" }
+  /** Its workflow was closed for good. */
+  | { result: "closed" };
 
 const PLANS_WITHOUT_AI = (Object.keys(limits.hasAiSteps) as Plan[]).filter(
   (plan) => !limits.hasAiSteps[plan],
@@ -54,11 +56,12 @@ export async function addRunByHand(
       isTest: boolean;
       hasEnded: boolean;
       isBeyondPlan: boolean;
+      isClosed: boolean;
     }[]
   >`
     WITH wanted AS (
       SELECT w.id AS workflow_id, s.id AS workspace_id,
-        v.is_private AS is_test,
+        v.is_private AS is_test, w.closed_at IS NOT NULL AS is_closed,
         v.is_private AND coalesce(s.paid_until <= now(), false) AS has_ended,
         v.is_private AND s.plan = ANY(${PLANS_WITHOUT_AI}::text[])
           AND ${hasStepOf(aiNodes.map(({ type }) => type))} AS is_beyond_plan,
@@ -69,6 +72,8 @@ export async function addRunByHand(
         ON v.workflow_id = w.id AND v.id = ${run.versionId}::uuid
       WHERE w.id = ${idOf(run.workflowId)}::uuid
         AND w.workspace_id = ${run.workspaceId}::uuid
+      -- So that nobody closes the workflow before the run is there.
+      FOR SHARE OF w
     ),
     -- The lock makes runs that are added together count one after another.
     used AS (
@@ -82,7 +87,7 @@ export async function addRunByHand(
       SELECT workspace_id, workflow_id, ${run.versionId}::uuid,
         ${run.startNode}, ${run.triggerData}, ${run.repeatOf ?? null}::uuid
       FROM wanted
-      WHERE NOT has_ended AND NOT is_beyond_plan AND per_month > coalesce((
+      WHERE NOT has_ended AND NOT is_beyond_plan AND NOT is_closed AND per_month > coalesce((
         SELECT CASE WHEN is_test THEN test_runs ELSE runs END FROM used), 0)
       RETURNING id, workspace_id
     ),
@@ -98,7 +103,7 @@ export async function addRunByHand(
     woken AS (SELECT pg_notify(${WORK_CHANNEL}, '') FROM added)
     SELECT (SELECT id::text FROM added) AS "runId",
       is_test AS "isTest", has_ended AS "hasEnded",
-      is_beyond_plan AS "isBeyondPlan",
+      is_beyond_plan AS "isBeyondPlan", is_closed AS "isClosed",
       (SELECT count(*)::int FROM woken) AS woken
     FROM wanted`;
   const [answer] = await adding.catch((error: unknown) => {
@@ -106,8 +111,9 @@ export async function addRunByHand(
     throw error;
   });
   if (!answer) return null;
-  const { runId, isTest, hasEnded, isBeyondPlan } = answer;
+  const { runId, isTest, hasEnded, isBeyondPlan, isClosed } = answer;
   if (runId !== null) return { result: "started", runId };
+  if (isClosed) return { result: "closed" };
   if (hasEnded) return { result: "plan-ended" };
   if (isBeyondPlan) return { result: "not-in-plan" };
   return { result: isTest ? "test-limit-reached" : "limit-reached" };
@@ -192,7 +198,7 @@ export const stopNow = sql`
  * to stop. So it looks again until a look finds none that nobody has stopped.
  */
 export async function stopAll(
-  database: Database,
+  database: Pick<Database, "$queryRaw">,
   chosen: Prisma.Sql,
 ): Promise<{ isAny: boolean; stopped: number; stopping: number }> {
   const asked = new Map<string, string>();

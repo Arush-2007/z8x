@@ -21,9 +21,17 @@ const create = async (name: string, owner = workspaceId) => {
   const { id } = await createWorkflow(database(), { workspaceId: owner, name });
   return id;
 };
-const list = (asked: { search?: string; page?: number; owner?: string } = {}) =>
+const list = (
+  asked: {
+    isClosed?: boolean;
+    search?: string;
+    page?: number;
+    owner?: string;
+  } = {},
+) =>
   listWorkflows(database(), {
     workspaceId: asked.owner ?? workspaceId,
+    isClosed: asked.isClosed ?? false,
     search: asked.search ?? "",
     page: asked.page ?? 1,
     pageSize: 2,
@@ -52,8 +60,8 @@ test("the list has pages, with the last change first", async () => {
   });
 
   const page = async (asked: number) => {
-    const { workflows, ...rest } = await list({ page: asked });
-    return { ...rest, names: workflows.map(({ name }) => name) };
+    const { workflows, page, pages } = await list({ page: asked });
+    return { page, pages, names: workflows.map(({ name }) => name) };
   };
   expect(await page(1)).toEqual({
     page: 1,
@@ -67,7 +75,13 @@ test("the list has pages, with the last change first", async () => {
 });
 
 test("an empty list has one page", async () => {
-  expect(await list()).toEqual({ workflows: [], page: 1, pages: 1 });
+  expect(await list()).toEqual({
+    workflows: [],
+    page: 1,
+    pages: 1,
+    current: 0,
+    closed: 0,
+  });
 });
 
 test("a search finds exactly what was typed, in any case", async () => {
