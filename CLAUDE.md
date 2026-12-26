@@ -30,7 +30,7 @@ A workflow automation platform. Read the rules before changing anything.
 
 ```
 apps/web                      Next.js: the website, the editor and incoming webhooks
-apps/worker                   Starts startRunLoop, startTriggerLoop and startEmailLoop. Needs no change to fill them in
+apps/worker                   Starts startRunLoop, startTriggerLoop, startEmailLoop and startHistoryLoop
 apps/web/account              The Settings and Profile pages
 apps/web/approvals            The page where a person answers what a run asks
 apps/web/components/long-text.tsx  Text that may not fit. No page cuts text in another way
@@ -40,6 +40,7 @@ packages/core/contracts       What core needs from outside, and the shapes of sa
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
 packages/core/triggers        The trigger loop, the webhook intake and schedule times
 packages/core/emails          The email loop: what the owner is told, and sending every email that waits
+packages/core/history         The history loop: writes what the dashboards show, from saved rows
 packages/core/limits          Every limit, one entry each
 packages/core/columns         The names of a table's columns, for steps and for the panel
 packages/core/compare         The question that Condition, Switch and other nodes ask about a value
@@ -51,6 +52,7 @@ packages/adapters/index.ts    Chooses which version of each contract the program
 packages/adapters/postgres    Prisma schema, migrations, client, queries and the NOTIFY channel name
 packages/adapters/postgres/runs         The queue and the step results, in single statements
 packages/adapters/postgres/memory       What a workflow has seen before
+packages/adapters/postgres/history      The lines of the dashboards. They stay when their run is deleted
 packages/adapters/postgres/connections  Saved logins. The web app's part never returns a secret
 packages/adapters/postgres/owner        What only the owner's commands read and change, in every workspace
 packages/adapters/keys        Seals logins with our own pair of keys. The half that opens them is only for the worker
@@ -98,5 +100,6 @@ Add one entry to `packages/core/connections/logins.ts`. The Credentials page, th
 2. Import only from `@z8x/core`, including `z`, and from `../shared/<app>`. The build fails otherwise.
 3. Name every setting that is a formula or code in `neverFilled`, and take the values it uses in separate settings.
 4. If it asks an AI, set `usesAi`, because not every plan has such steps.
-5. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, what a trigger that watches something sees when it `looks`, or the `outcome` of a node that waits.
-6. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.
+5. If the dashboards must show a value of it for a year, such as the address of an email, name it in `dashboard`.
+6. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, what a trigger that watches something sees when it `looks`, or the `outcome` of a node that waits.
+7. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.

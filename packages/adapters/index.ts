@@ -12,6 +12,7 @@ import {
   triggerStore,
 } from "./postgres";
 import { postgresConnectionStore } from "./postgres/connections";
+import { postgresHistoryStore } from "./postgres/history";
 import { postgresMemory } from "./postgres/memory";
 import { postgresRunStore } from "./postgres/runs";
 import { areEmailsShown, resendEmailSender, resendSettings } from "./resend";
@@ -53,6 +54,7 @@ export function connectAdapters(
       http,
       code: createCodeRunner(),
       memory: postgresMemory(database),
+      history: postgresHistoryStore(database),
       emails: emailStore(database),
       emailSender,
     },

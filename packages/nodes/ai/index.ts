@@ -103,6 +103,7 @@ export default defineNode({
     text: z.string().meta(shown({ title: "AI output" })),
     model: z.string().meta(shown({ title: "Model that answered" })),
   }),
+  dashboard: { settings: { model: "value" } },
   sideEffect: "write",
   ifUnsure: "resend",
   atOnce: limits.aiAnswersAtOncePerStep,

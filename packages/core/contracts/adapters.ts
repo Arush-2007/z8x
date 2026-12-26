@@ -3,6 +3,7 @@ import type { ConnectionStore } from "./connection-store";
 import type { EmailSender } from "./email-sender";
 import type { EmailStore } from "./email-store";
 import type { FileStore } from "./file-store";
+import type { HistoryStore } from "./history-store";
 import type { HttpClient } from "./http-client";
 import type { KeyVault } from "./key-vault";
 import type { Memory } from "./memory";
@@ -19,6 +20,7 @@ export interface Adapters {
   http: HttpClient;
   code: CodeRunner;
   memory: Memory;
+  history: HistoryStore;
   emails: EmailStore;
   emailSender: EmailSender;
 }

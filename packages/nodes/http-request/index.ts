@@ -189,6 +189,11 @@ export default defineNode({
     /** Parsed when the answer is JSON, otherwise its text. */
     body: z.json().meta(shown({ title: "Response body" })),
   }),
+  dashboard: {
+    output: { status: "value" },
+    settings: { url: "address" },
+    failedWay: { branch: FAILED, reason: ["status", "body"] },
+  },
   sideEffect: "write",
   // Reading a page twice is harmless.
   ifUnsure: ({ method }) => (method === "GET" ? "resend" : "ask"),

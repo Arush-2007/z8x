@@ -193,7 +193,8 @@ function claimQuery(request: ClaimRequest): Prisma.Sql {
         claim_expires_at = now() + ${request.claimForMs} * interval '1 millisecond',
         attempts = attempts + 1,
         started_at = coalesce(started_at, now()),
-        told_at = NULL
+        told_at = NULL,
+        history_status = NULL
       FROM picked WHERE runs.id = picked.id
       RETURNING runs.id, runs.workspace_id, runs.workflow_id,
         runs.workflow_version_id, runs.attempts, runs.stop_requested
