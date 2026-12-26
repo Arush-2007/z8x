@@ -2,8 +2,15 @@
 export const dashboardOf = (workflowId: string) =>
   `/workflows/${workflowId}/dashboard`;
 
-/** What the address of the page says besides the period. */
-export type PageState = "show" | "page" | "open" | "way";
+const PERIOD = ["period", "from", "to"];
+
+/** Another page about the same workflow, for the same days. */
+export function withPeriod(address: string, now: URLSearchParams): string {
+  const query = new URLSearchParams(
+    [...now].filter(([name]) => PERIOD.includes(name)),
+  );
+  return query.size > 0 ? `${address}?${query}` : address;
+}
 
 /**
  * The same page with some parts of its address changed. An empty value takes the

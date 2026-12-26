@@ -9,20 +9,23 @@ const AROUND = 2 * Math.PI * RADIUS;
 export const percentOf = (worked: number, all: number) =>
   `${Math.floor((worked / all) * 1000) / 10}%`;
 
-/** How many runs worked. Those that go on are not in the circle. */
+/** How many runs or emails worked. Those that go on are not in the circle. */
 export function RunCircle({
   worked,
   failed,
-  open,
+  open = 0,
+  counted = "runs",
 }: {
   worked: number;
   failed: number;
-  open: number;
+  open?: number;
+  /** Such as “emails”. */
+  counted?: string;
 }) {
   const all = worked + failed;
   return (
     <section
-      aria-label="Runs"
+      aria-label={`How many ${counted} worked`}
       className="flex flex-wrap items-center justify-center gap-x-6 gap-y-4 rounded-2xl border border-border/80 bg-card px-5 py-4 shadow-sm"
     >
       <div className="relative size-26 shrink-0">
@@ -71,7 +74,7 @@ export function RunCircle({
       </div>
       <dl className="min-w-36 flex-1 text-sm">
         <div className="flex items-baseline justify-between border-b pb-2">
-          <dt className="font-semibold">Total runs</dt>
+          <dt className="font-semibold">Total {counted}</dt>
           <dd className="text-xl font-semibold tabular-nums">{inFull(all)}</dd>
         </div>
         <div className="flex items-center justify-between pt-2.5">

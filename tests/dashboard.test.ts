@@ -6,15 +6,12 @@ import {
   type RunsShown,
   readDashboardWorkflow,
 } from "@z8x/adapters/postgres";
-import { workflowDraft } from "@z8x/core/contracts";
-import { prepareVersion } from "@z8x/core/references";
-import { nodes } from "@z8x/nodes";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { type DashboardView, readDashboard } from "../apps/web/dashboard/view";
 import { database } from "../apps/web/database";
 import { engineTest } from "./engine/setup";
 import { addPastRuns, type PastRun } from "./past-runs";
-import { publishReal, type Step } from "./real-workflow";
+import { publishAgain, publishReal, type Step } from "./real-workflow";
 
 const t = engineTest();
 beforeAll(async () => {
@@ -339,36 +336,19 @@ test("the page of a workflow with cases", async () => {
 
 test("a case keeps its lines when it is renamed, and also when it is gone", async () => {
   const workflow = await publish(sorted);
-  const { workspaceId, workflowId } = workflow;
   await add(workflow, [
     { at: daysAgo(2), steps: { city: { way: "c1" }, delhi: {} } },
     { at: daysAgo(2), steps: { city: { way: "c2" }, mumbai: {} } },
   ]);
-  const draft = workflowDraft.parse({
-    inputs: [],
-    steps: [
-      { id: "order", name: "Order", type: "webhook-trigger", settings: {} },
-      {
-        id: "city",
-        name: "City",
-        type: "switch",
-        settings: { cases: [city("c1", "New Delhi")] },
-      },
-    ].map((step) => ({ ...step, version: 1 })),
-    lines: [{ from: "order", to: "city", branch: null }],
-  });
-  const { id: activeVersionId } = await t.database().workflowVersion.create({
-    data: {
-      workspaceId,
-      workflowId,
-      number: 2,
-      document: prepareVersion(draft, nodes),
-    },
-  });
-  await t.database().workflow.update({
-    where: { id: workflowId },
-    data: { activeVersionId },
-  });
+  await publishAgain(
+    t.database(),
+    workflow,
+    [
+      ["order", "webhook-trigger", {}, "Order"],
+      ["city", "switch", { cases: [city("c1", "New Delhi")] }, "City"],
+    ],
+    ["order > city"],
+  );
   const view = await show(workflow);
   expect(
     byName(view, "City").branches.map(({ name, count }) => [name, count]),

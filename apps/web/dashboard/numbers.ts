@@ -9,10 +9,15 @@ type Lines = Pick<
 /** The kept value that a node counts by, such as whether a row is new. */
 export const keptToCountBy = (node: AnyNode): string | undefined =>
   (node.dashboard?.numbers ?? []).flatMap((one) =>
-    one.count !== "different" && one.when && "kept" in one.when
-      ? one.when.kept
-      : [],
+    "when" in one && one.when && "kept" in one.when ? one.when.kept : [],
   )[0];
+
+type OfLines = Extract<
+  Counted,
+  { count: "done" | "items" | "arrived" | "left-out" }
+>;
+const isOfLines = (one: Counted): one is OfLines =>
+  ["done", "items", "arrived", "left-out"].includes(one.count);
 
 /** How often one of a node's numbers happened. */
 export function numberOf(
@@ -23,6 +28,8 @@ export function numberOf(
   different: number,
 ): number {
   if (one.count === "different") return different;
+  // The others are known only on the page of the step.
+  if (!isOfLines(one)) return 0;
   const { when, count } = one;
   const failedBranch = node.dashboard?.failedWay?.branch;
   let sum = 0;

@@ -15,6 +15,8 @@ export default defineNode({
     ),
   output: z.object({}),
   dashboard: {
+    about: "Start",
+    lines: [{ label: "Started", text: "started by hand" }],
     numbers: [{ count: "done", one: "start by hand", many: "starts by hand" }],
   },
   start: { kind: "manual" },

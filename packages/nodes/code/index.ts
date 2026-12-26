@@ -64,7 +64,22 @@ export default defineNode({
       "Run JavaScript on data from earlier steps. Read from input and return a value — it's available downstream as result.",
     ),
   output,
-  dashboard: { output: { logs: "length" } },
+  dashboard: {
+    about: "Code",
+    output: { logs: "length" },
+    lines: [
+      {
+        label: "Done",
+        text: "Returned a value",
+        when: { kept: "logs", is: "0" },
+      },
+      {
+        label: "Done",
+        text: "Returned a value, wrote {logs|line|lines} to the console",
+      },
+      { label: "Done", text: "Returned a value" },
+    ],
+  },
   neverFilled: ["code"],
   sideEffect: "none",
   run: async ({ items, tools }) => {

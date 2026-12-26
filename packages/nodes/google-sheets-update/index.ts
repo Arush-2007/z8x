@@ -124,6 +124,35 @@ export default defineNode({
   input,
   output,
   dashboard: {
+    about: "Sheet",
+    lines: [
+      {
+        label: "Not found",
+        text: "No matching row in {setting.seen.tab}",
+        when: { branch: "not-found" },
+        isQuiet: true,
+      },
+      {
+        label: "Not found",
+        text: "No matching row",
+        when: { branch: "not-found" },
+        isQuiet: true,
+      },
+      {
+        label: "Updated",
+        text: "Row {rowNumber} updated in {setting.seen.tab}",
+      },
+      { label: "Updated", text: "Row updated" },
+    ],
+    content: {
+      kind: "rows",
+      field: "row",
+      one: "row",
+      many: "rows",
+      title: "{items|row|rows} updated",
+      marked: { setting: "values" },
+      when: { branch: "updated" },
+    },
     output: { rowNumber: "value" },
     numbers: [
       {

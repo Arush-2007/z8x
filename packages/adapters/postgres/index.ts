@@ -8,6 +8,7 @@ export * from "./channels";
 export * from "./client";
 export * from "./connections/saved";
 export * from "./dashboard";
+export * from "./dashboard-step";
 export * from "./drafts";
 export * from "./emails";
 export * from "./kept-events";

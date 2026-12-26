@@ -34,6 +34,19 @@ export default defineNode({
     ),
   output: answers,
   dashboard: {
+    about: "Form",
+    lines: [
+      { label: "Received", text: "Answer from {respondentEmail}" },
+      { label: "Received", text: "Answer received" },
+    ],
+    content: {
+      kind: "fields",
+      field: "responses",
+      one: "answers",
+      many: "answers",
+      title: "Form response",
+    },
+    shownOnce: { kept: "formTitle", title: "Form" },
     output: { respondentEmail: "value", formTitle: "value" },
     numbers: [
       { count: "done", one: "answer received", many: "answers received" },

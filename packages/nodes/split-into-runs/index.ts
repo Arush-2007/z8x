@@ -21,7 +21,18 @@ export default defineNode({
     count: z.number().meta(shown({ title: "How many items there are" })),
   }),
   dashboard: {
-    numbers: [{ count: "items", one: "run made", many: "runs made" }],
+    about: "Split",
+    numbers: [
+      { count: "items", one: "run made", many: "runs made" },
+      { count: "runs-worked", one: "of them worked", many: "of them worked" },
+      { count: "runs-failed", one: "of them failed", many: "of them failed" },
+    ],
+    lines: [
+      {
+        label: "Split",
+        text: "split into {items|run|runs}, {worked} worked",
+      },
+    ],
   },
   sideEffect: "none",
   splits: true,

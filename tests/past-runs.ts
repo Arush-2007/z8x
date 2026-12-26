@@ -14,6 +14,8 @@ export interface PastLine {
   /** How long it took. Null for a trigger. */
   ms?: number | null;
   waitedFor?: string;
+  /** The items that it gave. The run is then still there. */
+  gave?: JsonObject[];
 }
 
 export interface PastRun {
@@ -34,8 +36,8 @@ interface Workflow {
 }
 
 /**
- * Writes the history of runs whose content is gone, as the history loop would
- * have. Returns the ids of the runs.
+ * Writes the history of runs, as the history loop would have. The runs are gone,
+ * unless one of their steps `gave` something. Returns the ids of the runs.
  */
 export async function addPastRuns(
   database: Database,
@@ -87,11 +89,78 @@ export async function addPastRuns(
         } as const;
       }),
     );
-    return { line, actions };
+    const kept = Object.entries(run.steps ?? {}).flatMap(([nodeId, did]) => {
+      const items = [did]
+        .flat()
+        .flatMap(({ gave = [], way = null }) =>
+          gave.map((item) => ({ item, way })),
+        );
+      return items.length > 0 ? [{ nodeId, items }] : [];
+    });
+    return { line, actions, kept };
   });
+  await addContent(database, workflowId, made);
   await database.runLine.createMany({ data: made.map(({ line }) => line) });
   await database.actionLine.createMany({
     data: made.flatMap(({ actions }) => actions),
   });
   return made.map(({ line }) => line.runId);
+}
+
+type Made = {
+  line: Parameters<Database["runLine"]["create"]>[0]["data"] & {
+    runId: string;
+    status: RunStatus;
+    startNode: string;
+    createdAt: Date;
+  };
+  kept: { nodeId: string; items: { item: JsonObject; way: string | null }[] }[];
+}[];
+
+/** The runs themselves, for those that are still there. */
+async function addContent(database: Database, workflowId: string, made: Made) {
+  const there = made.filter(({ kept }) => kept.length > 0);
+  if (there.length === 0) return;
+  const { workspaceId, id: workflowVersionId } =
+    await database.workflowVersion.findFirstOrThrow({
+      where: { workflowId, isPrivate: false },
+      orderBy: { number: "desc" },
+    });
+  await database.run.createMany({
+    data: there.map(({ line, kept }) => ({
+      id: line.runId,
+      workspaceId,
+      workflowId,
+      workflowVersionId,
+      status: line.status,
+      historyStatus: line.status,
+      startNode: line.startNode,
+      triggerData:
+        kept
+          .find(({ nodeId }) => nodeId === line.startNode)
+          ?.items.map(({ item }) => item) ?? [],
+      createdAt: line.createdAt,
+      startedAt: line.createdAt,
+      finishedAt: line.createdAt,
+    })),
+  });
+  await database.runStep.createMany({
+    data: there.flatMap(({ line, kept }) =>
+      kept
+        .filter(({ nodeId }) => nodeId !== line.startNode)
+        .map(({ nodeId, items }) => ({
+          workspaceId,
+          runId: line.runId,
+          nodeId,
+          status: "succeeded" as const,
+          output: { kind: "full", items: items.map(({ item }) => item) },
+          itemOrigins: items.map(() => [[line.startNode, 0]]),
+          itemBranches: items.some(({ way }) => way !== null)
+            ? items.map(({ way }) => way)
+            : undefined,
+          startedAt: line.createdAt,
+          finishedAt: line.createdAt,
+        })),
+    ),
+  });
 }

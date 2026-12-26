@@ -1,10 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { Database } from "@z8x/adapters/postgres";
-import { prepareVersion } from "@z8x/core/references";
-import { nodes } from "@z8x/nodes";
 import { addPastRuns, type PastRun } from "../past-runs";
 import type { Person } from "./settings";
-import { addWorkflow, draftOf, expect, test } from "./setup";
+import { addPublished, draftOf, expect, test } from "./setup";
 
 const CITIES = [
   "Delhi",
@@ -55,24 +53,7 @@ async function addOrders(database: Database, person: Person) {
       ...CITIES.map((city) => `city:${city.toLowerCase()} > ${mailOf(city)}`),
     ],
   );
-  for (const step of draft.steps) {
-    if (step.type !== "switch") step.connectionId = "a-login";
-  }
-  const added = await addWorkflow(database, person, draft, "Order updates");
-  const { workspaceId, workflowId } = added;
-  const { id: activeVersionId } = await database.workflowVersion.create({
-    data: {
-      workspaceId,
-      workflowId,
-      number: 1,
-      document: prepareVersion(draft, nodes),
-    },
-  });
-  await database.workflow.update({
-    where: { id: workflowId },
-    data: { activeVersionId },
-  });
-  return { ...added, dashboard: `${added.path}/dashboard` };
+  return addPublished(database, person, [draft], "Order updates");
 }
 
 const daysAgo = (days: number, time = "08:30:00") =>

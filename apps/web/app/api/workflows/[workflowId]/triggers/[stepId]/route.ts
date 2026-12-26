@@ -1,14 +1,8 @@
-import {
-  readTriggerSetup,
-  replaceWebhookToken,
-  type TriggerSetup,
-} from "@z8x/adapters/postgres";
-import { webhookSetup } from "@z8x/core/triggers";
-import { nodes } from "@z8x/nodes";
+import { readTriggerSetup, replaceWebhookToken } from "@z8x/adapters/postgres";
 import { requireWorkspace } from "../../../../../../auth/workspace";
-import { database, setting } from "../../../../../../database";
+import { database } from "../../../../../../database";
 import type { PublishedTrigger } from "../../../../../../editor/panel/requests";
-import { secretKey } from "../../../../../../triggers";
+import { webhookOf } from "../../../../../../triggers";
 
 type Context = RouteContext<"/api/workflows/[workflowId]/triggers/[stepId]">;
 
@@ -48,20 +42,3 @@ export async function POST(
 
 const notFound = (problem: string) =>
   Response.json({ problem }, { status: 404 });
-
-/** Null for a trigger that no webhook starts. */
-async function webhookOf({
-  type,
-  version,
-  webhookToken,
-}: Pick<TriggerSetup, "type" | "version" | "webhookToken">) {
-  const node = nodes.find(type, version);
-  if (node?.start?.kind !== "webhook") return null;
-  return webhookSetup(node, webhookToken, {
-    addresses: {
-      direct: setting("WEBHOOK_DIRECT_URL"),
-      inbox: setting("WEBHOOK_INBOX_URL"),
-    },
-    secretKey: secretKey(),
-  });
-}

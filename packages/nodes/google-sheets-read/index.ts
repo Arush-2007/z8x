@@ -19,6 +19,21 @@ export default defineNode({
     ),
   output: z.object(rowFields),
   dashboard: {
+    about: "Sheet",
+    lines: [
+      {
+        label: "Read",
+        text: "{items|row|rows} read from {setting.seen.tab}",
+      },
+      { label: "Read", text: "{items|row|rows} read" },
+    ],
+    content: {
+      kind: "rows",
+      field: "row",
+      one: "row",
+      many: "rows",
+      title: "{items|row|rows} read",
+    },
     numbers: [{ count: "items", one: "row read", many: "rows read" }],
   },
   sideEffect: "read",

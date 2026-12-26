@@ -66,6 +66,13 @@ export default defineNode({
   }),
   items: "merged",
   dashboard: {
+    about: "Text",
+    lines: [
+      {
+        label: "Combined",
+        text: "{arrived|item|items} combined into one text",
+      },
+    ],
     numbers: [
       { count: "arrived", one: "item combined", many: "items combined" },
     ],

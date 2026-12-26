@@ -1,19 +1,17 @@
 "use client";
 
 import { CornerDownRightIcon, GitBranchIcon, SearchIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import type { ReactNode } from "react";
 import { LongText } from "../components/long-text";
-import { Input } from "../components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "../components/ui/popover";
 import { cn } from "../lib/utils";
+import { withPeriod } from "./address";
+import { FindBranch } from "./find-branch";
 import { inFull } from "./numbers";
 import { Section } from "./section";
+import type { StepView } from "./step-table";
 import { useChosen } from "./use-chosen";
-import type { StepView } from "./view";
 
 /** More than these are easier to find by their name. */
 const TABS_WITHOUT_SEARCH = 6;
@@ -120,6 +118,7 @@ function Row({
   depth: number;
 }) {
   const { name, ran, failed, wentOn, time, share, result } = step;
+  const address = withPeriod(`${usePathname()}/${step.id}`, useSearchParams());
   return (
     <div className={cn("py-3 text-sm", COLUMNS)} data-step={step.id}>
       <div className="flex min-w-0 items-center gap-3" style={movedIn(depth)}>
@@ -129,9 +128,13 @@ function Row({
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background">
           {icon}
         </span>
-        <span className="min-w-0 font-medium">
+        <Link
+          href={address}
+          prefetch={false}
+          className="min-w-0 font-medium underline-offset-4 hover:text-primary hover:underline"
+        >
           <LongText label="Name">{name}</LongText>
-        </span>
+        </Link>
       </div>
       {/* On a phone, the numbers stand in one line under the name. */}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 max-md:pl-11 max-md:text-xs md:contents">
@@ -245,7 +248,15 @@ function Branches({
             ))}
           </div>
           {branches.length > TABS_WITHOUT_SEARCH && (
-            <FindBranch branches={branches} onChoose={choose} />
+            <FindBranch branches={branches} onChoose={choose}>
+              <button
+                type="button"
+                className="flex shrink-0 items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs hover:bg-accent"
+              >
+                <SearchIcon className="size-3.5" />
+                <span className="max-sm:sr-only">All paths</span>
+              </button>
+            </FindBranch>
           )}
         </div>
       </div>
@@ -272,67 +283,4 @@ function bringIntoView(tab: HTMLElement | null) {
   if (start < row.scrollLeft) row.scrollLeft = start;
   else if (end > row.scrollLeft + row.clientWidth)
     row.scrollLeft = end - row.clientWidth;
-}
-
-function FindBranch({
-  branches,
-  onChoose,
-}: {
-  branches: StepView["branches"];
-  onChoose: (id: string) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [typed, setTyped] = useState("");
-  const wanted = typed.trim().toLowerCase();
-  const found = branches.filter(({ name }) =>
-    name.toLowerCase().includes(wanted),
-  );
-  return (
-    <Popover
-      open={isOpen}
-      onOpenChange={(open) => {
-        setIsOpen(open);
-        setTyped("");
-      }}
-    >
-      <PopoverTrigger className="flex shrink-0 items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs hover:bg-accent">
-        <SearchIcon className="size-3.5" />
-        <span className="max-sm:sr-only">All paths</span>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 p-2">
-        <Input
-          type="search"
-          aria-label="Find a path"
-          placeholder="Find a path"
-          autoFocus
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-        />
-        <ul className="themed-scrollbar mt-2 max-h-64 overflow-y-auto">
-          {found.map(({ id, name, count }) => (
-            <li key={id}>
-              <button
-                type="button"
-                className="flex w-full items-baseline justify-between gap-3 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
-                onClick={() => {
-                  onChoose(id);
-                  setIsOpen(false);
-                }}
-              >
-                <span className="min-w-0 break-words">{name}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {count}
-                </span>
-              </button>
-            </li>
-          ))}
-          {found.length === 0 && (
-            <li className="px-2 py-3 text-center text-sm text-muted-foreground">
-              No path fits “{typed.trim()}”.
-            </li>
-          )}
-        </ul>
-      </PopoverContent>
-    </Popover>
-  );
 }

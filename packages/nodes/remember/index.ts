@@ -30,6 +30,8 @@ export default defineNode({
     ),
   output: z.object({ key: z.string().meta(shown({ title: "Its value" })) }),
   dashboard: {
+    about: "Item",
+    lines: [{ label: "Checked", text: "{items} new, {left-out} seen before" }],
     numbers: [
       { count: "items", one: "new item", many: "new items", short: "new" },
       {

@@ -1,20 +1,16 @@
 "use client";
 
 import type { RunsShown } from "@z8x/adapters/postgres";
-import {
-  ArrowUpRightIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { LongText } from "../components/long-text";
-import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { addressOfRun } from "../runs/run-address";
 import { RunStatusIcon } from "../runs/status-icon";
 import { STATUS_NAMES } from "../runs/words";
 import { changed } from "./address";
+import { Choices, Pages } from "./list-links";
 import { inFull } from "./numbers";
 import { Section } from "./section";
 import { useChosen } from "./use-chosen";
@@ -55,27 +51,14 @@ export function LatestRuns({
       title="Latest runs"
       beside={zone}
       side={
-        <nav
-          aria-label="Which runs"
-          className="flex rounded-lg border bg-muted/50 p-0.5"
-        >
-          {Object.entries(FILTERS).map(([one, name]) => (
-            <Link
-              key={one}
-              href={at({ show: one === "all" ? "" : one, page: "" })}
-              scroll={false}
-              aria-current={one === show ? "true" : undefined}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                one === show
-                  ? "bg-primary font-medium text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {name}
-            </Link>
-          ))}
-        </nav>
+        <Choices
+          label="Which runs"
+          choices={Object.entries(FILTERS).map(([one, name]) => ({
+            name,
+            href: at({ show: one === "all" ? "" : one, page: "" }),
+            isChosen: one === show,
+          }))}
+        />
       }
     >
       {groups.length === 0 ? (
@@ -126,64 +109,19 @@ export function LatestRuns({
         </>
       )}
       {groups.length > 0 && (
-        <div className="flex items-center justify-between gap-3 border-t px-5 py-3">
-          <p className="text-xs text-muted-foreground">
-            {allGroups === allRuns
-              ? `${first}–${last} of ${runs}`
-              : `${first}–${last} of ${inFull(allGroups)} groups · ${runs}`}
-          </p>
-          <div className="flex gap-2">
-            <PageButton
-              name="Newer runs"
-              href={
-                page > 1
-                  ? at({ page: page > 2 ? String(page - 1) : "" })
-                  : undefined
-              }
-            >
-              <ChevronLeftIcon />
-            </PageButton>
-            <PageButton
-              name="Older runs"
-              href={
-                last < allGroups ? at({ page: String(page + 1) }) : undefined
-              }
-            >
-              <ChevronRightIcon />
-            </PageButton>
-          </div>
-        </div>
+        <Pages
+          what="runs"
+          newer={
+            page > 1 ? at({ page: page > 2 ? String(page - 1) : "" }) : null
+          }
+          older={last < allGroups ? at({ page: String(page + 1) }) : null}
+        >
+          {allGroups === allRuns
+            ? `${first}–${last} of ${runs}`
+            : `${first}–${last} of ${inFull(allGroups)} groups · ${runs}`}
+        </Pages>
       )}
     </Section>
-  );
-}
-
-function PageButton({
-  name,
-  href,
-  children,
-}: {
-  name: string;
-  href: string | undefined;
-  children: React.ReactNode;
-}) {
-  return (
-    <Button
-      asChild={href !== undefined}
-      disabled={href === undefined}
-      variant="outline"
-      size="icon"
-      className="size-8"
-      aria-label={name}
-    >
-      {href === undefined ? (
-        children
-      ) : (
-        <Link href={href} scroll={false}>
-          {children}
-        </Link>
-      )}
-    </Button>
   );
 }
 

@@ -18,11 +18,7 @@ import {
   type WorkflowStep,
 } from "@z8x/core/contracts";
 import { planRun } from "@z8x/core/engine";
-import {
-  type DescribedSchema,
-  describeNodes,
-  type NodeDescription,
-} from "@z8x/core/node-format";
+import type { DescribedSchema } from "@z8x/core/node-format";
 import {
   fieldOf,
   INPUTS,
@@ -30,8 +26,8 @@ import {
   type Reference,
   referencesIn,
 } from "@z8x/core/references";
-import { nodes } from "@z8x/nodes";
 import { database } from "../database";
+import { describe } from "./describe-step";
 
 /** Some of the items, as a table with one column for each field. */
 export interface Items {
@@ -84,12 +80,6 @@ const keyOf = ({ stepId, itemIndex }: RowPlace) => `${stepId} ${itemIndex}`;
 const TOO_LARGE = Symbol("too large");
 const ITEMS_SHOWN = 20;
 const MOST_BYTES = 256 * 1024;
-
-const descriptions = new Map<string, NodeDescription>(
-  describeNodes(nodes).map((node) => [`${node.type}@${node.version}`, node]),
-);
-const describe = ({ type, version }: WorkflowStep) =>
-  descriptions.get(`${type}@${version}`);
 
 /** Null if the workspace has no such run, or the run no such step. */
 export async function readStepData(
