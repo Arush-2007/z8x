@@ -20,8 +20,16 @@ export function earlierSteps(
   stepId: string,
 ): WorkflowStep[] {
   const earlier = idsBefore({ lines }, stepId);
+  return inOrder({ steps: steps.filter(({ id }) => earlier.has(id)), lines });
+}
+
+/** The steps in the order they run. */
+export function inOrder({
+  steps,
+  lines,
+}: Pick<WorkflowDraft, "steps" | "lines">): WorkflowStep[] {
   const sorted: WorkflowStep[] = [];
-  const left = new Set(steps.filter(({ id }) => earlier.has(id)));
+  const left = new Set(steps);
   while (left.size > 0) {
     const isLeft = new Set([...left].map(({ id }) => id));
     const next = [...left].find(

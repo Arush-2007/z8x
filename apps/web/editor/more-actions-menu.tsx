@@ -1,9 +1,16 @@
 "use client";
 
 import type { ResumeChoice, ResumePlan } from "@z8x/adapters/postgres";
-import { CircleStopIcon, Loader2Icon, PauseIcon, PlayIcon } from "lucide-react";
+import {
+  CircleStopIcon,
+  Loader2Icon,
+  PauseIcon,
+  PlayIcon,
+  TagIcon,
+} from "lucide-react";
 import { useState } from "react";
-import { toast } from "../../components/toast";
+import { later } from "../components/later";
+import { toast } from "../components/toast";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -12,34 +19,42 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "../../components/ui/alert-dialog";
-import { AnchoredMenu } from "../../components/ui/anchored-menu";
-import { Button } from "../../components/ui/button";
-import { DropdownMenuItem } from "../../components/ui/dropdown-menu";
-import type { MenuProps } from "../../components/use-menu";
-import { useChange } from "../../lib/use-change";
-import { useEditor } from "../editor-context";
-import { useValue } from "../lib/value";
-import { usePublish } from "../use-publish";
+} from "../components/ui/alert-dialog";
+import { AnchoredMenu } from "../components/ui/anchored-menu";
+import { Button } from "../components/ui/button";
+import {
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "../components/ui/dropdown-menu";
+import type { MenuProps } from "../components/use-menu";
+import { useChange } from "../lib/use-change";
+import { useEditor } from "./editor-context";
+import { useValue } from "./lib/value";
 import {
   cancelRunsAction,
   pauseAction,
   planResumeAction,
   resumeAction,
-} from "./actions";
-import { PauseDialog, type Waiting } from "./pause-dialog";
-import { ResumeDialog } from "./resume-dialog";
-import { cancelledText, PAUSE_TEXTS, runs } from "./texts";
+} from "./pause/actions";
+import { PauseDialog, type Waiting } from "./pause/pause-dialog";
+import { ResumeDialog } from "./pause/resume-dialog";
+import { cancelledText, PAUSE_TEXTS, runs } from "./pause/texts";
+import { usePublish } from "./use-publish";
+
+const NameRunsDialog = later(() =>
+  import("./naming/dialog").then((loaded) => loaded.NameRunsDialog),
+);
 
 type Question =
+  | { kind: "name-runs" }
   | { kind: "pause" }
   | { kind: "cancel-runs" }
   /** Before anything else, or a correction that is not published is forgotten. */
   | { kind: "publish" }
   | { kind: "resume"; plan: ResumePlan; isChanged: boolean };
 
-/** Pause and Resume, with the questions they ask first. */
-export function PauseMenu(props: MenuProps) {
+/** Everything behind the three dots, with the questions it asks first. */
+export function MoreActionsMenu(props: MenuProps) {
   const { session } = useEditor();
   const { workflowId } = session;
   const { pausedAt } = useValue(session.pause);
@@ -122,6 +137,15 @@ export function PauseMenu(props: MenuProps) {
   return (
     <>
       <AnchoredMenu {...props} label="More actions" align="end">
+        <DropdownMenuItem
+          onPointerEnter={NameRunsDialog.preload}
+          onFocus={NameRunsDialog.preload}
+          onClick={() => setQuestion({ kind: "name-runs" })}
+        >
+          <TagIcon />
+          Name each run
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         {pausedAt ? (
           <>
             <DropdownMenuItem
@@ -156,6 +180,10 @@ export function PauseMenu(props: MenuProps) {
           </p>
         )}
       </AnchoredMenu>
+
+      {question?.kind === "name-runs" && (
+        <NameRunsDialog onClose={close} onFailed={close} />
+      )}
 
       {question?.kind === "pause" && (
         <PauseDialog isBusy={isBusy} onClose={close} onPause={pause} />

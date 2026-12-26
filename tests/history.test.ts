@@ -448,7 +448,7 @@ test("a writer that loses its connection at any moment leaves no gap and no doub
         dueRuns: dying(store.dueRuns),
         readRun: dying(store.readRun),
         readItems: dying(store.readItems),
-        writeLines: dying(store.writeLines),
+        writeRun: dying(store.writeRun),
       },
       1,
     );
@@ -492,7 +492,7 @@ test("a run that changes while it is read is written again, and not half", async
   const store = postgresHistoryStore(t.db());
   let tries = 0;
   startWriter({
-    async writeLines(...args) {
+    async writeRun(...args) {
       tries += 1;
       if (tries === 1) {
         await t.db().runStep.create({
@@ -508,7 +508,7 @@ test("a run that changes while it is read is written again, and not half", async
         // The status is the same again, as after a second pause.
         await t.db().run.update({ where: { id }, data: { activeMs: 5 } });
       }
-      const isWritten = await store.writeLines(...args);
+      const isWritten = await store.writeRun(...args);
       expect(isWritten).toBe(tries > 1);
       return isWritten;
     },
@@ -871,6 +871,8 @@ test("nothing of another workspace is read or written", async () => {
     { ...due, workspaceId: mine.workspaceId },
     { withWorkflow: false },
   );
-  expect(await store.writeLines(due, run?.seen ?? "", [])).toBe(false);
+  expect(
+    await store.writeRun(due, run?.seen ?? "", { lines: [], name: "Theirs" }),
+  ).toBe(false);
   expect((await t.run(id)).historyStatus).toBeNull();
 });

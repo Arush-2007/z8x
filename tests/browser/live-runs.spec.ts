@@ -74,8 +74,11 @@ async function longRun(database: Database, workspaceId: string, steps: number) {
 
 const step = (page: Page, name: string) =>
   page.getByRole("listitem", { name, exact: true });
+/** Below the name of the run. */
 const status = (page: Page, name: string) =>
-  page.getByRole("heading", { name, exact: true });
+  page
+    .locator('[data-slot="card-description"]')
+    .getByText(name, { exact: true });
 
 test("a run of 60 steps is watched live, by two people on one connection", async ({
   signedIn,
@@ -198,6 +201,10 @@ test("a run that is over before the page opens needs no live connection", async 
       )
       .toBe("succeeded");
   await endOf(id);
+  // Its name is the last thing of it that changes by itself.
+  await expect
+    .poll(() => database.runLine.count({ where: { runId: id } }))
+    .toBe(1);
   // Whoever asks all the same gets the end of it, and then the end of the stream.
   const answer = await page.request.get(`/executions/${id}/live`);
   expect(answer.headers()["content-type"]).toContain("text/event-stream");

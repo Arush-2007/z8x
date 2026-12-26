@@ -108,6 +108,7 @@ function problemsIn(
     ...graph.brokenLines(),
     ...graph.linesAroundSplits(),
     ...wrongNames(draft),
+    ...wrongRunName(draft),
     ...draft.steps.flatMap((step) => [
       ...planProblems(step, graph.nodeOf(step.id), plan),
       ...connectionProblems(step, graph.nodeOf(step.id), connections),
@@ -142,6 +143,14 @@ function wrongNames({ steps }: WorkflowDraft): DraftProblem[] {
       : `“${name}” cannot be the name of a step. Use only letters, digits and _.`;
     return [{ stepId: id, setting: null, kind: "setting", message }];
   });
+}
+
+/** Its step was deleted, so no run would ever have the value. */
+function wrongRunName({ steps, runName }: WorkflowDraft): DraftProblem[] {
+  if (!runName || steps.some(({ id }) => id === runName.stepId)) return [];
+  const message =
+    "The value that names each run comes from a step that no longer exists. Open “Name each run” in the menu at the top right and choose another one.";
+  return [{ stepId: null, setting: null, kind: "setting", message }];
 }
 
 function planProblems(

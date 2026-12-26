@@ -107,8 +107,8 @@ test("the runs and the side bar use the same dots", async ({
   await page.keyboard.press("Escape");
 
   await page.setViewportSize(PHONE);
-  await dotsOf(page, "details").click();
-  await expect(popup.getByText(`${NAME} • Started`)).toBeVisible();
+  await dotsOf(page, "name").click();
+  await expect(popup.getByText(`${NAME}_`)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/executions");
 

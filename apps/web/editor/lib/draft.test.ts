@@ -31,7 +31,7 @@ const draft: WorkflowDraft = {
 
 const roundTrip = (from: WorkflowDraft) => {
   const { nodes, edges } = fromDraft(from);
-  return toDraft(nodes, edges, from.inputs);
+  return toDraft(nodes, edges, from);
 };
 
 describe("toDraft and fromDraft", () => {
@@ -56,7 +56,7 @@ describe("toDraft and fromDraft", () => {
       measured: { width: 80, height: 80 },
     }));
     const drawn = edges.map((edge) => ({ ...edge, id: "?", selected: true }));
-    expect(toDraft(used, drawn, draft.inputs)).toEqual(draft);
+    expect(toDraft(used, drawn, draft)).toEqual(draft);
   });
 
   it("keep the objects that did not change", () => {
@@ -87,11 +87,11 @@ describe("toDraft and fromDraft", () => {
 
   it("give steps without a place a tidy one, below the others", () => {
     const { layout: _, ...unplaced } = draft;
-    const all = toDraft(...canvasOf(unplaced), []).layout;
+    const all = toDraft(...canvasOf(unplaced), draft).layout;
     expect(all).toMatchObject({ a: { x: 0 }, b: { x: 360 }, c: { x: 720 } });
 
     const some = { ...draft, layout: { a: { x: 40, y: 100 } } };
-    const { a, b, c } = toDraft(...canvasOf(some), []).layout ?? {};
+    const { a, b, c } = toDraft(...canvasOf(some), draft).layout ?? {};
     expect(a).toEqual({ x: 40, y: 100 });
     expect(b).toEqual({ x: 40, y: 420 });
     expect(c).toEqual({ x: 400, y: 420 });
@@ -106,6 +106,8 @@ const canvasOf = (from: WorkflowDraft) => {
 it("moving a step is no change to publish, anything else is", () => {
   expect(isSameWork(draft, { ...draft, layout: {} })).toBe(true);
   expect(isSameWork(draft, { ...draft, lines: [] })).toBe(false);
+  const runName = { stepId: "a", path: "text" };
+  expect(isSameWork(draft, { ...draft, runName })).toBe(false);
 });
 
 describe("isSameCanvas", () => {

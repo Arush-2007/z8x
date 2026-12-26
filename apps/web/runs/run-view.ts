@@ -13,18 +13,23 @@ import { formatDistanceToNow } from "date-fns";
 import { database } from "../database";
 import type { StepState } from "../editor/step-states";
 import { formatDuration } from "./format-duration";
+import { runName } from "./run-name";
 import { stepStates } from "./step-states";
 import { eventNote, isOver, STATUS_NAMES, whyHeld } from "./words";
 
 /** One run as the browser shows it. All of it is text, so it needs no code there. */
 export interface RunView {
   id: string;
+  /** Its full name, such as “New jobs_2004”. */
+  name: string;
   workflow: { id: string; name: string };
   status: RunProgress["status"];
   statusName: string;
   isOver: boolean;
   /** Neither this run nor any that a split made of it still goes on. */
   isAllOver: boolean;
+  /** And its name is settled too, so nothing here changes by itself any more. */
+  isFinal: boolean;
   isTest: boolean;
   /** Whether Stop was pressed and the last step still goes on. */
   isStopping: boolean;
@@ -136,14 +141,17 @@ export function viewOf(run: RunProgress, document: PublishedWorkflow): RunView {
       status !== "succeeded" && error?.kind === "sign-in-expired",
   );
   const { parentRunId, splitItem, openApprovalId, parts } = run;
+  const isAllOver = isRunOver && parts.open === 0;
   const needsSignIn = status === "paused" && unsure === 0 && isSignIn;
   return {
     id: run.id,
+    name: runName(run),
     workflow: { id: run.workflowId, name: run.workflowName },
     status,
     statusName: STATUS_NAMES[status],
     isOver: isRunOver,
-    isAllOver: isRunOver && parts.open === 0,
+    isAllOver,
+    isFinal: isAllOver && !run.isNameComing,
     isTest: run.isTest,
     isStopping: status === "running" && run.stopRequested,
     note: noteOf(run),

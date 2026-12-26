@@ -8,6 +8,7 @@ import {
 import { isOpenApproval } from "./approvals";
 import type { Database } from "./client";
 import { Prisma, type RunStatus } from "./generated/client";
+import { isDue } from "./history/due";
 import { canStart } from "./kept-events";
 import { idOf } from "./runs-by-hand";
 import {
@@ -26,6 +27,16 @@ export interface RunSummary {
   id: string;
   workflowId: string;
   workflowName: string;
+  /**
+   * What tells it apart from the others of its workflow: the value that the
+   * workflow chose, or its number, such as “#12”. Null until it has one. Tests and
+   * kept events never get one.
+   */
+  ownName: string | null;
+  /** The history is behind the run, so `ownName` may still change. */
+  isNameComing: boolean;
+  /** Of the workspace. */
+  timeZone: string;
   status: RunStatus;
   /** Why it may not go on now, although no worker has it. */
   held: StoppedBecause | null;
@@ -97,8 +108,11 @@ const held = sql`CASE
     AND NOT ${hasWorker} AND NOT ${mayGoOn}
   THEN ${stoppedBecause} END`;
 
+const ownName = sql`coalesce(l.name, '#' || l.number)`;
+
 const summary = sql`r.id::text, r.workflow_id::text AS "workflowId",
-  w.name AS "workflowName", r.status::text AS status, ${held} AS held,
+  w.name AS "workflowName", ${ownName} AS "ownName", ${isDue} AS "isNameComing",
+  s.time_zone AS "timeZone", r.status::text AS status, ${held} AS held,
   v.is_private AS "isTest", r.created_at AS "createdAt",
   r.started_at AS "startedAt", r.finished_at AS "finishedAt",
   r.split_item AS "splitItem"`;
@@ -110,7 +124,9 @@ const openParts = sql`(SELECT count(*)::int FROM runs p
 const joined = sql`
   JOIN workflows w ON w.id = r.workflow_id
   JOIN workspaces s ON s.id = r.workspace_id
-  JOIN workflow_versions v ON v.id = r.workflow_version_id`;
+  JOIN workflow_versions v ON v.id = r.workflow_version_id
+  LEFT JOIN run_lines l
+    ON l.run_id = r.id AND l.workspace_id = r.workspace_id`;
 
 const latestOf = (workflowId: Prisma.Sql) => sql`(
   SELECT r.id FROM runs r
@@ -375,7 +391,7 @@ const asDate = (text: string | null) => (text === null ? null : new Date(text));
 /** What changes without a `NOTIFY`, such as a worker that takes the run. */
 export type RunGlance = Pick<
   RunProgress,
-  "id" | "status" | "held" | "stopRequested"
+  "id" | "status" | "held" | "stopRequested" | "ownName" | "isNameComing"
 > & { openParts: number };
 
 /**
@@ -394,6 +410,7 @@ export async function glanceAtRuns(
   }));
   const found = await database.$queryRaw<(RunGlance & { at: number })[]>`
     SELECT x.at, r.id::text, r.status::text AS status, ${held} AS held,
+      ${ownName} AS "ownName", ${isDue} AS "isNameComing",
       r.stop_requested AS "stopRequested", ${openParts} AS "openParts"
     FROM jsonb_to_recordset(${JSON.stringify(asked)}::jsonb)
       AS x(at int, "workspaceId" uuid, "runId" uuid, "workflowId" uuid)

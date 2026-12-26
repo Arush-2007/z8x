@@ -74,7 +74,7 @@ export class EditorSession {
   constructor(page: EditorPage) {
     // As the canvas gives it back, so that opening a workflow is no change.
     const { nodes, edges } = fromDraft(page.draft);
-    const draft = toDraft(nodes, edges, page.draft.inputs);
+    const draft = toDraft(nodes, edges, page.draft);
     this.workflowId = page.workflowId;
     this.readAt = page.readAt;
     this.name = new Value(page.name);

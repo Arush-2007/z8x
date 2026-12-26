@@ -36,6 +36,7 @@ apps/web/approvals            The page where a person answers what a run asks
 apps/web/components/long-text.tsx  Text that may not fit. No page cuts text in another way
 apps/web/plan                 The Plan page, and the line above every page once a plan has ended
 apps/web/editor/panel         The settings panel of every node. No code for a single node
+apps/web/editor/naming        The window that asks which value names each run
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
 packages/core/triggers        The trigger loop, the webhook intake and schedule times

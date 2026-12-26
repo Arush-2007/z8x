@@ -25,8 +25,8 @@ import type { SaveState } from "./lib/saver";
 import { useValue } from "./lib/value";
 import { usePublish } from "./use-publish";
 
-const PauseMenu = later(() =>
-  import("./pause/menu").then((loaded) => loaded.PauseMenu),
+const MoreActionsMenu = later(() =>
+  import("./more-actions-menu").then((loaded) => loaded.MoreActionsMenu),
 );
 
 export function EditorHeader() {
@@ -186,7 +186,7 @@ function PublishButton() {
 }
 
 function MoreActions() {
-  const { buttonProps, menuProps } = useMenu(PauseMenu);
+  const { buttonProps, menuProps } = useMenu(MoreActionsMenu);
   return (
     <div className="relative -mr-2">
       <Button
@@ -199,7 +199,7 @@ function MoreActions() {
       >
         <EllipsisVerticalIcon />
       </Button>
-      {menuProps && <PauseMenu {...menuProps} />}
+      {menuProps && <MoreActionsMenu {...menuProps} />}
     </div>
   );
 }

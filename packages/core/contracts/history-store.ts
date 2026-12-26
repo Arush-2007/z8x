@@ -57,6 +57,8 @@ export interface HistoryRun {
     earlierSteps: HistoryStep[];
   } | null;
   steps: HistoryStep[];
+  /** Its line has the chosen value already. A name never changes. */
+  isNamed: boolean;
   /** The lines that are there already. */
   written: Pick<ActionLine, "stepId" | "place">[];
 }
@@ -132,9 +134,14 @@ export interface HistoryStore {
 
   /**
    * Adds the lines, and marks the run in the same statement. If the run has
-   * changed since it was `seen`, it does nothing and returns false.
+   * changed since it was `seen`, it does nothing and returns false. Without a
+   * `name`, the run goes by its number.
    */
-  writeLines(run: DueRun, seen: string, lines: ActionLine[]): Promise<boolean>;
+  writeRun(
+    run: DueRun,
+    seen: string,
+    written: { lines: ActionLine[]; name: string | null },
+  ): Promise<boolean>;
 
   /** Deletes the lines from long ago. */
   removeOld(): Promise<void>;

@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog";
 import { Button } from "../../components/ui/button";
-import { Choice } from "./choice";
+import { Choice } from "../choice";
 import { PAUSE_TEXTS } from "./texts";
 
 export type Waiting = "hold" | "cancel";
