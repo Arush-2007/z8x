@@ -1,5 +1,9 @@
 import type { Database } from "@z8x/adapters/postgres";
-import { type JsonObject, workflowDraft } from "@z8x/core/contracts";
+import {
+  type JsonObject,
+  type WorkflowDraft,
+  workflowDraft,
+} from "@z8x/core/contracts";
 import { prepareVersion } from "@z8x/core/references";
 import { nodes } from "@z8x/nodes";
 
@@ -20,7 +24,15 @@ export async function publishReal(
   workspaceId: string,
   steps: Step[],
   lines: string[],
-  { name = "Bills", isPrivate = false } = {},
+  {
+    name = "Bills",
+    isPrivate = false,
+    runName,
+  }: {
+    name?: string;
+    isPrivate?: boolean;
+    runName?: WorkflowDraft["runName"];
+  } = {},
 ) {
   const start: Step = ["order", "webhook-trigger"];
   const draft = workflowDraft.parse({
@@ -40,6 +52,7 @@ export async function publishReal(
       const [id, branch = null] = from.split(":");
       return { from: id, to, branch };
     }),
+    runName,
   });
   const { id: workflowId } = await database.workflow.create({
     data: { workspaceId, name, draft },

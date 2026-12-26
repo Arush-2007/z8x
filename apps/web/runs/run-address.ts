@@ -7,6 +7,8 @@ export interface RunFilter {
   parentRunId?: string | null;
 }
 
+const LIST = "/executions";
+
 /** The address of the list with a filter. Changing the filter starts at page 1. */
 export function addressOf(
   { status, workflowId, parentRunId }: RunFilter,
@@ -17,5 +19,21 @@ export function addressOf(
   if (workflowId) query.set("workflow", workflowId);
   if (parentRunId) query.set("split", parentRunId);
   if (page > 1) query.set("page", String(page));
-  return query.size > 0 ? `/executions?${query}` : "/executions";
+  return query.size > 0 ? `${LIST}?${query}` : LIST;
+}
+
+/** The address of a run, with the page that its way back leads to. */
+export const addressOfRun = (runId: string, from: string) =>
+  from === LIST
+    ? `${LIST}/${runId}`
+    : `${LIST}/${runId}?${new URLSearchParams({ from })}`;
+
+/**
+ * Where the way back of a run leads. Anybody can write an address, so it is only
+ * ever one of the pages that link to runs.
+ */
+export function wayBack(from: unknown): { from: string; label: string } {
+  const isList =
+    typeof from === "string" && (from === LIST || from.startsWith(`${LIST}?`));
+  return { from: isList ? from : LIST, label: "Back to Executions" };
 }

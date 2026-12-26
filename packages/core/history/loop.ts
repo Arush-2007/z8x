@@ -94,6 +94,6 @@ async function writeRun(due: DueRun, writer: Writer): Promise<boolean> {
 
   const drafts = draftLines(run, workflow);
   const source = { due, run, workflow, nodes, history, files };
-  const lines = await withKeptValues(drafts, source);
-  return history.writeLines(due, run.seen, lines);
+  const written = await withKeptValues(drafts, source);
+  return history.writeRun(due, run.seen, written);
 }

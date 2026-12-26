@@ -6,6 +6,9 @@ import { autoLayoutNodes, ROW_SPACING } from "./auto-layout";
 export type StepData = Omit<WorkflowStep, "id">;
 export type StepNode = Node<StepData, "step">;
 
+/** The parts of a draft that the canvas does not show. */
+type Others = Pick<WorkflowDraft, "inputs" | "runName">;
+
 /**
  * The canvas as a draft. The order of steps and lines stays, because another
  * order would count as a change that is not published.
@@ -13,7 +16,7 @@ export type StepNode = Node<StepData, "step">;
 export function toDraft(
   nodes: StepNode[],
   edges: Edge[],
-  inputs: WorkflowDraft["inputs"],
+  { inputs, runName }: Others,
 ): WorkflowDraft {
   const lines = new Map<string, WorkflowDraft["lines"][number]>();
   for (const edge of edges) {
@@ -33,6 +36,7 @@ export function toDraft(
       settings: data.settings,
     })),
     lines: [...lines.values()],
+    runName,
     layout: Object.fromEntries(
       nodes.map(({ id, position: { x, y } }) => [id, { x, y }]),
     ),

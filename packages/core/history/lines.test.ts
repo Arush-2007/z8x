@@ -61,6 +61,7 @@ function sendLines(steps: HistoryStep[], more: Partial<HistoryRun> = {}) {
     started: 3,
     split: null,
     steps,
+    isNamed: false,
     written: [],
     ...more,
   };

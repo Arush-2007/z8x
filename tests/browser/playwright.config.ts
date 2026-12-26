@@ -5,7 +5,7 @@ import { address, panelPage, serverEnv } from "./settings";
 if (existsSync(".env")) process.loadEnvFile(".env");
 
 /** These start a worker, and any worker takes the runs of every file. */
-const withWorker = /(live-runs|waiting)\.spec\.ts$/;
+const withWorker = /(live-runs|run-names|waiting)\.spec\.ts$/;
 
 /** `npm run test:browser` builds the web app and starts it as its image does. */
 export default defineConfig({

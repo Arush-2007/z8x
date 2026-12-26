@@ -8,6 +8,7 @@ import { requireWorkspace } from "../../../../auth/workspace";
 import { database } from "../../../../database";
 import { KeptEventsList } from "../../../../runs/events/kept-events";
 import { KeepFresh } from "../../../../runs/keep-fresh";
+import { addressOf } from "../../../../runs/run-address";
 import { RunFilters } from "../../../../runs/run-filters";
 import { RunList, RunPages } from "../../../../runs/run-list";
 import { RunStatsView } from "../../../../runs/run-stats";
@@ -63,10 +64,15 @@ export default async function Page({ searchParams }: PageProps<"/executions">) {
       />
       <RunList
         runs={runs}
+        from={addressOf(filter, page)}
         isFiltered={Boolean(status || workflowId || parentRunId)}
       />
       <RunPages filter={filter} page={page} pages={pages} />
-      <KeepFresh isBusy={runs.some(({ status }) => isGoingOn(status))} />
+      <KeepFresh
+        isBusy={runs.some(
+          ({ status, isNameComing }) => isGoingOn(status) || isNameComing,
+        )}
+      />
     </div>
   );
 }

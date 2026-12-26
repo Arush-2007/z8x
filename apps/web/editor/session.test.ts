@@ -112,6 +112,15 @@ describe("changes", () => {
     expect(session.publication.get().hasChanges).toBe(false);
   });
 
+  it("what names the runs is something to publish, and can be undone", () => {
+    const session = new EditorSession(pageOf());
+    const runName = { stepId: "a", path: "text" };
+    session.commit({ ...session.draft, runName });
+    expect(session.publication.get().hasChanges).toBe(true);
+    expect(session.undo()?.runName).toBeUndefined();
+    expect(session.redo()?.runName).toEqual(runName);
+  });
+
   it("the settings of a step are saved at once", () => {
     const session = new EditorSession(pageOf());
     session.saveNextAtOnce();
