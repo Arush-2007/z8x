@@ -742,7 +742,7 @@ test("a run of thousands of items is written in few trips, and quickly", async (
   );
   let trips = 0;
   const store = postgresHistoryStore(t.db());
-  const startedAt = Date.now();
+  const before = process.cpuUsage();
   startWriter({
     readItems(...args) {
       trips += 1;
@@ -750,7 +750,9 @@ test("a run of thousands of items is written in few trips, and quickly", async (
     },
   });
   await allWritten();
-  expect(Date.now() - startedAt).toBeLessThan(5_000);
+  // What it computed, not how long it took. On a busy computer that differs a lot.
+  const { user, system } = process.cpuUsage(before);
+  expect((user + system) / 1_000).toBeLessThan(4_000);
   expect(trips).toBe(1);
   const lines = await linesOf(id, "second");
   expect(lines).toHaveLength(count);
@@ -758,7 +760,7 @@ test("a run of thousands of items is written in few trips, and quickly", async (
     status: count - 1,
     url: `https://a.test/${count - 1}/${count}`,
   });
-}, 20_000);
+});
 
 test("each node keeps what its line says", async () => {
   const mail = {
