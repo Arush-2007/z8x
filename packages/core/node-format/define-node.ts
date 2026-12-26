@@ -215,6 +215,33 @@ export type Start<Input, Output, Need extends Needed = Needed> =
 export type KeptAs = "value" | "address" | "length" | "range";
 
 /**
+ * What a number of the dashboard counts.
+ * - `done`: what went well. Each email of a node that sends something, otherwise
+ *   each time the node ran.
+ * - `items`: the items that it gave.
+ * - `arrived`: the items that it got.
+ * - `left-out`: the items that it got and did not pass on.
+ * - `different`: how many different people the kept value `of` has named. One
+ *   with commas is a list.
+ */
+export type Counted<Kept extends string = string> = {
+  /** What people read after the number, such as “email sent” and “emails sent”. */
+  one: string;
+  many: string;
+  /** Beside other numbers of the node, such as “added” for “rows added”. */
+  short?: string;
+  /** What people start such a workflow for. It stands at the top of its page. */
+  isMain?: true;
+} & (
+  | {
+      count: "done" | "items" | "arrived" | "left-out";
+      /** Only where a kept value is this one, or only on this branch. */
+      when?: { kept: Kept; is: string } | { branch: string };
+    }
+  | { count: "different"; of: Kept }
+);
+
+/**
  * What the dashboards keep of everything that the node does. It stays for a year,
  * long after the run is deleted, so name only what a line needs. Plain data,
  * because the browser reads it too.
@@ -226,6 +253,11 @@ export interface Dashboard<Input, Output> {
   settings?: { [Name in keyof Input & string]?: KeptAs };
   /** The branch for what went wrong, and the fields that together say why. */
   failedWay?: { branch: string; reason: (keyof Output & string)[] };
+  /**
+   * Its own numbers. Without them, a node with branches shows how many items took
+   * each one. Two nodes with the same words are added up at the top of the page.
+   */
+  numbers?: Counted<(keyof Output | keyof Input) & string>[];
 }
 
 interface Common<Input, Output, Need extends Needed> {

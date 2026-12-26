@@ -5,6 +5,7 @@ import {
   runStats,
 } from "@z8x/adapters/postgres";
 import { requireWorkspace } from "../../../../auth/workspace";
+import { DashboardButton } from "../../../../dashboard/dashboard-button";
 import { database } from "../../../../database";
 import { KeptEventsList } from "../../../../runs/events/kept-events";
 import { KeepFresh } from "../../../../runs/keep-fresh";
@@ -49,11 +50,16 @@ export default async function Page({ searchParams }: PageProps<"/executions">) {
   const filter = { status, workflowId, parentRunId };
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-y-6">
-      <div className="rounded-3xl border border-border/70 bg-card/90 px-6 py-5 shadow-sm">
-        <h1 className="text-2xl font-semibold tracking-tight">Executions</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          View your workflow execution history
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border/70 bg-card/90 px-6 py-5 shadow-sm">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Executions</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            View your workflow execution history
+          </p>
+        </div>
+        {workflows.some(({ id }) => id === workflowId) && workflowId && (
+          <DashboardButton workflowId={workflowId} />
+        )}
       </div>
       <RunStatsView stats={stats} days={DAYS} />
       <KeptEventsList kept={kept} />

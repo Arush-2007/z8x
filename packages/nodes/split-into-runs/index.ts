@@ -20,6 +20,9 @@ export default defineNode({
     number: z.number().meta(shown({ title: "Number of the item, from 1" })),
     count: z.number().meta(shown({ title: "How many items there are" })),
   }),
+  dashboard: {
+    numbers: [{ count: "items", one: "run made", many: "runs made" }],
+  },
   sideEffect: "none",
   splits: true,
   run: ({ items }) => ({

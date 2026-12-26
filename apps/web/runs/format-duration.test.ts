@@ -12,6 +12,8 @@ test.each([
   [120_000, "2m"],
   [3_600_000, "1h"],
   [3_900_000, "1h 5m"],
+  [47 * 3_600_000, "47h"],
+  [76 * 3_600_000, "3d 4h"],
 ])("%s milliseconds", (ms, text) => {
   expect(formatDuration(ms)).toBe(text);
 });

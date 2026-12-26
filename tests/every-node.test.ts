@@ -272,7 +272,12 @@ describe.each(newest.map((node) => [node.type, node] as const))(
     });
 
     if (node.dashboard) {
-      const { output = {}, settings = {}, failedWay } = node.dashboard;
+      const {
+        output = {},
+        settings = {},
+        failedWay,
+        numbers = [],
+      } = node.dashboard;
       test("the dashboards keep only values that it has", async () => {
         const [described] = describeNodes({ all: [node], find: () => node });
         const types = {
@@ -290,6 +295,18 @@ describe.each(newest.map((node) => [node.type, node] as const))(
             if (as === "value") continue;
             expect(types[as], `${name} as ${as}`).toContain(field?.type);
           }
+        }
+        for (const one of numbers) {
+          const kept =
+            one.count === "different"
+              ? one.of
+              : one.when && "kept" in one.when && one.when.kept;
+          if (kept) expect({ ...output, ...settings }).toHaveProperty(kept);
+          if (one.count === "different" || !one.when) continue;
+          if (!("branch" in one.when)) continue;
+          const { branches = [] } = node;
+          if (typeof branches === "function") continue;
+          expect(branches).toContain(one.when.branch);
         }
         if (!failedWay) return;
         for (const name of failedWay.reason) {

@@ -121,6 +121,9 @@ export default defineNode({
   icon: "case-sensitive",
   input,
   output: z.object({ text: z.string().meta(shown({ title: "Text" })) }),
+  dashboard: {
+    numbers: [{ count: "items", one: "text written", many: "texts written" }],
+  },
   sideEffect: "none",
   run: ({ items }) => ({
     items: items.map((item) => {

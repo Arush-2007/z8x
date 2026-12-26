@@ -17,6 +17,7 @@ import { Input } from "../components/ui/input";
 import { SidebarTrigger } from "../components/ui/sidebar";
 import { useHint } from "../components/use-hint";
 import { useMenu } from "../components/use-menu";
+import { DashboardButton } from "../dashboard/dashboard-button";
 import { useChange } from "../lib/use-change";
 import { LONGEST_NAME } from "../workflows/names";
 import { renameAction } from "./actions";
@@ -30,6 +31,7 @@ const MoreActionsMenu = later(() =>
 );
 
 export function EditorHeader() {
+  const { workflowId } = useEditor();
   return (
     <header className="sticky top-0 z-20 flex h-editor-header shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <SidebarTrigger />
@@ -50,6 +52,11 @@ export function EditorHeader() {
       </div>
       <div className="ml-auto flex items-center gap-2">
         <SaveStateText />
+        <DashboardButton
+          workflowId={workflowId}
+          className="h-editor-save text-chrome"
+          nameClassName="max-xl:sr-only"
+        />
         <PublishButton />
         <MoreActions />
       </div>

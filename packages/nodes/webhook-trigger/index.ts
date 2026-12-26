@@ -44,6 +44,11 @@ export default defineNode({
       .record(z.string(), z.string())
       .meta(shown({ title: "Query parameters" })),
   }),
+  dashboard: {
+    numbers: [
+      { count: "done", one: "request received", many: "requests received" },
+    ],
+  },
   start: {
     kind: "webhook",
     senderTriesAgain: false,

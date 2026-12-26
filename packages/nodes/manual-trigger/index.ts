@@ -14,5 +14,8 @@ export default defineNode({
       "Used to manually execute a workflow, no configuration available.",
     ),
   output: z.object({}),
+  dashboard: {
+    numbers: [{ count: "done", one: "start by hand", many: "starts by hand" }],
+  },
   start: { kind: "manual" },
 });

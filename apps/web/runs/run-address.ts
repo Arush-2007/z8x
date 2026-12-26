@@ -28,12 +28,18 @@ export const addressOfRun = (runId: string, from: string) =>
     ? `${LIST}/${runId}`
     : `${LIST}/${runId}?${new URLSearchParams({ from })}`;
 
+const DASHBOARD = /^\/workflows\/[0-9a-f-]{36}\/dashboard(\?|$)/;
+
 /**
  * Where the way back of a run leads. Anybody can write an address, so it is only
  * ever one of the pages that link to runs.
  */
 export function wayBack(from: unknown): { from: string; label: string } {
-  const isList =
-    typeof from === "string" && (from === LIST || from.startsWith(`${LIST}?`));
-  return { from: isList ? from : LIST, label: "Back to Executions" };
+  if (typeof from === "string") {
+    if (DASHBOARD.test(from)) return { from, label: "Back to the dashboard" };
+    if (from === LIST || from.startsWith(`${LIST}?`)) {
+      return { from, label: "Back to Executions" };
+    }
+  }
+  return { from: LIST, label: "Back to Executions" };
 }
