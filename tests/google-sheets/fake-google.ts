@@ -1,4 +1,9 @@
-import type { HttpRequest, HttpResponse, Json } from "@z8x/core/contracts";
+import type {
+  HttpRequest,
+  HttpResponse,
+  Json,
+  JsonObject,
+} from "@z8x/core/contracts";
 import { AnswerTooLargeError } from "@z8x/core/node-format";
 
 interface Tab {
@@ -10,6 +15,8 @@ interface Tab {
   rowCount: number;
   /** Such as `OBJECT` for a tab with only a chart. */
   sheetType: string;
+  /** What stands under “Conditional formatting”, as Google keeps it. */
+  colourRules: Json[];
 }
 
 interface GridRange {
@@ -21,7 +28,7 @@ interface GridRange {
 }
 
 export interface Call {
-  /** Such as `read`, `tabs`, `append`, `insert` or `update`. */
+  /** Such as `read`, `tabs`, `append`, `insert`, `update`, `rules` or `format`. */
   what: string;
   request: HttpRequest;
 }
@@ -30,7 +37,7 @@ const MOST_BYTES = 5 * 1024 * 1024;
 
 /**
  * Stands in for the Google Sheets API, as Google's documentation describes the
- * five requests that our nodes make. What nobody could check without a real
+ * requests that our nodes make. What nobody could check without a real
  * account: the texts of refusals, and exactly where `append` finds a table.
  */
 export class FakeGoogle {
@@ -61,6 +68,7 @@ export class FakeGoogle {
         rows,
         rowCount: tab.rowCount ?? Math.max(1000, rows.length),
         sheetType: tab.sheetType ?? "GRID",
+        colourRules: tab.colourRules ?? [],
       })),
     );
   }
@@ -81,13 +89,17 @@ export class FakeGoogle {
   readonly send = async (request: HttpRequest): Promise<HttpResponse> => {
     const [, id = "", path = ""] =
       /\/v4\/spreadsheets\/([\w-]+)(.*)$/.exec(request.url) ?? [];
+    const holds = (part: unknown, text: string) =>
+      JSON.stringify(part ?? "").includes(text);
     const what = path.endsWith(":append")
       ? "append"
       : ({
-          "": "tabs",
+          "": holds(request.query, "conditionalFormats") ? "rules" : "tabs",
           "/values:batchGetByDataFilter": "read",
           "/values:batchUpdateByDataFilter": "update",
-          ":batchUpdate": "insert",
+          ":batchUpdate": holds(request.body, "ConditionalFormatRule")
+            ? "format"
+            : "insert",
         }[path] ?? path);
     const call = { what, request };
     this.calls.push(call);
@@ -127,6 +139,49 @@ export class FakeGoogle {
           },
         })),
       });
+    }
+    if (what === "rules") {
+      return ok({
+        sheets: tabs.map(({ sheetId, rowCount, colourRules }) => ({
+          properties: {
+            ...(sheetId !== 0 && { sheetId }),
+            gridProperties: { rowCount },
+          },
+          ...(colourRules.length > 0 && { conditionalFormats: colourRules }),
+        })),
+      });
+    }
+    if (what === "format") {
+      const requests = body.requests as {
+        deleteConditionalFormatRule?: { sheetId: number; index: number };
+        addConditionalFormatRule?: {
+          index: number;
+          rule: JsonObject & { ranges: { sheetId: number }[] };
+        };
+      }[];
+      // All or nothing, so the work is done on copies.
+      const rules = new Map(tabs.map((tab) => [tab, [...tab.colourRules]]));
+      const replies: Json[] = [];
+      for (const { deleteConditionalFormatRule, ...request } of requests) {
+        const { index = 0, rule } = request.addConditionalFormatRule ?? {};
+        const sheetId =
+          deleteConditionalFormatRule?.sheetId ?? rule?.ranges[0]?.sheetId;
+        const tab = tabs.find((tab) => tab.sheetId === sheetId);
+        const list = tab && rules.get(tab);
+        if (!list) return refusal(400, `No grid with id: ${sheetId}`);
+        if (deleteConditionalFormatRule) {
+          const { index } = deleteConditionalFormatRule;
+          const [gone] = list.splice(index, 1);
+          if (!gone) return refusal(400, `No conditional format on ${index}`);
+          replies.push({ deleteConditionalFormatRule: { rule: gone } });
+        } else {
+          if (index > list.length) return refusal(400, "Index out of bounds");
+          list.splice(index, 0, asKept(rule ?? {}));
+          replies.push({});
+        }
+      }
+      for (const [tab, list] of rules) tab.colourRules = list;
+      return ok({ replies });
     }
     if (what === "read") {
       const filters = body.dataFilters as { gridRange: GridRange }[];
@@ -244,6 +299,21 @@ export class FakeGoogle {
     throw new Error(`The stand-in for Google does not know ${path}`);
   }
 }
+
+/**
+ * Google leaves out every 0, also in a colour, and keeps the parts of a colour
+ * less exactly than JavaScript does.
+ */
+const asKept = (rule: Json): Json =>
+  JSON.parse(
+    JSON.stringify(rule, (_, value) =>
+      value === 0
+        ? undefined
+        : typeof value === "number" && !Number.isInteger(value)
+          ? Math.fround(value)
+          : value,
+    ),
+  );
 
 const ok = (body: Json): HttpResponse => ({ status: 200, headers: {}, body });
 

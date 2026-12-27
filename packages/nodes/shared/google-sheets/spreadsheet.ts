@@ -12,7 +12,7 @@ import { quoted } from "./places";
 
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 const BUSY_MS = 30_000;
-const MAY_BE_WRITTEN = "It may have written the rows";
+const MAY_BE_WRITTEN = "It may have changed the spreadsheet";
 
 /** A part of a tab. Counted from 0, and without its end. An open side has no limit. */
 export type GridRange = {
@@ -28,6 +28,23 @@ export interface Values {
   /** In A1 notation, with the name that the tab has now. */
   range: string;
   values: Json[][];
+}
+
+/** How a rule makes cells look. A colour is `#RRGGBB`, or empty to leave it as it is. */
+export interface RuleStyle {
+  background: string;
+  textColour: string;
+  bold: boolean;
+  italic: boolean;
+  strikethrough: boolean;
+}
+
+/** A rule of a tab, which people find under “Conditional formatting”. */
+export interface ColourRule {
+  ranges: GridRange[];
+  /** Null for a rule of another kind, such as a colour scale. */
+  formula: string | null;
+  style: RuleStyle;
 }
 
 /** Google understood the request, and said no. Nothing was changed. */
@@ -229,6 +246,73 @@ export class Spreadsheet {
     });
   }
 
+  /** The rules of a tab in their order, or null when there is no such tab. */
+  async colourRules(
+    sheetId: number,
+  ): Promise<{ rowCount: number; rules: ColourRule[] } | null> {
+    const { sheets = [] } = (await this.send({
+      method: "GET",
+      path: "",
+      query: {
+        fields:
+          "sheets(properties(sheetId,gridProperties.rowCount),conditionalFormats)",
+      },
+    })) as {
+      sheets?: {
+        properties?: {
+          sheetId?: number;
+          gridProperties?: { rowCount?: number };
+        };
+        conditionalFormats?: GoogleRule[];
+      }[];
+    };
+    const tab = sheets.find(
+      ({ properties }) => (properties?.sheetId ?? 0) === sheetId,
+    );
+    return tab
+      ? {
+          rowCount: tab.properties?.gridProperties?.rowCount ?? 0,
+          rules: (tab.conditionalFormats ?? []).map(readRule),
+        }
+      : null;
+  }
+
+  /**
+   * Takes rules out of a tab and puts others in, all or nothing. Returns the ones
+   * that Google took out: a place is all that names a rule, so it is another one
+   * when somebody has moved them since they were read.
+   *
+   * @param remove their places in the list, from 0
+   * @param at the place of the first new one, once the others are gone
+   */
+  async replaceColourRules(
+    sheetId: number,
+    { remove, at, add }: { remove: number[]; at: number; add: ColourRule[] },
+  ): Promise<ColourRule[]> {
+    const { replies = [] } = (await this.send({
+      method: "POST",
+      path: ":batchUpdate",
+      body: {
+        requests: [
+          // From the last one, so that the others keep their places.
+          ...remove
+            .toSorted((a, b) => b - a)
+            .map((index) => ({
+              deleteConditionalFormatRule: { sheetId, index },
+            })),
+          ...add.map((rule, n) => ({
+            addConditionalFormatRule: { index: at + n, rule: writeRule(rule) },
+          })),
+        ],
+      },
+    })) as {
+      replies?: { deleteConditionalFormatRule?: { rule?: GoogleRule } }[];
+    };
+    return replies.flatMap(({ deleteConditionalFormatRule: removed }) =>
+      removed?.rule ? readRule(removed.rule) : [],
+    );
+  }
+
   /** Google wants a POST for some reads. */
   private readWith(path: string, body: Json) {
     return this.send({ method: "POST", path, body, onlyReads: true });
@@ -276,6 +360,83 @@ export class Spreadsheet {
     throw errorFor(answer, onlyReads);
   }
 }
+
+/** Each part from 0 to 1. Google leaves out a 0. */
+type GoogleColour = { red?: number; green?: number; blue?: number };
+type GoogleRule = {
+  ranges?: Partial<GridRange>[];
+  booleanRule?: {
+    condition?: { type?: string; values?: { userEnteredValue?: string }[] };
+    format?: {
+      backgroundColor?: GoogleColour;
+      textFormat?: {
+        foregroundColor?: GoogleColour;
+        bold?: boolean;
+        italic?: boolean;
+        strikethrough?: boolean;
+      };
+    };
+  };
+};
+
+function readRule({ ranges = [], booleanRule }: GoogleRule): ColourRule {
+  const { condition, format = {} } = booleanRule ?? {};
+  const { backgroundColor, textFormat = {} } = format;
+  return {
+    ranges: ranges.map((range) => ({ ...range, sheetId: range.sheetId ?? 0 })),
+    formula:
+      condition?.type === "CUSTOM_FORMULA"
+        ? (condition.values?.[0]?.userEnteredValue ?? null)
+        : null,
+    style: {
+      background: readColour(backgroundColor),
+      textColour: readColour(textFormat.foregroundColor),
+      bold: textFormat.bold ?? false,
+      italic: textFormat.italic ?? false,
+      strikethrough: textFormat.strikethrough ?? false,
+    },
+  };
+}
+
+function writeRule({ ranges, formula, style }: ColourRule): GoogleRule {
+  const { background, textColour, bold, italic, strikethrough } = style;
+  return {
+    ranges,
+    booleanRule: {
+      condition: {
+        type: "CUSTOM_FORMULA",
+        values: [{ userEnteredValue: formula ?? "" }],
+      },
+      format: {
+        ...(background && { backgroundColor: writeColour(background) }),
+        // A false would take away what a person has made bold.
+        textFormat: {
+          ...(textColour && { foregroundColor: writeColour(textColour) }),
+          ...(bold && { bold }),
+          ...(italic && { italic }),
+          ...(strikethrough && { strikethrough }),
+        },
+      },
+    },
+  };
+}
+
+const readColour = (colour: GoogleColour | undefined) =>
+  colour
+    ? `#${[colour.red, colour.green, colour.blue]
+        .map((part = 0) =>
+          Math.round(part * 255)
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")}`
+    : "";
+
+const writeColour = (colour: string): GoogleColour => {
+  const part = (at: number) =>
+    Number.parseInt(colour.slice(at, at + 2), 16) / 255;
+  return { red: part(1), green: part(3), blue: part(5) };
+};
 
 interface Written {
   values?: Json[][];

@@ -130,6 +130,31 @@ const fullSettings: Record<string, JsonObject> = {
     values: { "Phone no.": "@<id-1.phone>@" },
   },
   "google-sheets-find": { ...tab, conditions: [condition], take: "first" },
+  "google-sheets-format": {
+    ...tab,
+    rules: [
+      {
+        rows: "matching",
+        conditions: [{ ...condition, compareTo: "0987" }],
+        columns: ["Status"],
+        background: "#FCE8B2",
+        textColour: "",
+        bold: true,
+        italic: false,
+        strikethrough: false,
+      },
+      {
+        rows: "formula",
+        formula: "[Total] - [Paid] <= 0",
+        columns: [],
+        background: "#B7E1CD",
+        textColour: "#22252B",
+        bold: false,
+        italic: false,
+        strikethrough: true,
+      },
+    ],
+  },
   "google-sheets-read": tab,
   "google-sheets-trigger": {
     ...tab,
