@@ -201,10 +201,14 @@ test("a run that is over before the page opens needs no live connection", async 
       )
       .toBe("succeeded");
   await endOf(id);
-  // Its name is the last thing of it that changes by itself.
+  // Its history is the last thing of it that changes by itself. Its line is there
+  // a moment before.
   await expect
-    .poll(() => database.runLine.count({ where: { runId: id } }))
-    .toBe(1);
+    .poll(
+      async () =>
+        (await database.run.findUnique({ where: { id } }))?.historyStatus,
+    )
+    .toBe("succeeded");
   // Whoever asks all the same gets the end of it, and then the end of the stream.
   const answer = await page.request.get(`/executions/${id}/live`);
   expect(answer.headers()["content-type"]).toContain("text/event-stream");
