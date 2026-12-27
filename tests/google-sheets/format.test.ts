@@ -83,10 +83,12 @@ describe("the rules of a tab", () => {
     await format({ rules: [fullyPaid] });
     expect(rulesOf()).toMatchObject([
       {
-        ranges: [{ startRowIndex: 1, endRowIndex: 1000, endColumnIndex: 5 }],
+        ranges: [{ startRowIndex: 1, endColumnIndex: 5 }],
         booleanRule: { condition: { type: "CUSTOM_FORMULA" } },
       },
     ]);
+    // A row that is added below the last one belongs to it at once.
+    expect(rulesOf()[0]?.ranges[0]).not.toHaveProperty("endRowIndex");
     expect(rulesOf()[0]?.booleanRule.format).toHaveProperty("textFormat", {
       bold: true,
     });
@@ -109,10 +111,9 @@ describe("the rules of a tab", () => {
     expect(rulesOf().map(({ ranges }) => ranges)).toEqual([
       [{ endRowIndex: 1, endColumnIndex: 5 }],
       [
-        { startRowIndex: 1, endRowIndex: 1000, endColumnIndex: 1 },
+        { startRowIndex: 1, endColumnIndex: 1 },
         {
           startRowIndex: 1,
-          endRowIndex: 1000,
           startColumnIndex: 3,
           endColumnIndex: 5,
         },
@@ -166,10 +167,16 @@ describe("the rules of a tab", () => {
     google.tab(SHEET).rows[0] = ["S.NO.", ...COLUMNS];
     expect(await result()).toBe("changed");
     expect(formulas()[0]).toContain("$E2");
-    // The tab has grown below the end of the rule.
+    // The tab has grown, and the rule with it.
     google.tab(SHEET).rowCount = 1200;
+    expect(await result()).toBe("already there");
+    // An end at the last row is as good as none, until the tab grows below it.
+    const [range = {}] = rulesOf()[0]?.ranges ?? [];
+    range.endRowIndex = 1200;
+    expect(await result()).toBe("already there");
+    google.tab(SHEET).rowCount = 1300;
     expect(await result()).toBe("changed");
-    expect(rulesOf()[0]?.ranges[0]?.endRowIndex).toBe(1200);
+    expect(rulesOf()[0]?.ranges[0]).not.toHaveProperty("endRowIndex");
     // Two runs at the same moment have both written them.
     google.tab(SHEET).colourRules.push(...google.tab(SHEET).colourRules);
     expect(await result()).toBe("changed");

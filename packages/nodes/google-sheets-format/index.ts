@@ -304,12 +304,10 @@ async function format(
   if (columns.length === 0 && rules.length > 0) {
     throw new PermanentError("The first row of the tab must name the columns");
   }
-  const wanted = rules.map((rule) =>
-    ruleFor(rule, { sheetId, columns, rowCount: tab.rowCount }),
-  );
+  const wanted = rules.map((rule) => ruleFor(rule, { sheetId, columns }));
   const ours = tab.rules.flatMap((rule, place) => (isOurs(rule) ? place : []));
   const now = tab.rules.filter(isOurs);
-  if (areSame(now, wanted)) return "already there";
+  if (areSame(now, wanted, tab.rowCount)) return "already there";
 
   const removed = await spreadsheet.replaceColourRules(sheetId, {
     remove: ours,

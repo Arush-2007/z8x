@@ -31,10 +31,10 @@ const MARK = `N(${literal("Set by Guideboard")})=0`;
 export const isOurs = ({ formula }: ColourRule) =>
   formula?.includes(MARK) ?? false;
 
-/** What Google should keep, for a tab with these columns and so many rows. */
+/** What Google should keep, for a tab with these columns. */
 export function ruleFor(
   { rows, conditions, formula, columns: chosen, ...style }: Rule,
-  tab: { sheetId: number; columns: readonly string[]; rowCount: number },
+  tab: { sheetId: number; columns: readonly string[] },
 ): ColourRule {
   const { columns } = tab;
   const questions = {
@@ -48,7 +48,8 @@ export function ruleFor(
     ranges: spansOf(chosen, columns).map(([start, end]) => ({
       sheetId: tab.sheetId,
       startRowIndex: isHeading ? 0 : FIRST_ROW - 1,
-      endRowIndex: isHeading ? 1 : Math.max(tab.rowCount, FIRST_ROW),
+      // Without an end, so that rows which are added later belong to it as well.
+      ...(isHeading && { endRowIndex: 1 }),
       startColumnIndex: start,
       endColumnIndex: end,
     })),
@@ -77,15 +78,22 @@ function spansOf(
   return spans;
 }
 
-/** Whether the tab already has these rules, in this order. */
-export const areSame = (a: ColourRule[], b: ColourRule[]) =>
-  JSON.stringify(a.map(comparable)) === JSON.stringify(b.map(comparable));
+/** Whether a tab with so many rows already has these rules, in this order. */
+export const areSame = (
+  now: ColourRule[],
+  wanted: ColourRule[],
+  rows: number,
+) => comparable(now, rows) === comparable(wanted, rows);
 
-const comparable = ({ ranges, formula, style }: ColourRule) => [
+const comparable = (rules: ColourRule[], rows: number) =>
+  JSON.stringify(rules.map((rule) => partsOf(rule, rows)));
+
+const partsOf = ({ ranges, formula, style }: ColourRule, rows: number) => [
   formula,
   ranges.map((range: GridRange) => [
     range.startRowIndex ?? 0,
-    range.endRowIndex,
+    // Google may write the last row where we left the end open.
+    Math.min(range.endRowIndex ?? rows, rows),
     range.startColumnIndex ?? 0,
     range.endColumnIndex,
   ]),
