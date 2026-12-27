@@ -35,6 +35,12 @@ export interface NodeTools {
     /** Returns the keys that this step has remembered before. */
     seen(keys: string[]): Promise<Set<string>>;
   };
+  /**
+   * The same in every run and after every change of the step, and another one for
+   * every other step, also in a copy of the workflow. For what a step leaves in an
+   * app and has to find again.
+   */
+  stepId: string;
   /** The workspace's own, for a time that names no other. Such as `Asia/Kolkata`. */
   timeZone: string;
 }
