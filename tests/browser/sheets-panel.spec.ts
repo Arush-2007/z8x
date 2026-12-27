@@ -255,6 +255,7 @@ test("a column that was renamed in the sheet keeps its value, in every step", as
     panel.getByText("Say whether “State” is still the column “Status”"),
   ).toBeVisible();
   await status.getByRole("button", yes).click();
+  await expect(panel.getByText(/^Say whether/)).toBeHidden();
   await expect(panel.getByRole("status")).toHaveText([
     /^The column “Phone no.” is now “Mobile”\./,
     /^The column “Status” is now “State”\./,
