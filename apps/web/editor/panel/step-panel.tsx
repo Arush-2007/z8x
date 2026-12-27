@@ -1,5 +1,6 @@
 "use client";
 
+import type { JsonObject } from "@z8x/core/contracts";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertDialog,
@@ -41,6 +42,7 @@ import { SettingsForm } from "./settings-form";
 import {
   followColumns,
   renamesSince,
+  seenIn,
   tableSettingsOf,
 } from "./sheet/follow-columns";
 import { SheetProvider } from "./sheet/sheet-context";
@@ -123,9 +125,14 @@ export function StepPanel({
   const follow: Parameters<StepPanelProps["onSave"]>[1] = (draft) =>
     followColumns(draft, step, nodeOf);
 
+  /** The form as it is now, also for what was started before. */
+  const latest = useRef(form);
+  /** Those of the chosen tab. A node without a table has none to wait for. */
+  const hasColumns = ({ hidden }: Form) =>
+    table === null || Boolean(seenIn(hidden[table.seen])?.columns);
+
   const change = (next: Form, ...changed: string[]) => {
-    // The picker is beside the form, so it can still be clicked.
-    if (isSaving) return;
+    latest.current = next;
     setForm(next);
     setFailure(null);
     // Said about what was there before.
@@ -139,6 +146,13 @@ export function StepPanel({
       ),
     );
   };
+
+  const changeByPerson: typeof change = (...changed) => {
+    // The picker is beside the form, so it can still be clicked.
+    if (!isSaving) change(...changed);
+  };
+  /** Columns that were asked for, and did not arrive yet. */
+  const reading = useRef<Promise<void> | null>(null);
 
   const refuse = (found: FormProblem[]) => {
     setProblems(found);
@@ -228,19 +242,29 @@ export function StepPanel({
     const found = problemsInForm(node.input, form);
     if (found.length > 0) return refuse(found);
 
-    const settings = saveForm(
-      node.input,
-      form,
-      (typed) =>
-        earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
-    );
     const thisTry = ++tries.current;
     const focused = document.activeElement;
     setIsSaving(true);
     setFailure(null);
     const { type, version } = node;
-    const answer = await checkStep({ type, version, settings });
-    if (tries.current !== thisTry) return;
+    let checked: Form;
+    let settings: JsonObject;
+    let answer: Awaited<ReturnType<typeof checkStep>>;
+    // Columns may arrive meanwhile. They are saved with the step, so it is checked
+    // with them.
+    do {
+      if (!hasColumns(latest.current)) await reading.current;
+      if (tries.current !== thisTry) return;
+      checked = latest.current;
+      settings = saveForm(
+        node.input,
+        checked,
+        (typed) =>
+          earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
+      );
+      answer = await checkStep({ type, version, settings });
+      if (tries.current !== thisTry) return;
+    } while (latest.current !== checked);
     setIsSaving(false);
     // A form that is inert loses the focus.
     requestAnimationFrame(() => {
@@ -306,11 +330,12 @@ export function StepPanel({
                   form={form}
                   opened={opened.form}
                   onChange={change}
+                  readingRef={reading}
                 >
                   <SettingsForm
                     schema={node.input}
                     form={form}
-                    onChange={change}
+                    onChange={changeByPerson}
                   />
                 </SheetProvider>
                 {node.start === "schedule" ? (

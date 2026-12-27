@@ -486,6 +486,119 @@ test("a tab that could not be read takes no values, and nobody's account", async
   ).toBeVisible();
 });
 
+/** Keeps the next look at a tab waiting until the test lets it go on. */
+async function holdNextRead(page: Page): Promise<() => void> {
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(
+    "**/api/tables",
+    async (route) => {
+      await held;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  return letGo;
+}
+
+test("the settings stay when the connection drops while columns are read", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("offline");
+  // It was never saved, so it uses the only account without naming it.
+  await setUp(page, aStep("read", "google-sheets-read", chosen));
+  const panel = await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  await expect(panel.getByText("3 columns")).toBeVisible();
+  const reload = panel.getByRole("button", { name: "Reload columns" });
+
+  await page.route("**/api/tables", (route) => route.abort());
+  await page.route("**/api/connections*", (route) => route.abort());
+  const secondFailure = page.waitForEvent("requestfailed", (request) =>
+    request.url().includes("/api/connections"),
+  );
+  await reload.click();
+  await secondFailure;
+  await expect(panel.getByRole("alert")).toContainText(
+    "Check your connection and try again.",
+  );
+  await expect(panel.getByRole("button", { name: "Save" })).toBeVisible();
+
+  await page.unroute("**/api/connections*");
+  await page.unroute("**/api/tables");
+  // The first one played Google's answer.
+  await page.route("**/api/tables", (route) =>
+    route.fulfill({
+      json: {
+        name: "Leads 2026",
+        tabs: [{ id: "0", name: "Asha's leads" }],
+        tab: { id: "0", name: "Asha's leads", columns: ["Name", "City"] },
+      },
+    }),
+  );
+  await reload.click();
+  await expect(panel.getByText("2 columns")).toBeVisible();
+  await expect(panel.getByRole("alert")).toBeHidden();
+});
+
+test("closing Google's window reads the columns that it cut off", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("cut-off");
+  await setUp(page, aStep("read", "google-sheets-read", chosen));
+  const panel = await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  await expect(panel.getByText("3 columns")).toBeVisible();
+
+  const letGo = await holdNextRead(page);
+  await choose(panel, "Tab", "Old");
+  await expect(panel.getByText("Loading columns…")).toBeVisible();
+  await spreadsheet(panel).click();
+  await inPicker(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(panel.getByText("3 columns")).toBeVisible();
+  letGo();
+  await save(panel);
+  expect(await savedStep(page, "read")).toMatchObject({
+    settings: {
+      sheetId: "7",
+      seen: { tab: "Old", columns: ["Name", "Column B", "Name (2)"] },
+    },
+  });
+});
+
+test("saving waits for the columns of a tab that was just chosen", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("at-once");
+  await setUp(
+    page,
+    aStep("read", "google-sheets-read", chosen),
+    aStep("add", "google-sheets-add", { ...chosen, values: { Status: "New" } }),
+  );
+  const old = { tab: "Old", columns: ["Name", "Column B", "Name (2)"] };
+  const saveAtOnce = async (panel: Locator) => {
+    await expect(panel.getByText("3 columns")).toBeVisible();
+    const letGo = await holdNextRead(page);
+    await choose(panel, "Tab", "Old");
+    await panel.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(panel.getByText("Loading columns…")).toBeVisible();
+    letGo();
+  };
+
+  const read = await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  await saveAtOnce(read);
+  await expect(read).toBeHidden();
+  expect((await savedStep(page, "read")).settings).toMatchObject({ seen: old });
+
+  // A step that cannot be saved has the columns too, so it can be put right.
+  const add = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
+  await saveAtOnce(add);
+  await expect(add.getByText("3 columns")).toBeVisible();
+  await expect(
+    add.getByText("“Status” is missing from this tab."),
+  ).toBeVisible();
+});
+
 test("without the key for Google's window, the panel says that it is missing", async ({
   signedIn,
 }) => {

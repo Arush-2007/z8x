@@ -5,6 +5,7 @@ import type { NodeDescription, SeenTab } from "@z8x/core/node-format";
 import {
   createContext,
   type ReactNode,
+  type RefObject,
   use,
   useEffect,
   useRef,
@@ -81,6 +82,8 @@ interface Props {
   /** As the panel opened. */
   opened: Form;
   onChange: (form: Form, ...changed: string[]) => void;
+  /** Holds the last look at the tab until it has ended, for who has to wait. */
+  readingRef: RefObject<Promise<void> | null>;
   children: ReactNode;
 }
 
@@ -94,6 +97,7 @@ function ChosenSheet({
   form,
   opened,
   onChange,
+  readingRef,
   children,
   names,
 }: Props & { names: TableSettings }) {
@@ -198,8 +202,16 @@ function ChosenSheet({
     }
   };
 
+  const read = (isLate: () => boolean): Promise<void> => {
+    const done = readNow(isLate);
+    const ended = done.then(nothing, nothing).then(() => {
+      if (readingRef.current === ended) readingRef.current = null;
+    });
+    readingRef.current = ended;
+    return done;
+  };
   /** Asks the worker, which has the saved login. Google asks nobody anything. */
-  const read = async (isLate: () => boolean) => {
+  const readNow = async (isLate: () => boolean) => {
     const { spreadsheetId: file, tabId } = now();
     if (file === "") return;
     const { type, version } = node;
@@ -237,7 +249,20 @@ function ChosenSheet({
     };
   });
 
+  /** Null when somebody closes one of Google's windows. */
+  const pick = async (isLate: () => boolean) => {
+    if (!browser) throw new GoogleProblem(NOT_SET_UP);
+    const token = await tokenFor({
+      clientId: browser.clientId,
+      scopes: account?.need.scopes ?? [],
+      email: account?.chosen?.accountName ?? null,
+    });
+    if (token === null || isLate()) return null;
+    return pickSpreadsheet(browser, token, left.current.signal);
+  };
+
   const seen = seenIn(form.hidden[names.seen]);
+  const isCutOff = tabs === null || doing === "reading";
   const sheet: Sheet = {
     seen,
     tabs,
@@ -252,20 +277,15 @@ function ChosenSheet({
       seen.connectionId !== connectionId,
     choose: () =>
       start("choosing", async (isLate) => {
-        if (!browser) throw new GoogleProblem(NOT_SET_UP);
-        const token = await tokenFor({
-          clientId: browser.clientId,
-          scopes: account?.need.scopes ?? [],
-          email: account?.chosen?.accountName ?? null,
-        });
-        if (isLate()) return;
-        const file =
-          token === null
-            ? null
-            : await pickSpreadsheet(browser, token, left.current.signal);
-        if (isLate()) return;
-        // The click may have come before the first look had an answer.
-        if (!file) return tabs ? undefined : read(isLate);
+        let file: Awaited<ReturnType<typeof pickSpreadsheet>> = null;
+        try {
+          file = await pick(isLate);
+        } finally {
+          // The click may have come before a look at the tab had an answer, which
+          // then came too late.
+          if (!file && isCutOff && !isLate()) await read(isLate);
+        }
+        if (!file || isLate()) return;
         const { spreadsheetId, tabId, seen } = now();
         const isSame = file.id === spreadsheetId;
         if (!isSame) setTabs(null);
