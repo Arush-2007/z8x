@@ -39,13 +39,9 @@ import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
-import {
-  followColumns,
-  renamesSince,
-  seenIn,
-  tableSettingsOf,
-} from "./sheet/follow-columns";
+import { followColumns, seenIn, tableSettingsOf } from "./sheet/follow-columns";
 import { SheetProvider } from "./sheet/sheet-context";
+import { useRenames } from "./sheet/use-renames";
 import { isTitleInput, StepTitle } from "./step-title";
 import { TriggerPart } from "./trigger";
 import { useAccount } from "./use-account";
@@ -111,6 +107,8 @@ export function StepPanel({
     [problems, node.input, form],
   );
   const table = useMemo(() => tableSettingsOf(node.input), [node.input]);
+  const renames = useRenames(node, opened.form);
+  const foundRenames = renames.foundIn(form);
   /** What the panel saw by itself is no change of the person. */
   const typed = ({ values, hidden }: Form) => ({
     values,
@@ -120,10 +118,23 @@ export function StepPanel({
     nameProblem !== null ||
     JSON.stringify([name, connectionId, typed(form)]) !==
       JSON.stringify([opened.name, opened.connectionId, typed(opened.form)]) ||
-    (table !== null && renamesSince(opened.form, form, table).size > 0);
+    foundRenames.some(({ isRenamed }) => isRenamed);
   const { nodeOf } = useEditor();
-  const follow: Parameters<StepPanelProps["onSave"]>[1] = (draft) =>
-    followColumns(draft, step, nodeOf);
+  const followFrom =
+    (form: Form): Parameters<StepPanelProps["onSave"]>[1] =>
+    (draft) =>
+      followColumns(draft, step, nodeOf, renames.saidIn(form));
+
+  /** Saved without an answer, nobody would ever be asked again. */
+  const unanswered = (form: Form): FormProblem[] =>
+    renames.foundIn(form).flatMap(({ was, is, isRenamed }) =>
+      table && isRenamed === null
+        ? {
+            setting: table.tab,
+            message: `Say whether “${is}” is still the column “${was}”`,
+          }
+        : [],
+    );
 
   /** The form as it is now, also for what was started before. */
   const latest = useRef(form);
@@ -170,12 +181,14 @@ export function StepPanel({
     const seen = table && form.hidden[table.seen];
     if (
       seen &&
+      // The next one who opens it is asked again.
+      !foundRenames.some(({ isRenamed }) => isRenamed === null) &&
       JSON.stringify(seen) !== JSON.stringify(opened.form.hidden[table.seen])
     ) {
       // Such as a new column, which later steps can then use.
       const { name, connectionId } = step;
       const settings = { ...step.settings, [table.seen]: seen };
-      onSave({ name, connectionId, settings }, follow);
+      onSave({ name, connectionId, settings }, followFrom(form));
     }
     onClose();
   };
@@ -239,7 +252,7 @@ export function StepPanel({
       headerRef.current?.querySelector("input")?.focus();
       return;
     }
-    const found = problemsInForm(node.input, form);
+    const found = [...problemsInForm(node.input, form), ...unanswered(form)];
     if (found.length > 0) return refuse(found);
 
     const thisTry = ++tries.current;
@@ -271,6 +284,8 @@ export function StepPanel({
       if (focused instanceof HTMLElement)
         focused.focus({ preventScroll: true });
     });
+    const asked = unanswered(checked);
+    if (asked.length > 0) return refuse(asked);
     if ("problem" in answer) return setFailure(answer.problem);
     if (answer.problems.length > 0) return refuse(answer.problems);
     onSave(
@@ -279,7 +294,7 @@ export function StepPanel({
         settings,
         connectionId: account?.connectionId ?? connectionId,
       },
-      follow,
+      followFrom(checked),
     );
     onClose();
   };
@@ -328,7 +343,7 @@ export function StepPanel({
                 <SheetProvider
                   node={node}
                   form={form}
-                  opened={opened.form}
+                  renames={renames}
                   onChange={change}
                   readingRef={reading}
                 >

@@ -20,14 +20,8 @@ import { tokenFor } from "../google/token";
 import { usePanel } from "../panel-context";
 import { readTable } from "../requests";
 import { missingScopes } from "../use-account";
-import {
-  renamesIn,
-  renamesSince,
-  seenIn,
-  type TableSettings,
-  tableSettingsOf,
-  withNewNames,
-} from "./follow-columns";
+import { seenIn, type TableSettings, tableSettingsOf } from "./follow-columns";
+import type { FoundRename, Renames } from "./use-renames";
 
 type Tab = { id: string; name: string };
 
@@ -40,8 +34,8 @@ interface Sheet {
   seen: SeenTab | null;
   /** Null until they are read. The panel does not need them to open. */
   tabs: Tab[] | null;
-  /** Columns that somebody renamed since the step was saved, by the old names. */
-  renames: ReadonlyMap<string, string>;
+  /** Columns that seem renamed since the step was saved. */
+  renames: FoundRename[];
   isReading: boolean;
   /** While Google's window is open. */
   isChoosing: boolean;
@@ -55,13 +49,15 @@ interface Sheet {
   chooseTab(tab: Tab): void;
   /** Reads the tabs and the columns again. */
   reload(): void;
+  /** What a person says about one of `renames`. Null takes the answer back. */
+  sayRenamed(rename: FoundRename, isRenamed: boolean | null): void;
 }
 
 const nothing = () => {};
 const SheetContext = createContext<Sheet>({
   seen: null,
   tabs: null,
-  renames: new Map(),
+  renames: [],
   isReading: false,
   isChoosing: false,
   isUnread: false,
@@ -70,6 +66,7 @@ const SheetContext = createContext<Sheet>({
   choose: nothing,
   chooseTab: nothing,
   reload: nothing,
+  sayRenamed: nothing,
 });
 
 export const useSheet = () => use(SheetContext);
@@ -79,8 +76,7 @@ const NOT_SET_UP = "Choosing a spreadsheet is not set up on this platform yet.";
 interface Props {
   node: NodeDescription;
   form: Form;
-  /** As the panel opened. */
-  opened: Form;
+  renames: Renames;
   onChange: (form: Form, ...changed: string[]) => void;
   /** Holds the last look at the tab until it has ended, for who has to wait. */
   readingRef: RefObject<Promise<void> | null>;
@@ -95,7 +91,7 @@ export function SheetProvider(props: Props) {
 function ChosenSheet({
   node,
   form,
-  opened,
+  renames,
   onChange,
   readingRef,
   children,
@@ -157,21 +153,19 @@ function ChosenSheet({
       seen: seenIn(hidden[names.seen]),
     };
   };
-  const write = (
-    chosen: Record<string, string>,
-    seen: SeenTab,
-    renames: ReadonlyMap<string, string> = new Map(),
-  ) => {
-    const { onChange } = latest.current;
-    const form = withNewNames(node.input, latest.current.form, renames);
-    const next: Form = {
+  const write = (chosen: Record<string, string>, seen: SeenTab) => {
+    const { form } = latest.current;
+    changeAll({
       values: { ...form.values, ...chosen },
       hidden: {
         ...form.hidden,
         // In the order of what is saved, or the same would count as a change.
         [names.seen]: { ...seenIn(form.hidden[names.seen]), ...seen },
       },
-    };
+    });
+  };
+  const changeAll = (next: Form) => {
+    const { onChange } = latest.current;
     latest.current.form = next;
     // Whether a column is there decides about every setting.
     onChange(next, ...settingsOf(node.input).map(({ name }) => name));
@@ -230,14 +224,15 @@ function ChosenSheet({
     }
     setTabs(found.tabs);
     const { name: spreadsheet, tab } = found;
-    const { seen } = now();
     if (tab) {
       const { id, name, columns } = tab;
-      const next = { spreadsheet, tab: name, columns, connectionId };
-      // Before a tab is chosen, there is nothing that could have another name.
-      const renames = id === tabId ? renamesIn(seen, next) : undefined;
-      write({ [names.tab]: id }, next, renames);
+      write(
+        { [names.tab]: id },
+        { spreadsheet, tab: name, columns, connectionId },
+      );
+      changeAll(renames.look(latest.current.form));
     } else if (tabId !== "") {
+      const { seen } = now();
       throw new GoogleProblem(
         `The tab ${seen?.tab ? `“${seen.tab}” ` : ""}no longer exists. Choose another one.`,
       );
@@ -266,7 +261,7 @@ function ChosenSheet({
   const sheet: Sheet = {
     seen,
     tabs,
-    renames: renamesSince(opened, form, names),
+    renames: renames.foundIn(form),
     isReading: doing !== null,
     isChoosing: doing === "choosing",
     isUnread: isUnread && doing === null,
@@ -317,6 +312,8 @@ function ChosenSheet({
       void start("reading", read);
     },
     reload: () => reload.current(),
+    sayRenamed: (rename, isRenamed) =>
+      changeAll(renames.answer(form, rename, isRenamed)),
   };
   return <SheetContext value={sheet}>{children}</SheetContext>;
 }

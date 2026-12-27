@@ -41,23 +41,18 @@ export function tableSettingsOf(schema: DescribedSchema): TableSettings | null {
 export const seenIn = (saved: Json | undefined): SeenTab | null =>
   (saved as (JsonObject & SeenTab) | null | undefined) ?? null;
 
-/** The columns that were renamed between two looks at the same tab. */
-export const renamesIn = (
+/** The columns that seem renamed between two looks at the same tab. */
+const renamesIn = (
   before: SeenTab | null,
   now: SeenTab | null,
 ): Map<string, string> =>
   renamesBetween(before?.columns ?? [], now?.columns ?? []);
 
-/** The columns that were renamed since the panel opened, in the same tab. */
-export const renamesSince = (
-  opened: Form,
-  form: Form,
-  { file, tab, seen }: TableSettings,
-): Map<string, string> =>
-  opened.values[file] === form.values[file] &&
-  opened.values[tab] === form.values[tab]
-    ? renamesIn(seenIn(opened.hidden[seen]), seenIn(form.hidden[seen]))
-    : new Map();
+/**
+ * What a person said about a column that seems to have a new name: it was renamed,
+ * another one took its place, or nothing yet.
+ */
+export type IsRenamed = (was: string, is: string) => boolean | null;
 
 /** Capitals and spaces around a name do not matter in a setting. */
 function newNameOf(name: string, renames: Renames): string {
@@ -143,6 +138,9 @@ function withNewNamesSaved(
  * a column that has another name. Otherwise such a reference would be empty, and
  * nobody would know. Null when nothing else changes.
  *
+ * Only what a person said was renamed gets the new name. A step that has columns
+ * nobody was asked about stays as it is, and its own panel asks.
+ *
  * @param draft with the step as it was saved
  * @param before the step until then
  */
@@ -150,6 +148,7 @@ export function followColumns(
   draft: WorkflowDraft,
   before: WorkflowStep,
   nodeOf: (step: WorkflowStep) => NodeDescription | undefined,
+  isRenamed: IsRenamed,
 ): WorkflowDraft | null {
   const tableOf = (step: WorkflowStep) => {
     const node = nodeOf(step);
@@ -178,7 +177,11 @@ export function followColumns(
     if (!table?.seen || table.file !== now.file || table.tab !== now.tab) {
       return step;
     }
-    const renames = renamesIn(table.seen, now.seen);
+    const found = [...renamesIn(table.seen, now.seen)];
+    if (!isSaved && found.some(([was, is]) => isRenamed(was, is) === null)) {
+      return step;
+    }
+    const renames = new Map(found.filter(([was, is]) => isRenamed(was, is)));
     if (renames.size > 0) renamesOf.set(step.id, renames);
     const seen = { ...table.seen, spreadsheet, tab, columns };
     if (isSaved || JSON.stringify(seen) === JSON.stringify(table.seen)) {

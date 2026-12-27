@@ -21,6 +21,7 @@ import type { FieldProps } from "../fields/field-props";
 import { usePanel } from "../panel-context";
 import { Notice, RED_TEXT } from "./notice";
 import { useSheet } from "./sheet-context";
+import type { FoundRename } from "./use-renames";
 
 /** Opens Google's own window for choosing a spreadsheet. */
 export function GoogleSheetField({
@@ -158,22 +159,83 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
           </Button>
         </div>
       )}
-      {renames.size > 0 ? (
-        <Notice
-          isGood
-          title={[...renames].map(([was, is]) => (
-            <p key={was}>
-              The column “{was}” is now “{is}”.
-            </p>
-          ))}
-        >
-          <p>
-            Save to use the new {renames.size === 1 ? "name" : "names"} in every
-            step of this workflow.
-          </p>
-        </Notice>
-      ) : null}
+      {renames.map((rename) => (
+        <Rename
+          key={rename.was}
+          rename={rename}
+          // The next look may find yet another name.
+          isOff={isReading}
+          onSay={(isRenamed) => sheet.sayRenamed(rename, isRenamed)}
+        />
+      ))}
     </div>
+  );
+}
+
+/** Asks whether a column was renamed, and says what the answer means. */
+function Rename({
+  rename: { was, is, isRenamed },
+  isOff,
+  onSay,
+}: {
+  rename: FoundRename;
+  isOff: boolean;
+  onSay: (isRenamed: boolean | null) => void;
+}) {
+  if (isRenamed === null) {
+    return (
+      <fieldset
+        disabled={isOff}
+        className="wrap-anywhere space-y-2.5 rounded-lg bg-amber-500/10 p-3 text-[13px] text-amber-900 leading-5 dark:text-amber-300"
+      >
+        <legend className="sr-only">The column “{was}”</legend>
+        <p className="font-medium">
+          “{was}” is now “{is}”. Is it the same column?
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onSay(true)}
+          >
+            Yes, it was renamed
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onSay(false)}
+          >
+            No, it is another column
+          </Button>
+        </div>
+      </fieldset>
+    );
+  }
+  return (
+    <Notice
+      isGood
+      title={
+        isRenamed
+          ? `The column “${was}” is now “${is}”.`
+          : `“${is}” is another column than “${was}”.`
+      }
+    >
+      <p>
+        {isRenamed
+          ? "Save to use the new name in every step of this workflow."
+          : `Steps that use “${was}” keep it until you choose another column there.`}{" "}
+        <button
+          type="button"
+          disabled={isOff}
+          className="cursor-pointer font-medium underline underline-offset-2"
+          onClick={() => onSay(null)}
+        >
+          Undo
+        </button>
+      </p>
+    </Notice>
   );
 }
 

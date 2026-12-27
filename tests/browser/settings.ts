@@ -104,6 +104,7 @@ export const people = [
   "rahul",
   "ravi",
   "renamed",
+  "replaced",
   "returned",
   "rohan",
   "sana",
