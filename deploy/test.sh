@@ -369,7 +369,7 @@ query z8x "WITH bakery AS (INSERT INTO workspaces (name) VALUES ('Bakery') RETUR
   INSERT INTO members (workspace_id, user_id) SELECT id, 'two' FROM bakery" >/dev/null
 printf '%s\n' two@ 1 two@example.com | ./manage.sh customer:delete >log 2>&1 || wrong "$(cat log)"
 says "Its id was" "$(cat log)"
-same "Only the other one is left" "$(query z8x "SELECT (SELECT string_agg(name, ',') FROM workspaces), (SELECT string_agg(id, ',') FROM users)")" "Workshop|one"
+same "Only the others are left" "$(query z8x "SELECT (SELECT string_agg(name, ',' ORDER BY name) FROM workspaces), (SELECT string_agg(id, ',') FROM users)")" "Test,Workshop|one"
 
 echo "Backups"
 fill BACKUP_BUCKET backups
