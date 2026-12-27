@@ -460,7 +460,7 @@ describe("adding rows under a group", () => {
     expect(google.taken()).toEqual(["read", "insert", "update", "read"]);
   });
 
-  describe("when there is no room for the second request", () => {
+  describe("when the second request has to wait", () => {
     /** Refuses it so many times, as our own limit does. */
     const refuse = (times: number, meanwhile = () => {}) => {
       let left = times;
@@ -512,6 +512,32 @@ describe("adding rows under a group", () => {
         isBusy = false;
         await vi.advanceTimersByTimeAsync(1_000);
         expect((await adding).data[0]?.rowNumber).toBe(4);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("it tries the same rows again when Google could not be reached", async () => {
+      vi.useFakeTimers();
+      try {
+        // First the writing, and then the look whether the rows have moved.
+        const lost = ["update", "read"];
+        google.intercept = ({ what }) => {
+          if (google.calls.length < 3 || what !== lost[0]) return undefined;
+          lost.shift();
+          throw new TemporaryError("Google could not be reached");
+        };
+        const adding = add(visit("RJ01", "4"));
+        await vi.advanceTimersByTimeAsync(2_000 + 4_000);
+        const { data, failed } = await adding;
+        expect(failed).toEqual([]);
+        expect(data[0]?.rowNumber).toBe(4);
+        expect(google.taken()).toEqual([
+          ...["read", "insert", "update"],
+          "read",
+          ...["read", "update"],
+        ]);
+        expect(shown().filter((row) => row === "")).toHaveLength(1);
       } finally {
         vi.useRealTimers();
       }

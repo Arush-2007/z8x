@@ -4,6 +4,7 @@ import {
   NoAnswerError,
   NodeError,
   PermanentError,
+  TemporaryError,
 } from "@z8x/core/node-format";
 import {
   eachItem,
@@ -195,7 +196,7 @@ function blocksOf(rows: Row[]): Block[] {
  * Fills the new rows. Each range begins with the row above them, which stays as
  * it is, so that the answer tells whether they are still where they were put.
  *
- * When there is no room for the request now, it waits here. The engine would run
+ * When Google is busy or cannot be reached, it waits here. The engine would run
  * the whole step again, and put in the empty rows once more.
  */
 async function fill(
@@ -228,7 +229,7 @@ async function fill(
       // Somebody had time to move the rows. Then this would write over others.
       if (tries > 1 && !(await areInPlace())) {
         throw new PermanentError(
-          "Rows moved while this step waited for its turn at Google, so its empty rows may now have other numbers",
+          "Rows moved while this step waited for Google, so its empty rows may now have other numbers",
         );
       }
       return await spreadsheet.write(parts);
@@ -236,8 +237,15 @@ async function fill(
       if (!(error instanceof NodeError) || error instanceof NoAnswerError) {
         throw error;
       }
-      if (error instanceof BusyError && tries < limits.triesPerStep) {
-        await waitFor(error.retryAfterMs);
+      // Both are certain that nothing was written.
+      const mayWorkLater =
+        error instanceof BusyError || error instanceof TemporaryError;
+      if (mayWorkLater && tries < limits.triesPerStep) {
+        await waitFor(
+          error instanceof BusyError
+            ? error.retryAfterMs
+            : FIRST_WAIT_MS * 2 ** (tries - 1),
+        );
         continue;
       }
       throw new PermanentError(
@@ -246,6 +254,9 @@ async function fill(
     }
   }
 }
+
+/** Doubled after each try that could not reach Google. */
+const FIRST_WAIT_MS = 2_000;
 
 const waitFor = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
