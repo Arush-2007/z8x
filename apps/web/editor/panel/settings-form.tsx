@@ -30,13 +30,14 @@ import {
   TimeZoneField,
   YesNoField,
 } from "./fields/simple-fields";
+import { WordsField } from "./fields/words-field";
 import {
+  asAsked,
   type Form,
   type FormValue,
   ITSELF,
   type ListItem,
   newItem,
-  placeholderOf,
   placeIn,
   type Row,
   type Setting,
@@ -63,6 +64,7 @@ type Kind = Setting["field"]["kind"];
  */
 const FIELDS = {
   text: TextField,
+  words: WordsField,
   "long-text": LongTextField,
   number: NumberField,
   "yes-no": YesNoField,
@@ -132,10 +134,7 @@ export function SettingsForm({
   const show = (setting: Setting, isSmall: boolean) => (
     <SettingField
       key={setting.name}
-      setting={{
-        ...setting,
-        field: { ...setting.field, placeholder: placeholderOf(setting, form) },
-      }}
+      setting={asAsked(setting, form)}
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}

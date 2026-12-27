@@ -262,12 +262,19 @@ export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
 const isOneOf = ({ values }: ShowWhen, value: FormValue | undefined) =>
   values.some((wanted) => String(wanted) === String(value));
 
-/** What a setting shows while it is empty, given the other answers in the form. */
-export function placeholderOf({ field }: Setting, form: Form) {
-  const special = field.placeholderWhen?.find((when) =>
-    isOneOf(when, form.values[when.setting]),
-  );
-  return special?.placeholder ?? field.placeholder;
+/** How a setting is asked for, given the other answers in the form. */
+export function asAsked(setting: Setting, form: Form): Setting {
+  const { wordsWhen, placeholderWhen = [], ...field } = setting.field;
+  const isChosen = (when: ShowWhen) => isOneOf(when, form.values[when.setting]);
+  const placeholder =
+    placeholderWhen.find(isChosen)?.placeholder ?? field.placeholder;
+  return {
+    ...setting,
+    field:
+      wordsWhen && isChosen(wordsWhen)
+        ? { ...field, kind: "words", placeholder }
+        : { ...field, placeholder },
+  };
 }
 
 /** Where a message can be shown: the place of every field on the screen. */
