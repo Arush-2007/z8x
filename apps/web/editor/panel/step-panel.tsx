@@ -27,13 +27,14 @@ import { Account } from "./account";
 import {
   type Form,
   type FormProblem,
+  isSameItem,
   openForm,
   placesOf,
   problemsInForm,
   saveForm,
   sortProblems,
 } from "./form";
-import { Messages } from "./message";
+import { AllMessages, Messages, ProblemLine } from "./message";
 import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
@@ -133,9 +134,10 @@ export function StepPanel({
       now.filter(
         ({ setting }) =>
           setting !== null &&
-          !changed.some(
-            (place) => setting === place || setting.startsWith(`${place}.`),
-          ),
+          (isSameItem(form, next, setting) ||
+            !changed.some(
+              (place) => setting === place || setting.startsWith(`${place}.`),
+            )),
       ),
     );
   };
@@ -144,9 +146,20 @@ export function StepPanel({
     setProblems(found);
     requestAnimationFrame(() =>
       contentRef.current
-        ?.querySelector('[data-slot="form-message"]')
+        // The first of them, which is the list of all when there are several.
+        ?.querySelector('[data-slot^="form-message"]')
         ?.scrollIntoView({ block: "center" }),
     );
+  };
+
+  const goTo = (place: string) => {
+    const field = contentRef.current?.querySelector(
+      `[data-place="${CSS.escape(place)}"]`,
+    );
+    field?.scrollIntoView({ block: "center" });
+    field
+      ?.querySelector<HTMLElement>("input, textarea, button")
+      ?.focus({ preventScroll: true });
   };
 
   const close = () => {
@@ -205,9 +218,7 @@ export function StepPanel({
         </p>
       ) : null}
       {loginProblem ? (
-        <p role="alert" className="text-destructive text-sm">
-          {loginProblem}
-        </p>
+        <ProblemLine role="alert">{loginProblem}</ProblemLine>
       ) : null}
       <Account
         account={account}
@@ -293,6 +304,7 @@ export function StepPanel({
             // Nothing in it may make the whole panel scroll sideways.
             className="mt-4 min-w-0 space-y-8"
           >
+            <AllMessages problems={sorted} onGoTo={goTo} />
             {node.connection?.optional ? null : accountPart}
             {account?.hidesSettings ? null : (
               <>
@@ -319,9 +331,7 @@ export function StepPanel({
                 {node.connection?.optional ? accountPart : null}
                 <Messages messages={sorted.get(null) ?? []} />
                 {failure ? (
-                  <p role="alert" className="text-destructive text-sm">
-                    {failure}
-                  </p>
+                  <ProblemLine role="alert">{failure}</ProblemLine>
                 ) : null}
                 <DialogFooter className="mt-4">
                   <Button type="submit" disabled={isSaving}>

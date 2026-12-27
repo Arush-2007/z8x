@@ -6,6 +6,7 @@ import {
   asAsked,
   type Form,
   inMode,
+  isSameItem,
   type JsonValue,
   type ListItem,
   newRow,
@@ -191,6 +192,20 @@ describe("a new step", () => {
   });
 });
 
+test("a message stays while its item of a list is the same", () => {
+  const input = inputOf("gmail-send");
+  const before = open(input, { to: ["a@", "b@"], subject: "s", body: "b" });
+  const [first, second] = before.values.to as ListItem[];
+  const withTo = (to: (ListItem | undefined)[]) =>
+    ({ ...before, values: { ...before.values, to } }) as Form;
+  const after = withTo([first && { ...first }, second]);
+  expect(isSameItem(before, after, "to.0")).toBe(false);
+  expect(isSameItem(before, after, "to.1")).toBe(true);
+  expect(isSameItem(before, withTo([second]), "to.0")).toBe(false);
+  expect(isSameItem(before, before, "to.2")).toBe(false);
+  expect(isSameItem(before, before, "subject")).toBe(false);
+});
+
 describe("settings that are not shown", () => {
   const input = inputOf("http-request");
 
@@ -236,9 +251,35 @@ describe("settings that are not shown", () => {
     });
     expect(asked("has_word")).toMatchObject({
       kind: "words",
-      placeholder: "Type a word",
+      placeholder: "Type an option",
     });
-    expect(asked("after").placeholder).toBe("31 Jan 2027 or 7 days ago");
+    expect(asked("after")).toMatchObject({
+      kind: "date",
+      placeholder: "DD/MM/YYYY",
+    });
+  });
+
+  test("need at least one option, or a date that can be read", () => {
+    const input = inputOf("condition");
+    const problemsOf = (operator: string, compareTo: string) =>
+      problemsInForm(input, open(input, { value: "a", operator, compareTo }));
+    expect(problemsOf("has_word", " , ")).toEqual([
+      { setting: "compareTo", message: "Add at least one option." },
+    ]);
+    expect(problemsOf("before", "soon")).toEqual([
+      {
+        setting: "compareTo",
+        message: "Enter a valid date, such as 24/12/2026.",
+      },
+    ]);
+    for (const [operator, compareTo] of [
+      ["has_word", "intern"],
+      ["before", "in 3 days"],
+      ["after", "@<step.day>@"],
+      ["equals", ""],
+    ] as const) {
+      expect(problemsOf(operator, compareTo)).toEqual([]);
+    }
   });
 
   test("a setting that has no field at all is kept", () => {

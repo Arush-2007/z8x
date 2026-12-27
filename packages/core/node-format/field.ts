@@ -11,8 +11,11 @@ export type Field = FieldKind & {
   /** Placeholders for some values of another setting, in place of the one above. */
   placeholderWhen?: (ShowWhen & { placeholder: string })[];
   showWhen?: ShowWhen;
-  /** Asks for several words instead, for some values of another setting. */
-  wordsWhen?: ShowWhen;
+  /**
+   * Asks in another way for some values of another setting. What is saved stays a
+   * text, but it cannot be left empty then.
+   */
+  kindWhen?: (ShowWhen & { kind: "words" | "date" })[];
   /**
    * A heading that starts folded, such as “Restraints”. Settings with the same
    * heading are shown together, in the place of the first one.
@@ -26,6 +29,8 @@ type FieldKind =
         | "text"
         /** Several words in one text, with commas between them. */
         | "words"
+        /** A day, as `readDate` reads it, or a reference to one. */
+        | "date"
         | "long-text"
         | "number"
         | "yes-no"

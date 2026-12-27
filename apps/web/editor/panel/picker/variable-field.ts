@@ -101,3 +101,22 @@ export function splitReferences(value: string): FieldSegment[] {
 
 export const hasReference = (value: string): boolean =>
   splitReferences(value).some(({ isReference }) => isReference);
+
+/** The last part of a reference that says something, such as `name`. */
+function shortReference(written: string): string {
+  const parts = written
+    .slice(PICKER_TRIGGER.length, -PICKER_TRIGGER.length)
+    // A name may end with a dot itself, such as “Phone no.”.
+    .split(/\.(?!$)/);
+  const last = parts.at(-1) ?? written;
+  // The number of an item says nothing by itself.
+  return /^\d+$/.test(last) ? parts.slice(-2).join(".") : last;
+}
+
+/** The same, with only the names of the fields that it reads. */
+export const inShort = (segments: FieldSegment[]): FieldSegment[] =>
+  segments.map((segment) =>
+    segment.isReference
+      ? { ...segment, text: shortReference(segment.text) }
+      : segment,
+  );

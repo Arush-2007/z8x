@@ -3,23 +3,24 @@ import { flushSync } from "react-dom";
 type Control = HTMLInputElement | HTMLTextAreaElement;
 
 /**
- * Where an insert lands: the selection, or the end of the text while the person
- * is somewhere else. A field that was never clicked reports a caret at 0, which
- * would put everything before the text.
+ * Where an insert lands: the selection, or where the caret was while the person is
+ * somewhere else, such as in the picker. Nothing is written over then.
+ *
+ * @param wasUsed whether somebody was in the field before. Without that, it reports
+ *   a caret at 0, which would put everything before the text.
  */
 export function caretIn(
   control: Control | null,
   text: string,
+  wasUsed: boolean,
 ): { start: number; end: number } {
-  if (
-    control === null ||
-    document.activeElement !== control ||
-    control.selectionStart === null ||
-    control.selectionEnd === null
-  ) {
+  const { selectionStart: start, selectionEnd: end } = control ?? {};
+  if (!wasUsed || typeof start !== "number" || typeof end !== "number") {
     return { start: text.length, end: text.length };
   }
-  return { start: control.selectionStart, end: control.selectionEnd };
+  return document.activeElement === control
+    ? { start, end }
+    : { start: end, end };
 }
 
 /**

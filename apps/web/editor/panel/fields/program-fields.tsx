@@ -6,7 +6,7 @@ import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
 import { newRow, type Row, type Setting } from "../form";
-import { caretIn, writeAndFocus } from "../insert";
+import { writeAndFocus } from "../insert";
 import { Messages } from "../message";
 import { useProblems } from "../panel-context";
 import { written } from "../picker/picker-sources";
@@ -137,14 +137,12 @@ export function FormulaField(props: ProgramProps) {
   const backspace = () => {
     const display = field.controlRef.current;
     const names = props.values?.rows.map(({ name }) => name) ?? [];
-    const result = applyBackspace(value, caretIn(display, value), names);
+    const result = applyBackspace(value, field.caret(), names);
     if (result.value === value) return;
     writeAndFocus(display, () => onChange(result.value), result.caret);
   };
   const insertBracket = () =>
-    field.insert(
-      nextBracket(value, caretIn(field.controlRef.current, value).start),
-    );
+    field.insert(nextBracket(value, field.caret().start));
 
   return (
     <div className="min-w-0 space-y-4">

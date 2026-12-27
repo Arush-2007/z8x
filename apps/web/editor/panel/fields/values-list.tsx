@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import type { Row } from "../form";
+import { ProblemLine } from "../message";
 import { VariableInput } from "../picker/variable-input";
 import { isShortName } from "./short-names";
 
@@ -45,6 +46,7 @@ export function ValuesList({
           <div className="min-w-0 flex-1">
             <VariableInput
               aria-label={`Value of ${row.name}`}
+              button="small"
               className="h-8 font-mono text-xs md:text-xs"
               value={row.value}
               onChange={(value) =>
@@ -112,7 +114,9 @@ function ValueName({
         }}
       />
       {problem ? (
-        <p className="mt-1 text-destructive text-xs">{problem}</p>
+        <div className="mt-1">
+          <ProblemLine>{problem}</ProblemLine>
+        </div>
       ) : null}
     </div>
   );

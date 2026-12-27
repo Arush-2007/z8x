@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Label } from "../../../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
 import { inMode, type JsonValue, withText } from "../form";
+import { ProblemLine } from "../message";
 import { VariableTextarea } from "../picker/variable-input";
 import type { FieldProps } from "./field-props";
 import { Rows } from "./rows-field";
@@ -48,11 +49,7 @@ export function JsonField({
           <RadioGroupItem value="text" /> Text
         </Label>
       </RadioGroup>
-      {refusal ? (
-        <p role="alert" className="text-destructive text-sm">
-          {refusal}
-        </p>
-      ) : null}
+      {refusal ? <ProblemLine role="alert">{refusal}</ProblemLine> : null}
       {mode === "fields" ? (
         <Rows
           control={control}
@@ -63,6 +60,7 @@ export function JsonField({
       ) : (
         <VariableTextarea
           {...control}
+          button="wide"
           placeholder={field.placeholder}
           className="min-h-[120px] font-mono text-sm"
           value={text}

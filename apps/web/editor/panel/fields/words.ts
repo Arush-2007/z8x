@@ -8,12 +8,15 @@ export const wordsIn = (text: string): string[] =>
 export const wordsAsText = (words: string[]): string =>
   words.filter((word) => word.trim() !== "").join(", ");
 
-/** Without those that are there already. The steps ignore capital letters. */
+/** The steps ignore capital letters. */
+export const hasWord = (words: string[], word: string): boolean =>
+  words.some((one) => one.toLowerCase() === word.toLowerCase());
+
+/** Without those that are there already. */
 export function withWords(words: string[], added: string[]): string[] {
   const all = [...words];
   for (const word of added) {
-    const isNew = !all.some((w) => w.toLowerCase() === word.toLowerCase());
-    if (isNew) all.push(word);
+    if (!hasWord(all, word)) all.push(word);
   }
   return all;
 }

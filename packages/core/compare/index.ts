@@ -17,7 +17,7 @@ export const comparison = z.object({
       title: "Field",
       field: {
         kind: "text",
-        placeholder: "A fixed value, or @<HTTP_REQUEST_1.body>@",
+        placeholder: "A value or a field",
       },
     }),
   ),
@@ -46,7 +46,7 @@ export const comparison = z.object({
           names: {
             contains: "Contains",
             not_contains: "Does not contain",
-            has_word: "Contains one of these words",
+            has_word: "Contains one of",
             equals: "Equals",
             not_equals: "Does not equal",
             greater_than: "Greater than",
@@ -82,22 +82,20 @@ export const comparison = z.object({
               "after",
             ],
           },
-          wordsWhen: { setting: "operator", values: ["has_word"] },
+          kindWhen: [
+            { setting: "operator", values: ["has_word"], kind: "words" },
+            { setting: "operator", values: ["before", "after"], kind: "date" },
+          ],
           placeholderWhen: [
             {
               setting: "operator",
               values: ["has_word"],
-              placeholder: "Type a word",
+              placeholder: "Type an option",
             },
             {
               setting: "operator",
-              values: ["before"],
-              placeholder: "31 Jan 2027 or in 3 days",
-            },
-            {
-              setting: "operator",
-              values: ["after"],
-              placeholder: "31 Jan 2027 or 7 days ago",
+              values: ["before", "after"],
+              placeholder: "DD/MM/YYYY",
             },
           ],
         },

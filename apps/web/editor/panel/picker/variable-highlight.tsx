@@ -9,13 +9,16 @@ import {
   useState,
 } from "react";
 import { cn } from "../../../lib/utils";
-import { splitReferences } from "./variable-field";
+import { inShort, splitReferences } from "./variable-field";
 
 /**
  * Colours the references inside an input. A form control cannot colour a part of
  * its own text, so the text is drawn twice: the control keeps the caret and the
  * selection, with its own letters transparent, and this layer lies exactly on
  * top. Both need the same `className`, or the two drift apart.
+ *
+ * A line that is too long shows only the names of its fields, such as `name` for
+ * `@<FORM_1.responses.name>@`, until somebody is in it.
  */
 
 /**
@@ -42,18 +45,25 @@ export function VariableHighlight({
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [isShort, setIsShort] = useState(false);
 
   /** The control can scroll without any event that a caller sees. */
   const follow = useCallback(() => {
     const control = controlRef.current;
     if (!control) return;
+    // The control always holds the whole text.
+    setIsShort(
+      !isMultiline &&
+        document.activeElement !== control &&
+        control.scrollWidth > control.clientWidth,
+    );
     const next = { x: -control.scrollLeft, y: -control.scrollTop };
     setOffset((now) =>
       Math.abs(now.x - next.x) < 0.5 && Math.abs(now.y - next.y) < 0.5
         ? now
         : next,
     );
-  }, [controlRef]);
+  }, [controlRef, isMultiline]);
 
   // Before painting, so that a keystroke never shows the text out of place.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new text may scroll
@@ -64,13 +74,32 @@ export function VariableHighlight({
     const track = trackRef.current;
     if (!control || !track) return;
     control.addEventListener("scroll", follow, { passive: true });
+    control.addEventListener("focus", follow);
+    control.addEventListener("blur", follow);
     const observer = new ResizeObserver(follow);
     observer.observe(track);
     return () => {
       control.removeEventListener("scroll", follow);
+      control.removeEventListener("focus", follow);
+      control.removeEventListener("blur", follow);
       observer.disconnect();
     };
   }, [controlRef, follow]);
+
+  // A click on a short text would put the caret into the middle of a reference.
+  useEffect(() => {
+    const control = controlRef.current;
+    if (!control || !isShort) return;
+    const goToEnd = (event: Event) => {
+      event.preventDefault();
+      control.focus();
+      control.setSelectionRange(control.value.length, control.value.length);
+    };
+    control.addEventListener("mousedown", goToEnd);
+    return () => control.removeEventListener("mousedown", goToEnd);
+  }, [controlRef, isShort]);
+
+  const parts = splitReferences(value);
 
   return (
     <div
@@ -95,22 +124,29 @@ export function VariableHighlight({
               ? "whitespace-pre-wrap break-words"
               : "w-max shrink-0 whitespace-pre"
           }
-          style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+          style={
+            isShort
+              ? undefined
+              : { transform: `translate(${offset.x}px, ${offset.y}px)` }
+          }
         >
-          {splitReferences(value).map(({ text, isReference }, index) => (
-            <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: a part is only its place
-              key={index}
-              // Only colours. A bolder text would be wider than the control's.
-              className={
-                isReference
-                  ? "rounded-[3px] bg-primary/10 text-primary"
-                  : "text-foreground"
-              }
-            >
-              {text}
-            </span>
-          ))}
+          {(isShort ? inShort(parts) : parts).map(
+            ({ text, isReference }, index) => (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: a part is only its place
+                key={index}
+                // Only colours. A bolder text would be wider than the control's.
+                className={cn(
+                  isReference
+                    ? "rounded-[3px] bg-primary/10 text-primary"
+                    : "text-foreground",
+                  isReference && isShort && "px-1 py-0.5",
+                )}
+              >
+                {text}
+              </span>
+            ),
+          )}
         </div>
       </div>
     </div>

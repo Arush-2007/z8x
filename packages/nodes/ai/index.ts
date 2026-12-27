@@ -68,7 +68,7 @@ const input = z
         shown({
           title: "Operation — what should the AI do?",
           description:
-            "Describe the task in plain language. Use the { } button to insert data from previous steps.",
+            "Describe the task in plain language. Use + Field to insert data from previous steps.",
           field: {
             kind: "long-text",
             placeholder:

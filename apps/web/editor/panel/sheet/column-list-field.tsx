@@ -13,9 +13,8 @@ import {
 import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
 import { ITSELF, type ListItem, newItem, placeIn } from "../form";
-import { Messages } from "../message";
+import { Messages, ProblemLine, RED_TEXT } from "../message";
 import { usePanel } from "../panel-context";
-import { MissingNote, RED_TEXT } from "./notice";
 
 /**
  * Several columns of the chosen tab, for a list whose items are one column each.
@@ -142,12 +141,12 @@ export function ColumnListField({
       {messages.length > 0 ? (
         <Messages messages={messages} />
       ) : missing.length > 0 ? (
-        <MissingNote>
+        <ProblemLine>
           {missing.map(({ written }) => `“${written}”`).join(", ")}{" "}
           {missing.length === 1
             ? "is missing from this tab. Open the list to replace it."
             : "are missing from this tab. Open the list to replace them."}
-        </MissingNote>
+        </ProblemLine>
       ) : null}
     </div>
   );
