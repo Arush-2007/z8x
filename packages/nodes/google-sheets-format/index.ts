@@ -211,7 +211,7 @@ const input = z
     }
   })
   .describe(
-    "Set rules to colour this tab. Google Sheets keeps the colours up to date as the values change.",
+    "Set rules to colour this tab. Google Sheets keeps the colours up to date as the values change. The first row of the tab must name the columns.",
   );
 
 /**

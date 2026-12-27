@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -247,12 +248,9 @@ export function StepPanel({
     const { type, version } = node;
     const answer = await checkStep({ type, version, settings });
     if (tries.current !== thisTry) return null;
-    setIsSaving(false);
-    // A form that is inert loses the focus.
-    requestAnimationFrame(() => {
-      if (focused instanceof HTMLElement)
-        focused.focus({ preventScroll: true });
-    });
+    // A form that is inert loses the focus, and takes it back only once it is not.
+    flushSync(() => setIsSaving(false));
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     return answer;
   };
 
@@ -280,10 +278,11 @@ export function StepPanel({
     (): PanelPage => ({
       slot: pageSlot,
       footer: footerSlot,
+      isOpen: hasPage,
       setIsOpen: setHasPage,
       check: checkNow,
     }),
-    [pageSlot, footerSlot, checkNow],
+    [pageSlot, footerSlot, hasPage, checkNow],
   );
 
   const save = async (event: FormEvent) => {

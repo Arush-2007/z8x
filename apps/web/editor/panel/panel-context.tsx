@@ -28,6 +28,8 @@ export interface PanelPage {
   slot: HTMLElement | null;
   /** Beside the button that saves the step, for the same. */
   footer: HTMLElement | null;
+  /** The page is on the screen, and the settings are not. */
+  isOpen: boolean;
   setIsOpen(isOpen: boolean): void;
   /**
    * Checks the step as it is now, and shows what is wrong below `place`.
@@ -53,6 +55,7 @@ const PanelContext = createContext<Panel>({
   page: {
     slot: null,
     footer: null,
+    isOpen: false,
     setIsOpen: () => {},
     check: async () => ({ isRight: true }),
   },

@@ -112,14 +112,24 @@ export function ColourRulesField({
     const key = value[index]?.key;
     move(index, index + by);
     const isLast = index + by === (by === 1 ? value.length - 1 : 0);
-    focusOn(`${key} ${(by === 1) !== isLast ? "down" : "up"}`);
-  };
-  const focusOn = (button: string) =>
+    const button = `${key} ${(by === 1) !== isLast ? "down" : "up"}`;
     requestAnimationFrame(() =>
       listRef.current
         ?.querySelector<HTMLElement>(`[data-button="${button}"]`)
         ?.focus(),
     );
+  };
+
+  /** The rule whose page was closed, until the focus is back in the list. */
+  const closed = useRef<string | null>(null);
+  useEffect(() => {
+    if (page.isOpen || closed.current === null) return;
+    const edit = listRef.current?.querySelector<HTMLElement>(
+      `[data-button="${closed.current} edit"]`,
+    );
+    (edit ?? addButton.current)?.focus();
+    closed.current = null;
+  }, [page.isOpen, listRef]);
 
   const open = ({ key, form }: ListItem) =>
     setOpened({ key, before: form, seen });
@@ -129,13 +139,9 @@ export function ColourRulesField({
     setOpened({ key: item.key, before: null, seen });
   };
   const close = () => {
+    // After a new rule, people often add another one.
+    closed.current = opened?.before ? opened.key : "";
     setOpened(null);
-    // After the settings are on the screen again.
-    if (value.some(({ key }) => key === opened?.key && opened.before)) {
-      requestAnimationFrame(() => focusOn(`${opened?.key} edit`));
-    } else {
-      requestAnimationFrame(() => addButton.current?.focus());
-    }
   };
   const cancel = () => {
     const { key, before, seen: seenBefore } = opened ?? {};

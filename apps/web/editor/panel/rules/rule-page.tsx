@@ -25,7 +25,7 @@ import {
 import { Button } from "../../../components/ui/button";
 import { type Form, type FormValue, placeIn, settingsOf } from "../form";
 import { Messages } from "../message";
-import { useProblems } from "../panel-context";
+import { usePanel, useProblems } from "../panel-context";
 import { SettingsForm } from "../settings-form";
 import { ColourField } from "./colour-field";
 import { StylePreview } from "./previews";
@@ -76,13 +76,12 @@ export function RulePage({
     ...useProblems(placeIn(place, "textColour")),
   ];
 
-  // Only once the page is on the screen.
+  // What is not on the screen yet cannot take the focus.
+  const { isOpen } = usePanel().page;
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      pageRef.current?.querySelector("input")?.focus({ preventScroll: true }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, []);
+    if (isOpen)
+      pageRef.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   const others: DescribedSchema = Object.assign({}, schema, {
     properties: Object.fromEntries(
