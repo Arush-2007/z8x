@@ -323,12 +323,30 @@ test("a rule has several conditions, and colours only some columns", async ({
   ).toBeHidden();
   await second.getByRole("combobox", { name: "Column" }).click();
   await page.getByRole("option", { name: "Phone no." }).click();
-  await second.getByRole("combobox", { name: "Operator" }).click();
+  const value = second.getByLabel("Value", { exact: true });
+  const operator = second.getByRole("combobox", { name: "Operator" });
+  await operator.click();
+  await page.getByRole("option", { name: "Is before the date" }).click();
+  await expect(value).toHaveAttribute(
+    "placeholder",
+    "31 Jan 2027 or in 3 days",
+  );
+  await operator.click();
+  await page
+    .getByRole("option", { name: "Contains one of these words" })
+    .click();
+  // Enter adds the word, and does not save the rule.
+  await value.fill("98");
+  await value.press("Enter");
+  await value.fill("99");
+  await value.press("Enter");
+  await expect(second.getByRole("listitem")).toHaveText(["98", "99"]);
+  await operator.click();
   await page.getByRole("option", { name: "Greater than" }).click();
-  await second.getByLabel("Value", { exact: true }).fill("many");
+  await value.fill("many");
   await panel.getByRole("button", { name: "Save rule" }).click();
   await expect(second.getByText("Write a number")).toBeVisible();
-  await second.getByLabel("Value", { exact: true }).fill("5");
+  await value.fill("5");
 
   await panel
     .getByRole("button", { name: "Which columns: The whole row" })
