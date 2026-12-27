@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -143,13 +144,12 @@ export function StepPanel({
   };
 
   const refuse = (found: FormProblem[]) => {
-    setProblems(found);
-    requestAnimationFrame(() =>
-      contentRef.current
-        // The first of them, which is the list of all when there are several.
-        ?.querySelector('[data-slot^="form-message"]')
-        ?.scrollIntoView({ block: "center" }),
-    );
+    // Drawn at once, so that there is something to scroll to.
+    flushSync(() => setProblems(found));
+    contentRef.current
+      // The first of them, which is the list of all when there are several.
+      ?.querySelector('[data-slot^="form-message"]')
+      ?.scrollIntoView({ block: "center" });
   };
 
   const goTo = (place: string) => {
