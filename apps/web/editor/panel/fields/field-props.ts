@@ -15,4 +15,6 @@ export interface FieldProps<Value extends FormValue = FormValue> {
   };
   /** Inside a folded group, where everything is smaller. */
   isSmall: boolean;
+  /** Beside other fields in one row. */
+  isNarrow?: boolean;
 }

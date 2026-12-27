@@ -18,8 +18,8 @@ import {
 } from "../../../components/ui/select";
 import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
+import { Notice, RED_TEXT } from "../message";
 import { usePanel } from "../panel-context";
-import { Notice, RED_TEXT } from "./notice";
 import { useSheet } from "./sheet-context";
 
 /** Opens Google's own window for choosing a spreadsheet. */

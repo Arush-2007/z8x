@@ -152,7 +152,9 @@ test("a formula and code get the values they use by a short name", async ({
     await picker.getByRole("button", { name: /^Request body/ }).click();
   };
   const formula = panel.getByRole("textbox", { name: "Expression" });
-  const insert = panel.getByRole("button", { name: /^Insert a field/ });
+  const insert = panel.getByRole("button", {
+    name: "Insert a field from upstream nodes",
+  });
   await insert.click();
   await pickBody();
   await panel.getByRole("button", { name: "×" }).click();
@@ -399,7 +401,7 @@ test("a body is not lost by looking at it in the other way", async ({
   });
 });
 
-test("several words are added one by one, and a date gets another format", async ({
+test("several options are added one by one, and a date gets another format", async ({
   signedIn,
 }) => {
   const page = await signedIn("tagger");
@@ -428,7 +430,7 @@ test("several words are added one by one, and a date gets another format", async
   await value.pressSequentially("Intern,trainee,");
   await expect(value).toHaveValue("");
   await value.fill("graduate, ops");
-  await panel.getByRole("button", { name: "Add the word" }).click();
+  await panel.getByRole("button", { name: "Add the option" }).click();
   // Those that are there already are not added again.
   const added = ["data science", "trainee", "graduate", "ops"];
   await expect(words).toHaveText([
@@ -436,10 +438,30 @@ test("several words are added one by one, and a date gets another format", async
     "@<WEBHOOK_TRIGGER_1.body.role>@",
     ...added,
   ]);
+  await value.fill("OPS");
+  await value.press("Enter");
+  await expect(panel.getByRole("alert")).toHaveText(
+    "This option is already in the list.",
+  );
+  await value.fill("");
   await panel.getByRole("button", { name: /^Remove @</ }).click();
   await value.press("Backspace");
   await expect(words).toHaveCount(4);
-  // A field from the picker is a word as well, and what is typed is not lost.
+
+  // A click on one changes it, in its place.
+  await panel.getByRole("button", { name: "trainee", exact: true }).click();
+  await expect(value).toHaveValue("trainee");
+  await expect(value).toBeFocused();
+  await value.fill("junior");
+  await panel.getByRole("button", { name: "Update the option" }).click();
+  await expect(value).toHaveValue("");
+  await expect(words).toHaveText([
+    "intern",
+    "data science",
+    "junior",
+    "graduate",
+  ]);
+  // A field from the picker is one as well, and what is typed is not lost.
   await value.pressSequentially("@<web");
   await value.press("Enter");
   await value.press("Escape");
@@ -447,11 +469,26 @@ test("several words are added one by one, and a date gets another format", async
   await save(panel);
   expect((await savedStep(page, "is")).settings).toMatchObject({
     operator: "has_word",
-    compareTo: "intern, data science, trainee, graduate, last one",
+    compareTo: "intern, data science, junior, graduate, last one",
   });
 
-  // Another question shows the same text in an ordinary field.
+  // A long list starts with a few of them.
   await openPanel(page, "CONDITION_1");
+  await expect(panel.getByText("5 options")).toBeVisible();
+  await value.fill("a, b, c,");
+  await expect(words).toHaveCount(9);
+  await panel.getByRole("button", { name: "Show fewer" }).click();
+  await expect(words).toHaveCount(6);
+  await expect(words.last()).toHaveText("+3 more");
+  await save(panel);
+  await openPanel(page, "CONDITION_1");
+  await expect(words).toHaveCount(6);
+  await panel.getByRole("button", { name: "+3 more" }).click();
+  for (const name of ["a", "b", "c"]) {
+    await panel.getByRole("button", { name: `Remove ${name}` }).click();
+  }
+
+  // Another question shows the same text in an ordinary field.
   await expect(words).toHaveCount(5);
   await choose(panel, "Operator", "Contains");
   await expect(words).toHaveCount(0);
@@ -479,6 +516,148 @@ test("several words are added one by one, and a date gets another format", async
     dateFormat: "d month yyyy",
     dateOrder: "month-first",
   });
+});
+
+test("a date is typed, picked in the calendar, or moves with the run", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("dated");
+  // A Sunday, by the clocks of the browser.
+  await page.clock.setFixedTime(new Date("2026-12-27T12:00:00"));
+  await openPage(page, {
+    steps: [
+      aStep("hook", "webhook-trigger"),
+      aStep("is", "condition", {
+        value: "@<hook.body.day>@",
+        operator: "before",
+        compareTo: "31 Jan 2027",
+      }),
+    ],
+  });
+  const saved = async () => (await savedStep(page, "is")).settings.compareTo;
+  const panel = await openPanel(page, "CONDITION_1");
+  const value = panel.getByRole("textbox", { name: "Value" });
+  await expect(value).toHaveValue("31 Jan 2027");
+  await expect(panel.getByText("Fixed date · 31 January 2027")).toBeVisible();
+
+  await value.fill("31/02/2027");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(value).toHaveAccessibleDescription(/^Enter a valid date/);
+  await value.fill("2/3/2027");
+  await expect(panel.getByText("Fixed date · 2 March 2027")).toBeVisible();
+  await save(panel);
+  expect(await saved()).toBe("2027-03-02");
+
+  await openPanel(page, "CONDITION_1");
+  await expect(value).toHaveValue("02/03/2027");
+  const calendar = page.getByRole("dialog", { name: "Calendar" });
+  await panel.getByRole("button", { name: "Pick a date" }).click();
+  await expect(
+    calendar.getByRole("button", { name: "2 March 2027", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await calendar.getByRole("button", { name: "Previous month" }).click();
+  await expect(calendar.getByText("February 2027")).toBeVisible();
+  await calendar
+    .getByRole("button", { name: "1 February 2027", exact: true })
+    .focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(calendar).toHaveCount(0);
+  await expect(value).toHaveValue("26/01/2027");
+
+  const ago = panel.getByRole("button", { name: "7 days ago" });
+  await ago.click();
+  await expect(ago).toHaveAttribute("aria-pressed", "true");
+  await expect(value).toHaveValue("20/12/2026");
+  await expect(panel.getByText("this means 20 December 2026")).toBeVisible();
+  await save(panel);
+  expect(await saved()).toBe("7 days ago");
+
+  // Another number of days, and a field of an earlier step.
+  await openPanel(page, "CONDITION_1");
+  await expect(ago).toHaveAttribute("aria-pressed", "true");
+  await value.fill("in 10 days");
+  await expect(ago).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.getByText("this means 6 January 2027")).toBeVisible();
+  await value.fill("");
+  await panel.getByRole("button", { name: "Insert a field" }).last().click();
+  await pickerOf(page)
+    .getByRole("button", { name: /WEBHOOK/ })
+    .click();
+  await pickerOf(page)
+    .getByRole("button", { name: /^Request body/ })
+    .click();
+  await expect(value).toHaveValue("@<WEBHOOK_TRIGGER_1.body>@");
+  await save(panel);
+  expect(await saved()).toBe("@<hook.body>@");
+});
+
+test("several problems are listed at the top, and lead to their fields", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("listed");
+  await openPage(page, {
+    steps: [
+      aStep("hook", "webhook-trigger"),
+      aStep("which", "switch", {
+        cases: ["one", "two"].map((id) => ({ id, name: "" })),
+      }),
+    ],
+  });
+  const panel = await openPanel(page, "SWITCH_1");
+  await panel.getByRole("button", { name: "Save" }).click();
+  const list = panel.getByRole("alert");
+  await expect(list).toContainText(/^Fix 2 problems before saving/);
+  await expect(list).toBeInViewport();
+  await list.getByRole("button").last().click();
+  const last = panel.locator("[aria-invalid=true]").last();
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await last.fill("Paid");
+  // One that is left is only said below its field.
+  await expect(list).toBeHidden();
+  await expect(panel.getByText("Name each case")).toHaveCount(1);
+});
+
+test("a long line shows the names of its fields until somebody is in it", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("shorter");
+  const day = "@<hook.body.customer.contact.address>@";
+  await openPage(page, {
+    steps: [
+      aStep("hook", "webhook-trigger"),
+      aStep("ask", "http-request", {
+        method: "POST",
+        url: `https://example.com/${day}`,
+        headers: { short: "@<hook.id>@", long: day },
+        body: { to: day },
+      }),
+    ],
+  });
+  const panel = await openPanel(page, "HTTP_REQUEST_1");
+  const to = panel.getByLabel("Request Body: value 1");
+  const short = panel.getByText("address", { exact: true });
+  await expect(short.first()).toBeVisible();
+  const before = await short.count();
+  await to.click();
+  // The caret is at the end, and never in the middle of a reference.
+  await expect(short).toHaveCount(before - 1);
+  await page.keyboard.type("!");
+  await expect(to).toHaveValue(/address>@!$/);
+
+  // The button writes where the person was.
+  await to.press("Home");
+  await panel.getByRole("button", { name: "Insert a field" }).nth(1).click();
+  await expect(to).toBeFocused();
+  await pickerOf(page)
+    .getByRole("button", { name: /WEBHOOK/ })
+    .click();
+  await pickerOf(page)
+    .getByRole("button", { name: /^Request body/ })
+    .click();
+  await expect(to).toHaveValue(/^@<WEBHOOK_TRIGGER_1\.body>@@<.*!$/);
 });
 
 test("a schedule shows the time that it saves", async ({ signedIn }) => {

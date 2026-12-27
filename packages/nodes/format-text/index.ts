@@ -60,8 +60,6 @@ const input = z
     text: z.string("Write a text").meta(
       shown({
         title: "Text",
-        description:
-          "Type a text, or insert a reference to a previous node with the { } button.",
         field: {
           kind: "long-text",
           placeholder: "Hello @<GOOGLE_FORM_1.responses.Name>@",

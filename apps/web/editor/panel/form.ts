@@ -2,6 +2,9 @@ import type { Json, JsonObject } from "@z8x/core/contracts";
 import type { DescribedSchema, Field, ShowWhen } from "@z8x/core/node-format";
 import { asText, withStepIds, withStepNames } from "@z8x/core/references";
 
+import { isDateValue } from "./fields/date-text";
+import { wordsIn } from "./fields/words";
+
 /** One line of a name-and-value field. */
 export interface Row {
   key: string;
@@ -266,16 +269,14 @@ const isOneOf = ({ values }: ShowWhen, value: FormValue | undefined) =>
 
 /** How a setting is asked for, given the other answers in the form. */
 export function asAsked(setting: Setting, form: Form): Setting {
-  const { wordsWhen, placeholderWhen = [], ...field } = setting.field;
+  const { kindWhen = [], placeholderWhen = [], ...field } = setting.field;
   const isChosen = (when: ShowWhen) => isOneOf(when, form.values[when.setting]);
   const placeholder =
     placeholderWhen.find(isChosen)?.placeholder ?? field.placeholder;
+  const kind = kindWhen.find(isChosen)?.kind;
   return {
     ...setting,
-    field:
-      wordsWhen && isChosen(wordsWhen)
-        ? { ...field, kind: "words", placeholder }
-        : { ...field, placeholder },
+    field: kind ? { ...field, kind, placeholder } : { ...field, placeholder },
   };
 }
 
@@ -316,6 +317,16 @@ export function sortProblems(
     if (!others.includes(message)) sorted.set(place, [...others, message]);
   }
   return sorted;
+}
+
+/** Whether a place is in an item of a list that nobody has touched since. */
+export function isSameItem(before: Form, after: Form, place: string): boolean {
+  const [name = "", index] = place.split(".");
+  const itemIn = ({ values }: Form) => {
+    const value = values[name];
+    return Array.isArray(value) ? value[Number(index)] : undefined;
+  };
+  return itemIn(before) !== undefined && itemIn(before) === itemIn(after);
 }
 
 // ------------------------------------------------------------------ Saving
@@ -422,38 +433,43 @@ export function problemsInForm(
   form: Form,
   place = "",
 ): FormProblem[] {
-  return shownSettings(schema, form).flatMap(
-    ({ name, schema: inner, field }): FormProblem[] => {
-      const setting = placeIn(place, name);
-      const value = form.values[name];
-      if (isRecordOfTexts(field)) {
-        return problemsInRows(setting, value as Row[]);
+  return shownSettings(schema, form).flatMap((shown): FormProblem[] => {
+    const { name, schema: inner, field } = asAsked(shown, form);
+    const setting = placeIn(place, name);
+    const value = form.values[name];
+    if (field.kind === "words" && wordsIn(String(value)).length === 0) {
+      return [{ setting, message: "Add at least one option." }];
+    }
+    if (field.kind === "date" && !isDateValue(String(value))) {
+      return [{ setting, message: "Enter a valid date, such as 24/12/2026." }];
+    }
+    if (isRecordOfTexts(field)) {
+      return problemsInRows(setting, value as Row[]);
+    }
+    if (field.kind === "json") {
+      const { mode, rows, text, isData } = value as JsonValue;
+      if (mode === "fields") return problemsInRows(setting, rows);
+      if (!isData || text.trim() === "") return [];
+      if (!isJson(text)) {
+        return [{ setting, message: "This is not correct JSON." }];
       }
-      if (field.kind === "json") {
-        const { mode, rows, text, isData } = value as JsonValue;
-        if (mode === "fields") return problemsInRows(setting, rows);
-        if (!isData || text.trim() === "") return [];
-        if (!isJson(text)) {
-          return [{ setting, message: "This is not correct JSON." }];
-        }
-        const rounded = roundedIn(text);
-        return rounded
-          ? [
-              {
-                setting,
-                message: `The number ${rounded} is too long and would be rounded. Put it in quotes.`,
-              },
-            ]
-          : [];
-      }
-      if (isList(field)) {
-        return (value as ListItem[]).flatMap((item, index) =>
-          problemsInForm(inner.items ?? {}, item.form, placeIn(setting, index)),
-        );
-      }
-      return [];
-    },
-  );
+      const rounded = roundedIn(text);
+      return rounded
+        ? [
+            {
+              setting,
+              message: `The number ${rounded} is too long and would be rounded. Put it in quotes.`,
+            },
+          ]
+        : [];
+    }
+    if (isList(field)) {
+      return (value as ListItem[]).flatMap((item, index) =>
+        problemsInForm(inner.items ?? {}, item.form, placeIn(setting, index)),
+      );
+    }
+    return [];
+  });
 }
 
 function problemsInRows(setting: string, rows: Row[]): FormProblem[] {

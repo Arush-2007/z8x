@@ -720,17 +720,13 @@ test("of several accounts one is chosen before the settings show", async ({
 
   await choose(panel, "Account", "asha@example.com");
   await expect(panel.getByLabel("Short text")).toBeVisible();
-  await expect(panel.getByRole("listitem")).toHaveText([
-    "Read your spreadsheets",
-  ]);
+  await expect(panel.getByRole("alert")).toContainText(
+    "Allow Guideboard to read your spreadsheets.",
+  );
   await expect(panel.getByRole("button", { name: "Allow" })).toBeVisible();
   await choose(panel, "Account", "ben@example.com");
-  await expect(
-    panel.getByText("Google no longer accepts this login."),
-  ).toBeVisible();
-  await expect(
-    panel.getByRole("button", { name: "Connect again" }),
-  ).toBeVisible();
+  await expect(panel.getByText("Google refused this connection")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Reconnect" })).toBeVisible();
   await choose(panel, "Account", "carla@example.com");
   await expect(panel.getByRole("button", { name: "Allow" })).toBeHidden();
   await save(panel);
@@ -807,7 +803,7 @@ test("an app with keys takes one in the panel, and a new one for an old one", as
   await panel.getByRole("button", { name: "Replace the key" }).click();
   await panel.getByLabel("Google key").fill("newer");
   await panel.getByRole("button", { name: "Replace the key" }).click();
-  await expect(panel.getByText("was not accepted")).toBeHidden();
+  await expect(panel.getByText("refused this key")).toBeHidden();
   await save(panel);
   expect((await savedStep(page, "lonely")).connectionId).toBe("new-one");
 });

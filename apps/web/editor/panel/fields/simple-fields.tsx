@@ -20,9 +20,11 @@ export const TextField = ({
   onChange,
   control,
   isSmall,
+  isNarrow,
 }: FieldProps<string>) => (
   <VariableInput
     {...control}
+    button={isSmall ? "small" : isNarrow ? "narrow" : "wide"}
     placeholder={setting.field.placeholder}
     className={isSmall ? SMALL : undefined}
     value={value}
@@ -38,6 +40,7 @@ export const LongTextField = ({
 }: FieldProps<string>) => (
   <VariableTextarea
     {...control}
+    button="wide"
     placeholder={setting.field.placeholder}
     className="min-h-[120px]"
     value={value}

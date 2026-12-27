@@ -1,8 +1,6 @@
 import { comparison, matches } from "@z8x/core/compare";
 import { defineNode, NodeError, shown, z } from "@z8x/core/node-format";
 
-const { value, compareTo } = comparison.shape;
-
 /** Sorts the items of a list into two branches. */
 export default defineNode({
   type: "condition",
@@ -10,18 +8,9 @@ export default defineNode({
   name: "Condition",
   description: "Branch to True or False based on a rule",
   icon: "funnel",
-  input: comparison
-    .extend({
-      value: value.describe(
-        "The value to test. Type a fixed value, or insert a reference to a previous node with the { } button.",
-      ),
-      compareTo: compareTo.describe(
-        `Type a fixed value, or insert a reference to a previous node with the { } button. Compared as string unless both sides are valid numbers for greater/less than.`,
-      ),
-    })
-    .describe(
-      "Compare two operands and route the workflow down the True or False output. Each side can be a fixed value or a reference to a previous node's output.",
-    ),
+  input: comparison.describe(
+    "Compare two operands and route the workflow down the True or False output. Each side can be a fixed value or a reference to a previous node's output.",
+  ),
   output: z.object({ result: z.boolean().meta(shown({ title: "Result" })) }),
   dashboard: { about: "Condition" },
   sideEffect: "none",

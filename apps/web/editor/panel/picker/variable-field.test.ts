@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   applyPicked,
   hasReference,
+  inShort,
   onOneLine,
   splitReferences,
   triggerRangeBefore,
@@ -243,4 +244,16 @@ test("a line break in a name survives an input, which cannot hold one", () => {
   expect(shown).toHaveLength(reference.length);
   expect(hasReference(shown)).toBe(true);
   expect(withLineBreaks(shown)).toBe(reference);
+});
+
+test("in short, a reference is only the name of its field", () => {
+  const short = (value: string) =>
+    inShort(splitReferences(value))
+      .map(({ text, isReference }) => (isReference ? `[${text}]` : text))
+      .join("");
+  expect(short("Hi @<FORM_1.responses.Name>@, from @<CODE_1>@")).toBe(
+    "Hi [Name], from [CODE_1]",
+  );
+  expect(short("@<FORM_1.responses.Phone no.>@")).toBe("[Phone no.]");
+  expect(short("@<HOOK_1.body.items.0>@")).toBe("[items.0]");
 });

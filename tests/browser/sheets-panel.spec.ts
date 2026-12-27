@@ -66,8 +66,10 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   await expect(panel.getByText("Match the columns")).toBeHidden();
   await expect(panel.getByRole("combobox", { name: "Tab" })).toBeDisabled();
   await panel.getByRole("button", { name: "Save" }).click();
-  await expect(panel.getByText("Choose a spreadsheet")).toBeVisible();
-  await expect(panel.getByText("Choose a tab")).toBeVisible();
+  const list = panel.getByRole("alert");
+  await expect(list).toContainText("Fix 3 problems before saving");
+  await expect(panel.getByText("Choose a spreadsheet")).toHaveCount(2);
+  await expect(panel.getByText("Choose a tab")).toHaveCount(2);
 
   // Google's window belongs to another website, and keeps what is typed there.
   await spreadsheet(panel).click();
@@ -115,9 +117,11 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
 
   // Cancel brings back what was there, and the buttons do what typing does.
   await panel.getByRole("button", { name: /configure columns/ }).click();
-  await match.getByRole("button", { name: "Clear" }).click();
+  const clear = match.getByRole("button", { name: "Clear" });
+  await expect(clear).toHaveCount(2);
+  await clear.first().click();
   await expect(match.getByLabel("Name", { exact: true })).toHaveValue("");
-  await expect(match.getByRole("button", { name: "Clear" })).toHaveCount(0);
+  await expect(clear).toHaveCount(1);
   await match.getByRole("button", { name: "Insert a field" }).nth(1).click();
   await expect(match.getByLabel("Phone no.")).toBeFocused();
   await expect(pickerOf(page)).toHaveCount(1);
@@ -312,17 +316,14 @@ test("a column that is gone is reported, and so is a tab", async ({
   await expect(panel.getByRole("status")).toBeHidden();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
-    panel.getByText("The tab has no column “phone no.”."),
+    panel.getByText("The tab has no column “phone no.”.").last(),
   ).toBeVisible();
 
   // The empty field shows how a value is written for what was chosen.
   const value = panel.getByRole("textbox", { name: "Value" });
   await choose(panel, "Operator", "Is before the date");
   await value.fill("");
-  await expect(value).toHaveAttribute(
-    "placeholder",
-    "31 Jan 2027 or in 3 days",
-  );
+  await expect(value).toHaveAttribute("placeholder", "DD/MM/YYYY");
   await choose(panel, "Operator", "Equals");
   await expect(value).toHaveAttribute("placeholder", "A value or a field");
   await value.fill("98");

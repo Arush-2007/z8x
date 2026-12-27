@@ -25,7 +25,7 @@ export default defineNode({
           shown({
             title: "List",
             description:
-              "Insert a list from a previous node with the { } button. The steps after this one run once for each entry.",
+              "Use + Field to insert a list from a previous step. The steps after this one run once for each entry.",
             field: {
               kind: "long-text",
               placeholder: "@<HTTP_REQUEST_1.body.orders>@",
