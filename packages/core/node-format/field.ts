@@ -9,6 +9,8 @@ export type Field = FieldKind & {
   /** Shown in the empty field. For a list of columns, what choosing none means. */
   placeholder?: string;
   showWhen?: ShowWhen;
+  /** More help text, for some values of another setting only. */
+  helpWhen?: (ShowWhen & { text: string })[];
   /**
    * A heading that starts folded, such as “Restraints”. Settings with the same
    * heading are shown together, in the place of the first one.
@@ -100,7 +102,7 @@ export interface SeenTab {
 }
 
 /**
- * Shows a setting only while another one has one of these values. The other one
+ * Shows something only while another setting has one of these values. That one
  * is beside it: in the same item, for a setting of a list.
  */
 export interface ShowWhen {

@@ -33,6 +33,7 @@ import {
 import {
   type Form,
   type FormValue,
+  helpOf,
   ITSELF,
   type ListItem,
   newItem,
@@ -108,9 +109,10 @@ export function SettingsForm({
   place?: string;
   /**
    * Shows them beside each other and without labels, as one question. The note is
-   * below them, and the button beside what is folded.
+   * below them, and the button beside what is folded. Their help text is shown
+   * by whoever asks, in the element with `helpId`.
    */
-  question?: { note: ReactNode; button: ReactNode };
+  question?: { helpId: string; note: ReactNode; button: ReactNode };
 }) {
   const shown = untilTab(shownSettings(schema, form), form);
   const program = shown.find(({ field }) => isProgram(field.kind));
@@ -136,7 +138,8 @@ export function SettingsForm({
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
       isSmall={isSmall}
-      isLabelHidden={question !== undefined && !isSmall}
+      help={helpOf(setting, form)}
+      helpId={isSmall ? undefined : question?.helpId}
       values={
         setting === program && valuesSetting
           ? {
@@ -226,14 +229,17 @@ function SettingField({
   value,
   onChange,
   isSmall,
-  isLabelHidden,
+  help: text,
+  helpId,
   values,
 }: Omit<FieldProps, "control"> & {
-  isLabelHidden: boolean;
+  help: string;
+  /** Of a field in a question, which shows no label and no help of its own. */
+  helpId: string | undefined;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
   const id = useId();
-  const { title, description } = setting.schema;
+  const { title } = setting.schema;
   const { kind } = setting.field;
   const Field = FIELDS[kind];
   const own = useProblems(place);
@@ -244,7 +250,7 @@ function SettingField({
       ? ofValues
       : []
     : messages;
-  const help = WITH_OWN_HELP.includes(kind) ? undefined : description;
+  const help = WITH_OWN_HELP.includes(kind) ? "" : text;
 
   // The items of such a list say what they are: “Case 1”.
   const isGroupList =
@@ -257,7 +263,7 @@ function SettingField({
         className={cn(
           "data-[error=true]:text-destructive",
           isSmall && "font-normal text-xs",
-          isLabelHidden && "sr-only",
+          helpId && "sr-only",
         )}
       >
         {title}
@@ -275,7 +281,10 @@ function SettingField({
         id,
         "aria-invalid": messages.length > 0,
         "aria-describedby":
-          [help && `${id}-help`, messages.length > 0 && `${id}-messages`]
+          [
+            help && (helpId ?? `${id}-help`),
+            messages.length > 0 && `${id}-messages`,
+          ]
             .filter(Boolean)
             .join(" ") || undefined,
       }}
@@ -283,7 +292,7 @@ function SettingField({
   );
   const texts = (
     <>
-      {help ? (
+      {help && !helpId ? (
         <p
           id={`${id}-help`}
           className={cn(
@@ -521,6 +530,14 @@ function RowMatchField({
   const about = settingsOf(items).find(
     ({ field }) => field.kind === "sheet-column",
   );
+  const helpId = `${control.id}-items-help`;
+  const help = new Set(
+    value.flatMap(({ form }) =>
+      shownSettings(items, form)
+        .filter(({ field }) => field.group === undefined)
+        .flatMap((setting) => helpOf(setting, form) || []),
+    ),
+  );
   /** The name of a column that the tab no longer has. */
   const missingIn = (item: ListItem, index: number) => {
     if (!about || columns.length === 0) return null;
@@ -558,6 +575,7 @@ function RowMatchField({
               }
               place={placeIn(place, index)}
               question={{
+                helpId,
                 note: missing ? (
                   <MissingNote>
                     “{missing}” is missing from this tab. Choose its
@@ -584,6 +602,11 @@ function RowMatchField({
           </div>
         );
       })}
+      {help.size > 0 ? (
+        <p id={helpId} className="text-muted-foreground text-sm">
+          <WithBraces text={[...help].join(" ")} />
+        </p>
+      ) : null}
       <Button
         type="button"
         variant="outline"

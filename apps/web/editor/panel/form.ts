@@ -1,5 +1,5 @@
 import type { Json, JsonObject } from "@z8x/core/contracts";
-import type { DescribedSchema, Field } from "@z8x/core/node-format";
+import type { DescribedSchema, Field, ShowWhen } from "@z8x/core/node-format";
 import { asText, withStepIds, withStepNames } from "@z8x/core/references";
 
 /** One line of a name-and-value field. */
@@ -254,12 +254,22 @@ export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
     const other = settings.find(({ name }) => name === showWhen.setting);
     if (!other || asking.includes(other.name)) return true;
     const value = form.values[other.name];
-    return (
-      isShown(other, [...asking, other.name]) &&
-      showWhen.values.some((wanted) => String(wanted) === String(value))
-    );
+    return isShown(other, [...asking, other.name]) && isOneOf(showWhen, value);
   };
   return settings.filter((setting) => isShown(setting));
+}
+
+const isOneOf = ({ values }: ShowWhen, value: FormValue | undefined) =>
+  values.some((wanted) => String(wanted) === String(value));
+
+/** The help text of a setting, with what the other answers in the form ask for. */
+export function helpOf({ schema, field }: Setting, form: Form): string {
+  const extra = (field.helpWhen ?? []).filter((when) =>
+    isOneOf(when, form.values[when.setting]),
+  );
+  return [schema.description, ...extra.map(({ text }) => text)]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** Where a message can be shown: the place of every field on the screen. */

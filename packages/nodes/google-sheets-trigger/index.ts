@@ -83,7 +83,7 @@ const input = z
     reportMissing(seen, named, problems);
   })
   .describe(
-    "Looks at the tab every few minutes, and starts with every row that is new or changed since. Rows that are there now do not start the workflow.",
+    "Looks at the tab every few minutes, and starts with every row that is new or changed since. Rows that are there now do not start the workflow. The first row of the tab must name the columns.",
   );
 const output = z.object({
   ...rowFields,

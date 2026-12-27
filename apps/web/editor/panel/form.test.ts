@@ -4,6 +4,7 @@ import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
 import {
   type Form,
+  helpOf,
   inMode,
   type JsonValue,
   type ListItem,
@@ -212,6 +213,18 @@ describe("settings that are not shown", () => {
       shownSettings(chain, open(chain, settings)).map(({ name }) => name);
     expect(shown({ a: "1", b: "1" })).toEqual(["a", "b", "c"]);
     expect(shown({ a: "2", b: "1" })).toEqual(["a"]);
+  });
+
+  test("explain an answer only once it is chosen", () => {
+    const schema = inputOf("google-sheets-find").properties?.conditions?.items;
+    const value = settingsOf(schema ?? {}).find(
+      ({ name }) => name === "compareTo",
+    );
+    const help = (operator: string) =>
+      value && helpOf(value, { values: { operator }, hidden: {} });
+    expect(help("equals")).toBe("");
+    expect(help("has_word")).toMatch(/^Put a comma between several words/);
+    expect(help("before")).toMatch(/^Write a date as 2027-01-31/);
   });
 
   test("a setting that has no field at all is kept", () => {
