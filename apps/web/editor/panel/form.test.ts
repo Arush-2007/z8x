@@ -4,14 +4,15 @@ import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
 import {
   type Form,
-  helpOf,
   inMode,
   type JsonValue,
   type ListItem,
   newRow,
   openForm,
+  placeholderOf,
   placesOf,
   problemsInForm,
+  type Setting,
   saveForm,
   settingsOf,
   shownSettings,
@@ -215,16 +216,18 @@ describe("settings that are not shown", () => {
     expect(shown({ a: "2", b: "1" })).toEqual(["a"]);
   });
 
-  test("explain an answer only once it is chosen", () => {
-    const schema = inputOf("google-sheets-find").properties?.conditions?.items;
-    const value = settingsOf(schema ?? {}).find(
-      ({ name }) => name === "compareTo",
-    );
-    const help = (operator: string) =>
-      value && helpOf(value, { values: { operator }, hidden: {} });
-    expect(help("equals")).toBe("");
-    expect(help("has_word")).toMatch(/^Put a comma between several words/);
-    expect(help("before")).toMatch(/^Write a date as 2027-01-31/);
+  test("give the example that fits the other answers", () => {
+    const { compareTo } = inputOf("condition").properties ?? {};
+    const value = {
+      name: "compareTo",
+      schema: compareTo,
+      field: compareTo?.field,
+    };
+    const example = (operator: string) =>
+      placeholderOf(value as Setting, { values: { operator }, hidden: {} });
+    expect(example("equals")).toBe("A value or a field");
+    expect(example("has_word")).toBe("intern, internship");
+    expect(example("after")).toBe("31 Jan 2027 or 7 days ago");
   });
 
   test("a setting that has no field at all is kept", () => {

@@ -313,22 +313,17 @@ test("a column that is gone is reported, and so is a tab", async ({
     panel.getByText("The tab has no column “phone no.”."),
   ).toBeVisible();
 
-  // What a value can be is said where it matters, and once for all conditions.
+  // The empty field shows how a value is written for what was chosen.
   const value = panel.getByRole("textbox", { name: "Value" });
-  const help = panel.getByText("Write a date as");
-  await expect(value).toHaveAccessibleDescription("");
   await choose(panel, "Operator", "Is before the date");
-  await expect(value).toHaveAccessibleDescription(/^Write a date as/);
-  await panel.getByRole("button", { name: "Add condition" }).click();
-  await panel
-    .getByRole("group", { name: "Condition 2" })
-    .getByRole("combobox", { name: "Operator" })
-    .click();
-  await page.getByRole("option", { name: "Is after the date" }).click();
-  await expect(help).toHaveCount(1);
-  await panel.getByRole("button", { name: "Remove condition 2" }).click();
+  await value.fill("");
+  await expect(value).toHaveAttribute(
+    "placeholder",
+    "31 Jan 2027 or in 3 days",
+  );
   await choose(panel, "Operator", "Equals");
-  await expect(help).toHaveCount(0);
+  await expect(value).toHaveAttribute("placeholder", "A value or a field");
+  await value.fill("98");
 
   leads.names = ["Name", "State", "Mobile"];
   await panel.getByRole("button", { name: "Reload columns" }).click();
@@ -468,7 +463,10 @@ test("a tab that could not be read takes no values, and nobody's account", async
     values: { Status: "New" },
   });
   await openPage(page, { steps: [{ ...step, connectionId: "asha" }] });
+  // Until then the panel shows what was saved, and does not know the other tabs.
+  const read = page.waitForResponse("**/api/tables");
   const panel = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
+  await read;
   await expect(panel.getByText("3 columns")).toBeVisible();
 
   google.files = {};

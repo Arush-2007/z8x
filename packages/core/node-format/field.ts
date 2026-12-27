@@ -8,9 +8,9 @@ import type { JsonObject } from "../contracts/json";
 export type Field = FieldKind & {
   /** Shown in the empty field. For a list of columns, what choosing none means. */
   placeholder?: string;
+  /** Placeholders for some values of another setting, in place of the one above. */
+  placeholderWhen?: (ShowWhen & { placeholder: string })[];
   showWhen?: ShowWhen;
-  /** More help text, for some values of another setting only. */
-  helpWhen?: (ShowWhen & { text: string })[];
   /**
    * A heading that starts folded, such as “Restraints”. Settings with the same
    * heading are shown together, in the place of the first one.

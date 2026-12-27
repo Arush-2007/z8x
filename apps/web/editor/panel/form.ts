@@ -262,14 +262,12 @@ export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
 const isOneOf = ({ values }: ShowWhen, value: FormValue | undefined) =>
   values.some((wanted) => String(wanted) === String(value));
 
-/** The help text of a setting, with what the other answers in the form ask for. */
-export function helpOf({ schema, field }: Setting, form: Form): string {
-  const extra = (field.helpWhen ?? []).filter((when) =>
+/** What a setting shows while it is empty, given the other answers in the form. */
+export function placeholderOf({ field }: Setting, form: Form) {
+  const special = field.placeholderWhen?.find((when) =>
     isOneOf(when, form.values[when.setting]),
   );
-  return [schema.description, ...extra.map(({ text }) => text)]
-    .filter(Boolean)
-    .join(" ");
+  return special?.placeholder ?? field.placeholder;
 }
 
 /** Where a message can be shown: the place of every field on the screen. */

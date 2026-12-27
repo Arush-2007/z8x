@@ -120,8 +120,9 @@ function checkSettings(
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
       expect(properties, setting).toHaveProperty(seenSetting);
     }
-    const { showWhen, helpWhen = [] } = schema.field ?? {};
-    for (const when of showWhen ? [showWhen, ...helpWhen] : helpWhen) {
+    const { showWhen, placeholderWhen = [] } = schema.field ?? {};
+    for (const when of [showWhen, ...placeholderWhen]) {
+      if (!when) continue;
       const other = properties[when.setting];
       expect(other, `${setting}: no setting ${when.setting}`).toBeDefined();
       if (other?.enum) {

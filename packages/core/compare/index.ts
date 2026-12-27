@@ -67,7 +67,7 @@ export const comparison = z.object({
         title: "Value",
         field: {
           kind: "text",
-          placeholder: "A fixed value, or @<HTTP_REQUEST_1.body>@",
+          placeholder: "A value or a field",
           showWhen: {
             setting: "operator",
             values: [
@@ -82,16 +82,21 @@ export const comparison = z.object({
               "after",
             ],
           },
-          helpWhen: [
+          placeholderWhen: [
             {
               setting: "operator",
               values: ["has_word"],
-              text: "Put a comma between several words, such as intern, internship. One of them is enough.",
+              placeholder: "intern, internship",
             },
             {
               setting: "operator",
-              values: ["before", "after"],
-              text: "Write a date as 2027-01-31 or 31 Jan 2027, or as today, 7 days ago or in 3 days.",
+              values: ["before"],
+              placeholder: "31 Jan 2027 or in 3 days",
+            },
+            {
+              setting: "operator",
+              values: ["after"],
+              placeholder: "31 Jan 2027 or 7 days ago",
             },
           ],
         },
