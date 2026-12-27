@@ -3,6 +3,7 @@ import type { Loop, LoopContext } from "../contracts/loop";
 import type { ClaimedCheck, DueSchedule } from "../contracts/trigger-store";
 import { limitOf, limits, planOf } from "../limits";
 import { type Failure, failureOf } from "../node-format/errors";
+import { removeFilesOfDeletedRuns } from "./deleted-runs";
 import { duplicateKey } from "./duplicate-key";
 import { look } from "./look";
 import { messageOf } from "./message";
@@ -39,6 +40,9 @@ export function startTriggerLoop(context: LoopContext): Loop {
     repeat(EVERY.removeOld, "remove old rows", () => triggers.removeOld()),
     repeat(EVERY.removeOld, "remove old runs", () =>
       removeOldRuns(context.adapters, () => isStopping),
+    ),
+    repeat(EVERY.removeOld, "remove files of deleted workflows", () =>
+      removeFilesOfDeletedRuns(context.adapters, () => isStopping),
     ),
   ];
   return {
