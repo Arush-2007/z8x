@@ -150,6 +150,9 @@ test("deleting a workflow while it is being published tries again", async () => 
   const publisher = new pg.Client({ connectionString: t.databaseUrl() });
   await publisher.connect();
   onTestFinished(() => publisher.end());
+  // Whoever has waited this long looks for a deadlock, and is the one that Postgres
+  // stops. The deletion waits for one second, so it always looks first.
+  await publisher.query("SET deadlock_timeout = '30s'");
   await publisher.query("BEGIN");
   await publisher.query("SELECT 1 FROM workflows WHERE id = $1 FOR UPDATE", [
     workflowId,
@@ -165,7 +168,7 @@ test("deleting a workflow while it is being published tries again", async () => 
       WHERE datname = current_database() AND wait_event_type = 'Lock'`;
     return row?.waiting === 1;
   });
-  // Now each waits for the other. Postgres stops the one that waited longest.
+  // Now each waits for the other, and Postgres stops the deletion.
   await publisher.query("UPDATE triggers SET updated_at = now()");
   await publisher.query("COMMIT");
 
