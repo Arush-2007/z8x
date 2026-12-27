@@ -122,7 +122,13 @@ const fullSettings: Record<string, JsonObject> = {
     body: "Hi,\n@<id-1.link>@",
   },
   "google-form": {},
-  "google-sheets-add": { ...tab, values: { "Phone no.": "@<id-1.phone>@" } },
+  "google-sheets-add": {
+    ...tab,
+    position: "under-group",
+    conditions: [condition],
+    emptyRowAbove: true,
+    values: { "Phone no.": "@<id-1.phone>@" },
+  },
   "google-sheets-find": { ...tab, conditions: [condition], take: "first" },
   "google-sheets-read": tab,
   "google-sheets-trigger": {

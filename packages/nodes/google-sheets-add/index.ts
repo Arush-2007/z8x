@@ -2,52 +2,28 @@ import { columnsOf, letterOf } from "@z8x/core/columns";
 import {
   defineNode,
   type FailedItem,
-  type InputItem,
   NoAnswerError,
   NodeError,
   PermanentError,
   TemporaryError,
-  z,
 } from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
 import {
   eachGroup,
   noSuchTab,
+  tablesOf,
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange, startOf } from "../shared/google-sheets/places";
 import {
-  inValues,
-  newValues,
-  reportMissing,
-  rowFields,
-  tabSettings,
-} from "../shared/google-sheets/settings";
-import {
   GoogleRefusal,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import {
-  asRecord,
-  columnAt,
-  isBlank,
-  textOf,
-} from "../shared/google-sheets/table";
-import { asTyped } from "../shared/google-sheets/typed";
+import { asRecord, textOf } from "../shared/google-sheets/table";
+import { placeIn } from "./place";
+import { type Item, input, type Output, output, rowOf } from "./row";
 
-const input = z
-  .object({ ...tabSettings, values: newValues })
-  .superRefine(({ seen, values }, problems) =>
-    reportMissing(seen, inValues(values), problems),
-  )
-  .describe(
-    "Adds a row below the last one. The first row of the tab must name the columns, beginning in column A. A column that you leave out stays empty.",
-  );
-const output = z.object(rowFields);
-type Output = z.infer<typeof output>;
-type Item = InputItem<z.infer<typeof input>, Output>;
-
-/** Adds one row for each item. Rows for the same tab go in one request. */
+/** Adds one row for each item. Rows for the same tab go together. */
 export default defineNode({
   type: "google-sheets-add",
   version: 1,
@@ -86,12 +62,25 @@ export default defineNode({
     eachGroup(
       items,
       ({ spreadsheetId, sheetId }) => `${spreadsheetId}:${sheetId}`,
-      (group, { spreadsheetId, sheetId }) =>
-        addTo(
-          new Spreadsheet(spreadsheetId, tools.http, connection),
-          sheetId,
-          group,
-        ),
+      (group, tab) => {
+        const spreadsheet = new Spreadsheet(
+          tab.spreadsheetId,
+          tools.http,
+          connection,
+        );
+        // Google finds the bottom by itself, so nobody has to read the tab.
+        return group.every(
+          ({ input }) => input.position === "bottom" && !input.emptyRowAbove,
+        )
+          ? addTo(spreadsheet, tab.sheetId, group)
+          : placeIn(
+              spreadsheet,
+              () => tablesOf([tab], connection, tools.http),
+              tab,
+              group,
+              tools.timeZone,
+            );
+      },
     ),
 });
 
@@ -181,21 +170,4 @@ async function readNames(spreadsheet: Spreadsheet, sheetId: number) {
     );
   }
   return { title, columns: columnsOf(firstRow) };
-}
-
-/** Null for a column that the step does not name. */
-function rowOf(
-  columns: string[],
-  values: Record<string, string>,
-): (string | null)[] {
-  const row: (string | null)[] = columns.map(() => null);
-  for (const [name, value] of Object.entries(values)) {
-    if (name.trim() === "") continue;
-    row[columnAt(columns, name)] = asTyped(value);
-  }
-  // An empty row cannot be found again, and the next one would take its place.
-  if (isBlank(row.map((cell) => cell?.trim() ?? ""))) {
-    throw new PermanentError("Every value is empty, so there is no row to add");
-  }
-  return row;
 }

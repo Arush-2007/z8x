@@ -175,11 +175,17 @@ const filled: Record<
   "google-sheets-add": {
     async fill(panel) {
       await fillTab(panel);
+      await choose(panel, "Position", "Under group");
+      await choose(panel, "Column", "Status");
+      await panel.getByLabel("Value", { exact: true }).fill("New");
       await fillColumn(panel, "Phone no.", "@<WEBHOOK_TRIGGER_1.body.phone>@");
     },
     settings: {
       spreadsheetId: LEADS,
       sheetId: "0",
+      position: "under-group",
+      conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
+      emptyRowAbove: false,
       values: { "Phone no.": "@<hook.body.phone>@" },
     },
   },

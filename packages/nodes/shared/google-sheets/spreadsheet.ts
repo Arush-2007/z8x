@@ -167,6 +167,41 @@ export class Spreadsheet {
     });
   }
 
+  /**
+   * Puts in empty rows. Each `rowIndex` is counted from 0, and says where the row
+   * stands once all of them are there.
+   */
+  async insertRows(
+    sheetId: number,
+    rows: { rowIndex: number; looksLikeAbove: boolean }[],
+  ): Promise<void> {
+    await this.send({
+      method: "POST",
+      path: ":batchUpdate",
+      body: {
+        requests: [
+          // Google puts a row only above one that exists. The last row that is
+          // filled may be the last one of the tab.
+          { appendDimension: { sheetId, dimension: "ROWS", length: 1 } },
+          // From the top, so that each one finds the others above it in place.
+          ...rows
+            .toSorted((a, b) => a.rowIndex - b.rowIndex)
+            .map(({ rowIndex, looksLikeAbove }) => ({
+              insertDimension: {
+                range: {
+                  sheetId,
+                  dimension: "ROWS",
+                  startIndex: rowIndex,
+                  endIndex: rowIndex + 1,
+                },
+                inheritFromBefore: looksLikeAbove,
+              },
+            })),
+        ],
+      },
+    });
+  }
+
   /** Google wants a POST for some reads. */
   private readWith(path: string, body: Json) {
     return this.send({ method: "POST", path, body, onlyReads: true });
