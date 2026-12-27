@@ -36,3 +36,26 @@ export function findColumn(columns: readonly string[], name: string): number {
   const plain = (text: string) => text.trim().toLowerCase();
   return columns.findIndex((column) => plain(column) === plain(name));
 }
+
+/**
+ * The columns that somebody renamed, by their old names. Empty when that is not
+ * certain: every other column must still stand where it was, so that a value
+ * never goes to a column that was moved or added.
+ */
+export function renamesBetween(
+  before: readonly string[],
+  now: readonly string[],
+): Map<string, string> {
+  const kept = before.filter((name) => now.includes(name));
+  const isSure =
+    kept.length > 0 &&
+    now.length >= before.length &&
+    kept.every((name) => before.indexOf(name) === now.indexOf(name));
+  if (!isSure) return new Map();
+  return new Map(
+    before.flatMap((name, index) => {
+      const is = now[index];
+      return is === undefined || is === name ? [] : [[name, is] as const];
+    }),
+  );
+}

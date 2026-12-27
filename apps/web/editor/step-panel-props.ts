@@ -1,4 +1,4 @@
-import type { WorkflowStep } from "@z8x/core/contracts";
+import type { WorkflowDraft, WorkflowStep } from "@z8x/core/contracts";
 import type { NodeDescription } from "@z8x/core/node-format";
 import type { DraftProblem } from "@z8x/core/references";
 
@@ -15,6 +15,8 @@ export interface StepPanelProps {
   /** Changes the canvas and saves at once. Undo takes it back. */
   onSave(
     change: Pick<WorkflowStep, "name" | "settings" | "connectionId">,
+    /** What it means for the rest of the workflow. Null if it means nothing. */
+    follow?: (draft: WorkflowDraft) => WorkflowDraft | null,
   ): void;
   onClose(): void;
   /**

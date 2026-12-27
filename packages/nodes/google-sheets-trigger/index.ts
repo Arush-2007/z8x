@@ -10,6 +10,7 @@ import {
 } from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
 import { cellChange, resourceOf } from "../shared/google-sheets/places";
+import { readTable } from "../shared/google-sheets/read-table";
 import { readTabs } from "../shared/google-sheets/read-tabs";
 import {
   reportMissing,
@@ -104,6 +105,7 @@ export default defineNode({
   description: "Runs the flow when a row is added or changed",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input,
   output,
   dashboard: {

@@ -22,7 +22,8 @@ export function GoogleSheetField({
   value,
   control,
 }: FieldProps<string>) {
-  const { seen, isReading, problem, isOtherAccount, choose } = useSheet();
+  const { seen, isReading, isChoosing, problem, isOtherAccount, choose } =
+    useSheet();
   const email = usePanel().account?.chosen?.accountName;
   const name = value === "" ? "" : seen?.spreadsheet || value;
   return (
@@ -32,7 +33,7 @@ export function GoogleSheetField({
         type="button"
         variant="outline"
         aria-label={`${setting.schema.title}: ${name || "none chosen"}`}
-        disabled={isReading}
+        disabled={isChoosing}
         onClick={choose}
         className={cn(
           "h-auto min-h-9 w-full justify-between whitespace-normal rounded-xl px-3 text-left font-normal",
@@ -70,7 +71,7 @@ const OTHERS = "others";
 /** The tabs of the chosen spreadsheet, and what was found in the chosen one. */
 export function SheetTabField({ value, control }: FieldProps<string>) {
   const sheet = useSheet();
-  const { seen, tabs, isReading } = sheet;
+  const { seen, tabs, isReading, renames } = sheet;
   const chosen =
     value === "" ? [] : [{ id: value, name: seen?.tab || `Tab ${value}` }];
   // One that is gone stays in the list, or nobody would see what was chosen.
@@ -116,6 +117,21 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
           </Button>
         </div>
       )}
+      {renames.size > 0 ? (
+        <div
+          role="status"
+          className="space-y-1 break-words rounded-md border p-3 text-sm"
+        >
+          {[...renames].map(([was, is]) => (
+            <p key={was}>
+              The column “{was}” is now “{is}”.
+            </p>
+          ))}
+          <p className="text-muted-foreground">
+            Save to use the new name in every step of this workflow.
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

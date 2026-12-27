@@ -1,7 +1,7 @@
 "use client";
 
-import type { Json, JsonObject } from "@z8x/core/contracts";
-import type { DescribedSchema, SeenTab } from "@z8x/core/node-format";
+import type { TableAnswer } from "@z8x/core/contracts";
+import type { NodeDescription, SeenTab } from "@z8x/core/node-format";
 import {
   createContext,
   type ReactNode,
@@ -12,13 +12,23 @@ import {
 } from "react";
 import type { Form } from "../form";
 import { settingsOf } from "../form";
-import { GoogleRefusal } from "../google/ask";
 import { pickSpreadsheet } from "../google/picker";
 import { GoogleProblem } from "../google/problem";
 import { loadOAuth, loadPicker } from "../google/scripts";
-import { readColumns, readTabs, type Tab } from "../google/sheets";
-import { forgetToken, tokenFor } from "../google/token";
+import { tokenFor } from "../google/token";
 import { usePanel } from "../panel-context";
+import { readTable } from "../requests";
+import { missingScopes } from "../use-account";
+import {
+  renamesIn,
+  renamesSince,
+  seenIn,
+  type TableSettings,
+  tableSettingsOf,
+  withNewNames,
+} from "./follow-columns";
+
+type Tab = { id: string; name: string };
 
 /**
  * The chosen spreadsheet, for every field that belongs to it. Only this file
@@ -29,7 +39,11 @@ interface Sheet {
   seen: SeenTab | null;
   /** Null until they are read. The panel does not need them to open. */
   tabs: Tab[] | null;
+  /** Columns that somebody renamed since the step was saved, by the old names. */
+  renames: ReadonlyMap<string, string>;
   isReading: boolean;
+  /** While Google's window is open. */
+  isChoosing: boolean;
   problem: string | null;
   /** The step now uses another account than the one that chose the file. */
   isOtherAccount: boolean;
@@ -44,7 +58,9 @@ const nothing = () => {};
 const SheetContext = createContext<Sheet>({
   seen: null,
   tabs: null,
+  renames: new Map(),
   isReading: false,
+  isChoosing: false,
   problem: null,
   isOtherAccount: false,
   choose: nothing,
@@ -56,24 +72,31 @@ export const useSheet = () => use(SheetContext);
 
 const NOT_SET_UP = "Choosing a spreadsheet is not set up on this platform yet.";
 
-export function SheetProvider({
-  schema,
-  form,
-  onChange,
-  children,
-}: {
-  schema: DescribedSchema;
+interface Props {
+  node: NodeDescription;
   form: Form;
+  /** As the panel opened. */
+  opened: Form;
   onChange: (form: Form, ...changed: string[]) => void;
   children: ReactNode;
-}) {
-  const settings = settingsOf(schema);
-  const setting = settings.find(({ field }) => field.kind === "google-sheet");
-  const field = setting?.field.kind === "google-sheet" ? setting.field : null;
+}
 
+export function SheetProvider(props: Props) {
+  const names = tableSettingsOf(props.node.input);
+  return names ? <ChosenSheet {...props} names={names} /> : props.children;
+}
+
+function ChosenSheet({
+  node,
+  form,
+  opened,
+  onChange,
+  children,
+  names,
+}: Props & { names: TableSettings }) {
   const { account } = usePanel();
   const [tabs, setTabs] = useState<Tab[] | null>(null);
-  const [isReading, setIsReading] = useState(false);
+  const [doing, setDoing] = useState<"reading" | "choosing" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   /** The answers come later, when more may have been typed. */
   const latest = useRef({ form, onChange });
@@ -94,7 +117,7 @@ export function SheetProvider({
 
   const answer = account?.answer;
   const browser = answer && "login" in answer ? answer.login.browser : null;
-  const canChoose = field !== null && browser !== null;
+  const canChoose = browser !== null;
   useEffect(() => {
     if (!canChoose) return;
     // Google's window has to open right after the click. If this fails, the click
@@ -102,54 +125,62 @@ export function SheetProvider({
     Promise.all([loadOAuth(), loadPicker()]).catch(nothing);
   }, [canChoose]);
 
-  if (!setting || !field) return children;
-  const { tabSetting, seenSetting } = field;
+  const reload = useRef(nothing);
+  const chosen = account?.chosen;
+  const works =
+    chosen &&
+    !chosen.isRefused &&
+    missingScopes(account.need, chosen).length === 0;
+  const readsWith = works ? chosen.id : null;
+  // Somebody may have changed the spreadsheet since the step was saved.
+  useEffect(() => {
+    if (readsWith === null) return;
+    const timer = setTimeout(() => reload.current());
+    return () => clearTimeout(timer);
+  }, [readsWith]);
+
   const connectionId = account?.connectionId ?? "";
 
   const now = () => {
     const { values, hidden } = latest.current.form;
     return {
-      spreadsheetId: String(values[setting.name] ?? ""),
-      tabId: String(values[tabSetting] ?? ""),
-      seen: seenIn(hidden[seenSetting]),
+      spreadsheetId: String(values[names.file] ?? ""),
+      tabId: String(values[names.tab] ?? ""),
+      seen: seenIn(hidden[names.seen]),
     };
   };
-  const write = (chosen: Record<string, string>, seen: SeenTab) => {
-    const { form, onChange } = latest.current;
+  const write = (
+    chosen: Record<string, string>,
+    seen: SeenTab,
+    renames: ReadonlyMap<string, string> = new Map(),
+  ) => {
+    const { onChange } = latest.current;
+    const form = withNewNames(node.input, latest.current.form, renames);
     const next: Form = {
       values: { ...form.values, ...chosen },
       hidden: {
         ...form.hidden,
         // In the order of what is saved, or the same would count as a change.
-        [seenSetting]: { ...seenIn(form.hidden[seenSetting]), ...seen },
+        [names.seen]: { ...seenIn(form.hidden[names.seen]), ...seen },
       },
     };
     latest.current.form = next;
     // Whether a column is there decides about every setting.
-    onChange(next, ...settings.map(({ name }) => name));
+    onChange(next, ...settingsOf(node.input).map(({ name }) => name));
   };
 
-  /** Asks Google something. `isLate` tells whether anybody still waits for it. */
-  const ask = async (
-    question: (token: string, isLate: () => boolean) => Promise<void>,
+  /** Does one thing at a time. `isLate` tells whether anybody still waits. */
+  const start = async (
+    what: "reading" | "choosing",
+    work: (isLate: () => boolean) => Promise<void>,
   ) => {
     const mine = ++asked.current;
     const isLate = () => asked.current !== mine;
-    setProblem(browser ? null : NOT_SET_UP);
-    if (!browser) return;
-    setIsReading(true);
-    let token: string | null = null;
+    setProblem(null);
+    setDoing(what);
     try {
-      token = await tokenFor({
-        clientId: browser.clientId,
-        scopes: account?.need.scopes ?? [],
-        email: account?.chosen?.accountName ?? null,
-      });
-      if (token !== null && !isLate()) await question(token, isLate);
+      await work(isLate);
     } catch (error) {
-      if (token && error instanceof GoogleRefusal && error.status === 401) {
-        forgetToken(token);
-      }
       if (!(error instanceof GoogleProblem)) console.error(error);
       if (!isLate()) {
         setProblem(
@@ -159,59 +190,81 @@ export function SheetProvider({
         );
       }
     } finally {
-      if (!isLate()) setIsReading(false);
+      if (!isLate()) setDoing(null);
     }
   };
 
-  const readTab = async (
-    token: string,
-    isLate: () => boolean,
-    spreadsheet: string,
-    tab: Tab,
-  ) => {
-    const columns = await readColumns(token, now().spreadsheetId, tab);
+  /** Asks the worker, which has the saved login. Google asks nobody anything. */
+  const read = async (isLate: () => boolean) => {
+    const { spreadsheetId: file, tabId } = now();
+    if (file === "") return;
+    const { type, version } = node;
+    const found: TableAnswer = await readTable({
+      type,
+      version,
+      connectionId,
+      file,
+      tab: tabId === "" ? null : tabId,
+    });
     if (isLate()) return;
-    write(
-      { [tabSetting]: tab.id },
-      { spreadsheet, tab: tab.name, columns, connectionId },
-    );
+    if ("problem" in found) {
+      account?.readAgain();
+      throw new GoogleProblem(found.problem);
+    }
+    setTabs(found.tabs);
+    const { name: spreadsheet, tab } = found;
+    const { seen } = now();
+    if (tab) {
+      const { id, name, columns } = tab;
+      const next = { spreadsheet, tab: name, columns, connectionId };
+      // Before a tab is chosen, there is nothing that could have another name.
+      const renames = id === tabId ? renamesIn(seen, next) : undefined;
+      write({ [names.tab]: id }, next, renames);
+    } else if (tabId !== "") {
+      throw new GoogleProblem(
+        `The tab ${seen?.tab ? `“${seen.tab}” ` : ""}no longer exists. Choose another one.`,
+      );
+    }
   };
+  useEffect(() => {
+    reload.current = () => {
+      if (now().spreadsheetId !== "") void start("reading", read);
+    };
+  });
 
-  const readAll = async (token: string, isLate: () => boolean) => {
-    const { spreadsheetId, tabId } = now();
-    const { name, tabs } = await readTabs(token, spreadsheetId);
-    if (isLate()) return;
-    setTabs(tabs);
-    const only = tabs.length === 1 ? tabs[0] : undefined;
-    const tab = tabId === "" ? only : tabs.find(({ id }) => id === tabId);
-    if (tab) return readTab(token, isLate, name, tab);
-    if (tabId === "") return;
-    const gone = now().seen?.tab;
-    throw new GoogleProblem(
-      `The tab ${gone ? `“${gone}” ` : ""}no longer exists. Choose another one.`,
-    );
-  };
-
-  const seen = seenIn(form.hidden[seenSetting]);
+  const seen = seenIn(form.hidden[names.seen]);
   const sheet: Sheet = {
     seen,
     tabs,
-    isReading,
+    renames: renamesSince(opened, form, names),
+    isReading: doing !== null,
+    isChoosing: doing === "choosing",
     problem,
     isOtherAccount:
       seen !== null &&
       connectionId !== "" &&
       seen.connectionId !== connectionId,
     choose: () =>
-      ask(async (token, isLate) => {
-        if (!browser) return;
-        const file = await pickSpreadsheet(browser, token, left.current.signal);
-        if (!file || isLate()) return;
+      start("choosing", async (isLate) => {
+        if (!browser) throw new GoogleProblem(NOT_SET_UP);
+        const token = await tokenFor({
+          clientId: browser.clientId,
+          scopes: account?.need.scopes ?? [],
+          email: account?.chosen?.accountName ?? null,
+        });
+        if (isLate()) return;
+        const file =
+          token === null
+            ? null
+            : await pickSpreadsheet(browser, token, left.current.signal);
+        if (isLate()) return;
+        // The click may have come before the first look had an answer.
+        if (!file) return tabs ? undefined : read(isLate);
         const { spreadsheetId, tabId, seen } = now();
         const isSame = file.id === spreadsheetId;
         if (!isSame) setTabs(null);
         write(
-          { [setting.name]: file.id, [tabSetting]: isSame ? tabId : "" },
+          { [names.file]: file.id, [names.tab]: isSame ? tabId : "" },
           {
             tab: "",
             columns: null,
@@ -220,29 +273,24 @@ export function SheetProvider({
             connectionId,
           },
         );
-        await readAll(token, isLate);
+        await read(isLate);
       }),
     chooseTab(tab) {
       const { seen } = now();
-      const spreadsheet = seen?.spreadsheet ?? "";
       write(
-        { [tabSetting]: tab.id },
+        { [names.tab]: tab.id },
         // Whether this account can open it is known only when Google answers.
         {
           connectionId,
           ...seen,
-          spreadsheet,
+          spreadsheet: seen?.spreadsheet ?? "",
           tab: tab.name,
           columns: null,
         },
       );
-      void ask((token, isLate) => readTab(token, isLate, spreadsheet, tab));
+      void start("reading", read);
     },
-    reload: () => ask(readAll),
+    reload: () => reload.current(),
   };
   return <SheetContext value={sheet}>{children}</SheetContext>;
-}
-
-function seenIn(saved: Json | undefined): SeenTab | null {
-  return (saved as (JsonObject & SeenTab) | null | undefined) ?? null;
 }

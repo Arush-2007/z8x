@@ -186,7 +186,7 @@ function StepSettings({
       )}
       problems={problems ?? NONE}
       workflowId={workflowId}
-      onSave={(changed) => change(id, changed)}
+      onSave={(changed, follow) => change(id, changed, follow)}
       onClose={close}
       saveDraft={() => session.saver.flush()}
       returned={returned}

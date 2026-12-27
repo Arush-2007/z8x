@@ -15,6 +15,7 @@ import {
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange } from "../shared/google-sheets/places";
+import { readTable } from "../shared/google-sheets/read-table";
 import {
   type Conditions,
   rowsThatFit,
@@ -121,6 +122,7 @@ export default defineNode({
   description: "Changes a row of a Google Sheets tab",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input,
   output,
   dashboard: {

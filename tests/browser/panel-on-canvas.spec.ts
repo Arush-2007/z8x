@@ -1,6 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Database } from "@z8x/adapters/postgres";
+import { postgresTableStore } from "@z8x/adapters/postgres/tables";
 import type { WorkflowDraft } from "@z8x/core/contracts";
+import { googleChoice, LEADS, playGoogle } from "./google-page";
 import { pickerOf, save } from "./panels";
 import { addWorkflow, draftOf, expect, test } from "./setup";
 
@@ -135,6 +137,83 @@ test("a new name shows in every panel, and undo takes it back", async ({
   await expect(textOf(last)).toHaveValue("@<FORMAT_TEXT_1.text>@");
   expect(await settingsIn(database, workflowId, "last")).toEqual({
     text: "@<yes.text>@",
+  });
+});
+
+test("a renamed column is one change of the whole workflow", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("columns");
+  const { path, workflowId, workspaceId } = await addWorkflow(
+    database,
+    "columns",
+    draftOf(
+      [
+        [
+          "read",
+          "google-sheets-read",
+          "GOOGLE_SHEETS_READ_1",
+          {
+            spreadsheetId: LEADS,
+            sheetId: "0",
+            seen: {
+              spreadsheet: "Leads 2026",
+              tab: "Leads",
+              columns: ["Name", "Phone no."],
+            },
+          },
+        ],
+        [
+          "text",
+          "format-text",
+          "FORMAT_TEXT_1",
+          { text: "@<read.row.Phone no.>@" },
+        ],
+      ],
+      ["read > text"],
+    ),
+  );
+  const { id } = await database.connection.create({
+    data: {
+      workspaceId,
+      app: "google",
+      name: "asha@example.com",
+      encryptedData: Buffer.from("x"),
+      lockedKey: Buffer.from("x"),
+      masterKeyVersion: "x",
+    },
+  });
+  const choice = googleChoice("asha@example.com");
+  choice.saved = choice.saved.map((login) => ({ ...login, id }));
+  const google = await playGoogle(page, { choice });
+  // The real web app asks, and the test answers as the worker does.
+  await page.unroute("**/api/tables");
+  const tables = postgresTableStore(database);
+  await page.goto(path);
+  const panel = await open(page, "GOOGLE_SHEETS_READ_1");
+  await expect
+    .poll(async () => {
+      const [asked] = await tables.take(1);
+      if (!asked) return null;
+      const columns = ["Name", "Mobile"];
+      const tab = { id: "0", name: "Leads", columns };
+      await tables.answer(asked, { name: "Leads 2026", tabs: [tab], tab });
+      return asked;
+    })
+    .toMatchObject({ workspaceId, connectionId: id, file: LEADS, tab: "0" });
+  await expect(panel.getByRole("status")).toContainText(
+    "The column “Phone no.” is now “Mobile”.",
+  );
+  expect(google.asked.logins).toEqual([]);
+  await save(panel);
+
+  const text = () => settingsIn(database, workflowId, "text");
+  await expect.poll(text).toEqual({ text: "@<read.row.Mobile>@" });
+  await page.keyboard.press("Control+z");
+  await expect.poll(text).toEqual({ text: "@<read.row.Phone no.>@" });
+  expect(await settingsIn(database, workflowId, "read")).toMatchObject({
+    seen: { columns: ["Name", "Phone no."] },
   });
 });
 

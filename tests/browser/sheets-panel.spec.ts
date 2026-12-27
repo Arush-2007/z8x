@@ -141,14 +141,25 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
     },
   ]);
 
-  // It opens again without asking Google anything.
-  google.asked.reads = [];
+  // It opens again, and reads with the saved login. Nobody logs in again.
+  google.asked.tables = [];
   await openPanel(page, "GOOGLE_SHEETS_ADD_1");
   await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveText(
     "Asha's leads",
   );
   await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
-  expect(google.asked.reads).toEqual([]);
+  await expect
+    .poll(() => google.asked.tables)
+    .toEqual([
+      {
+        type: "google-sheets-add",
+        version: 1,
+        connectionId: "asha",
+        file: LEADS,
+        tab: "0",
+      },
+    ]);
+  expect(google.asked.logins).toHaveLength(1);
 
   // Another spreadsheet has other columns. What was filled in stays in sight.
   await pickFile(page, panel, "Bills");
@@ -172,10 +183,79 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   });
 });
 
-test("a column that was renamed in the sheet is reported when it is read again", async ({
+test("a column that was renamed in the sheet keeps its value, in every step", async ({
   signedIn,
 }) => {
   const page = await signedIn("renamed");
+  const conditions = [
+    { column: "phone no.", operator: "equals", compareTo: "98" },
+  ];
+  const google = await setUp(
+    page,
+    aStep("update", "google-sheets-update", {
+      ...chosen,
+      conditions,
+      values: { Status: "Called" },
+    }),
+    aStep("find", "google-sheets-find", { ...chosen, conditions }),
+    aStep("text", "format-text", { text: "Call @<find.row.Phone no.>@" }),
+  );
+  const leads = google.files[LEADS]?.tabs[0];
+  if (!leads) throw new Error("No tab");
+  leads.names = ["Name", "Mobile", "State"];
+  leads.title = "Leads";
+
+  // Nobody clicks anything to see it.
+  const panel = await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
+  const column = panel.getByRole("combobox", { name: "Column" });
+  const renamed = panel.getByRole("status");
+  await expect(renamed).toContainText(
+    "The column “Phone no.” is now “Mobile”.",
+  );
+  await expect(renamed).toContainText("The column “Status” is now “State”.");
+  await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveText(
+    "Leads",
+  );
+  await expect(column).toHaveText("Mobile");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "Close without saving?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await save(panel);
+  const columns = ["Name", "Mobile", "State"];
+  const settings = {
+    seen: { tab: "Leads", columns },
+    conditions: [{ column: "Mobile", compareTo: "98" }],
+  };
+  expect((await savedStep(page, "update")).settings).toMatchObject({
+    ...settings,
+    values: { State: "Called" },
+  });
+  expect((await savedStep(page, "find")).settings).toMatchObject(settings);
+  expect((await savedStep(page, "text")).settings).toMatchObject({
+    text: "Call @<find.row.Mobile>@",
+  });
+  expect(google.asked.logins).toEqual([]);
+
+  // A column that was only added is kept without a question.
+  leads.names.push("City");
+  const other = await openPanel(page, "GOOGLE_SHEETS_FIND_1");
+  await expect(other.getByText("4 columns")).toBeVisible();
+  await expect(other.getByRole("status")).toBeHidden();
+  await other.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(other).toBeHidden();
+  for (const id of ["find", "update"]) {
+    expect((await savedStep(page, id)).settings).toMatchObject({
+      seen: { columns: [...columns, "City"] },
+    });
+  }
+});
+
+test("a column that is gone is reported, and so is a tab", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("gone");
   const google = await setUp(
     page,
     aStep("update", "google-sheets-update", {
@@ -188,24 +268,23 @@ test("a column that was renamed in the sheet is reported when it is read again",
   );
   const leads = google.files[LEADS]?.tabs[0];
   if (!leads) throw new Error("No tab");
-  leads.names = ["Name", "Mobile", "State"];
-  leads.title = "Leads";
+  // Nobody can tell which of the old ones this is.
+  leads.names = ["Name", "State"];
 
   const panel = await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
   const column = panel.getByRole("combobox", { name: "Column" });
-  await expect(column).toHaveText("Phone no.");
-  await panel.getByRole("button", { name: "Reload columns" }).click();
-  await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveText(
-    "Leads",
-  );
   await expect(column).toHaveText("phone no. (not found)");
   await expect(column).toHaveAttribute("aria-invalid", "true");
   await expect(panel.getByText("Not in the tab: “Status”")).toBeVisible();
+  await expect(panel.getByRole("status")).toBeHidden();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
     panel.getByText("The tab has no column “phone no.”."),
   ).toBeVisible();
 
+  leads.names = ["Name", "State", "Mobile"];
+  await panel.getByRole("button", { name: "Reload columns" }).click();
+  await expect(panel.getByText("3 columns")).toBeVisible();
   await choose(panel, "Column", "Mobile");
   await panel.getByRole("button", { name: /configure columns/ }).click();
   const write = page.getByRole("dialog", { name: "Columns to write" });
@@ -213,19 +292,20 @@ test("a column that was renamed in the sheet is reported when it is read again",
   await write.getByRole("button", { name: "Done" }).click();
   await save(panel);
   expect((await savedStep(page, "update")).settings).toMatchObject({
-    seen: { tab: "Leads", columns: ["Name", "Mobile", "State"] },
     conditions: [{ column: "Mobile", compareTo: "98" }],
     values: { State: "Called" },
   });
 
   google.files[LEADS]?.tabs.shift();
   await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
-  await panel.getByRole("button", { name: "Reload columns" }).click();
   await expect(
-    panel.getByText("The tab “Leads” no longer exists. Choose another one."),
+    panel.getByText(
+      "The tab “Asha's leads” no longer exists. Choose another one.",
+    ),
   ).toBeVisible();
   // A name that is there twice, and one that is empty, as the steps know them.
   await choose(panel, "Tab", "Old");
+  await expect(panel.getByText("3 columns")).toBeVisible();
   await panel.getByRole("combobox", { name: "Column" }).click();
   await expect(page.getByRole("option")).toHaveText([
     "Mobile (not found)",
@@ -275,20 +355,21 @@ test("only the step's own account can choose, and each way of failing says why",
   await expect(spreadsheet(panel)).toHaveText("Leads 2026");
   // Reading the same again is no change, so nothing asks about saving it.
   await panel.getByRole("button", { name: "Reload columns" }).click();
-  await expect.poll(() => google.asked.reads.length).toBe(2);
+  await expect.poll(() => google.asked.tables.length).toBe(2);
   await expect(panel.getByText("3 columns")).toBeVisible();
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   await expect(panel).toBeHidden();
 
   await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  await expect(panel.getByText("3 columns")).toBeVisible();
+  // Google opens for an account only what was chosen with it.
+  const { [LEADS]: leads, ...others } = google.files;
+  google.files = others;
+  google.person = "ben@example.com";
   await choose(panel, "Account", "ben@example.com");
   await expect(
     panel.getByText("Another account chose this spreadsheet."),
   ).toContainText("ben@example.com");
-  google.person = "ben@example.com";
-  const { [LEADS]: leads, ...others } = google.files;
-  google.files = others;
-  await panel.getByRole("button", { name: "Reload columns" }).click();
   await expect(alert).toContainText(
     "This account cannot open the spreadsheet.",
   );
@@ -342,12 +423,11 @@ test("a tab that could not be read takes no values, and nobody's account", async
   });
   await openPage(page, { steps: [{ ...step, connectionId: "asha" }] });
   const panel = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
-  await choose(panel, "Tab", "Show all tabs…");
   await expect(panel.getByText("3 columns")).toBeVisible();
 
-  await choose(panel, "Account", "ben@example.com");
-  google.person = "ben@example.com";
   google.files = {};
+  google.person = "ben@example.com";
+  await choose(panel, "Account", "ben@example.com");
   await choose(panel, "Tab", "Old");
   await expect(panel.getByRole("alert")).toContainText(
     "This account cannot open the spreadsheet.",

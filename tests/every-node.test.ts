@@ -363,6 +363,15 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       });
     }
 
+    test("the panel can read the table that its settings name", () => {
+      const [described] = describeNodes({ all: [node], find: () => node });
+      const { properties = {} } = described?.input ?? {};
+      const needsIt = Object.values(properties).some(
+        ({ field }) => field?.kind === "google-sheet",
+      );
+      expect(node.readTable !== undefined, "add `readTable`").toBe(needsIt);
+    });
+
     if (node.connection) {
       const { app, scopes = [] } = node.connection;
       test("people can log in to its app", () => {
