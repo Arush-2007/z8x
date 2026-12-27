@@ -73,7 +73,7 @@ packages/nodes/shared/<app>   Code that several nodes of one app use. No node
 deploy                        The server: its programs, settings, deploys and backups
 scripts/list-nodes.mjs        Builds the list of nodes from the folders
 scripts/start.ts              Starts the built web app and worker on this computer
-scripts/owner                 The owner's commands for plans and payments
+scripts/owner                 The owner's commands for plans, payments and deleting a customer
 tests                         Tests that need a database or several packages
 ```
 
@@ -93,6 +93,7 @@ Other tests sit next to the code they test, as `*.test.ts`.
 | Fix formatting                                            | `npm run format`                                                 |
 | Enter a payment that a customer made by hand              | `npm run payment:add`                                            |
 | Set a plan and its end without a payment                  | `npm run plan:set`                                               |
+| Delete a customer for good, with everything they saved    | `npm run customer:delete`                                        |
 
 To see the settings panels alone, start the web app, run `WEB=http://localhost:3000 npx tsx tests/browser/panel-page.ts` and open http://localhost:3101.
 
