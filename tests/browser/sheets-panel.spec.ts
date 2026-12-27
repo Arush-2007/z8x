@@ -299,6 +299,51 @@ test("a column that was renamed in the sheet keeps its value, in every step", as
   }
 });
 
+test("reading the tab takes away only the messages that it mends", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("mended");
+  const google = await playGoogle(page);
+  const gone = "The step it reads from is gone.";
+  await openPage(page, {
+    steps: [
+      aStep("update", "google-sheets-update", {
+        ...chosen,
+        conditions: [
+          { column: "Name", operator: "equals", compareTo: "@<gone.text>@" },
+        ],
+        values: { Status: "@<gone.text>@", City: "Pune" },
+      }),
+    ],
+    problems: ["conditions.0.compareTo", "values.Status"].map((setting) => ({
+      stepId: "update",
+      setting,
+      kind: "reference",
+      message: gone,
+    })),
+  });
+  const read = page.waitForResponse("**/api/tables");
+  const panel = await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
+  await read;
+  const reload = panel.getByRole("button", { name: "Reload columns" });
+  await expect(reload).toBeEnabled();
+  await expect(panel.getByText(gone)).toHaveCount(2);
+
+  // What saving says stays as well, but for the column that is there now.
+  const value = panel.getByRole("textbox", { name: "Value" });
+  await value.fill("98");
+  await expect(panel.getByText(gone)).toHaveCount(1);
+  await choose(panel, "Column", "Status");
+  await value.fill("");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  const city = panel.getByText("The tab has no column “City”.");
+  await expect(city).toBeVisible();
+  google.files[LEADS]?.tabs[0]?.names.push("City");
+  await reload.click();
+  await expect(panel.getByText("4 columns")).toBeVisible();
+  await expect(city).toBeHidden();
+});
+
 test("a column that took the place of another gets none of its values", async ({
   signedIn,
 }) => {
