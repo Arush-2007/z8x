@@ -156,12 +156,16 @@ test("a failure leads to its path, and a run leads back to the same view", async
   await expect(steps.getByRole("tab", { selected: true })).toHaveText(
     /Delhi 7/,
   );
-  await section(page, "What went wrong")
-    .getByRole("button", { name: "Show Nagpur" })
-    .click();
-  await expect(steps.getByRole("tab", { selected: true })).toHaveText(
-    /Nagpur 1/,
-  );
+  // The button can be seen a moment before the page answers a click.
+  await expect(async () => {
+    await section(page, "What went wrong")
+      .getByRole("button", { name: "Show Nagpur" })
+      .click();
+    await expect(steps.getByRole("tab", { selected: true })).toHaveText(
+      /Nagpur 1/,
+      { timeout: 1_000 },
+    );
+  }).toPass();
   await expect(steps.getByText("Mail_Nagpur")).toBeVisible();
   // With many paths, one is found by its name.
   await steps.getByRole("button", { name: "All paths" }).click();
