@@ -315,6 +315,18 @@ test("a column that is gone is reported, and so is a tab", async ({
     panel.getByText("The tab has no column “phone no.”."),
   ).toBeVisible();
 
+  // The empty field shows how a value is written for what was chosen.
+  const value = panel.getByRole("textbox", { name: "Value" });
+  await choose(panel, "Operator", "Is before the date");
+  await value.fill("");
+  await expect(value).toHaveAttribute(
+    "placeholder",
+    "31 Jan 2027 or in 3 days",
+  );
+  await choose(panel, "Operator", "Equals");
+  await expect(value).toHaveAttribute("placeholder", "A value or a field");
+  await value.fill("98");
+
   leads.names = ["Name", "State", "Mobile"];
   await panel.getByRole("button", { name: "Reload columns" }).click();
   await expect(panel.getByText("3 columns")).toBeVisible();

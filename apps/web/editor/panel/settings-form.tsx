@@ -36,6 +36,7 @@ import {
   ITSELF,
   type ListItem,
   newItem,
+  placeholderOf,
   placeIn,
   type Row,
   type Setting,
@@ -143,7 +144,10 @@ export function SettingsForm({
   const show = (setting: Setting, isSmall: boolean) => (
     <SettingField
       key={setting.name}
-      setting={setting}
+      setting={{
+        ...setting,
+        field: { ...setting.field, placeholder: placeholderOf(setting, form) },
+      }}
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}

@@ -1,5 +1,4 @@
 import { columnsInFormula } from "@z8x/core/columns";
-import { COMPARE_TO_HELP } from "@z8x/core/compare";
 import {
   type ColourRuleSettings,
   defineNode,
@@ -48,18 +47,12 @@ const onlyFor = (rows: Rule["rows"]) => ({
 
 const { element: condition } = conditions;
 const { compareTo } = condition.shape;
-/**
- * Without the hint about earlier steps, because a rule cannot hold their values.
- * The help text stands once below all conditions, or a rule would not fit on the
- * screen.
- */
+/** Without the hint about earlier steps, because a rule cannot hold their values. */
 const conditionsOfRule = z.array(
   condition.extend({
     compareTo: compareTo.meta(
       shown({
         title: "Value",
-        // Otherwise Zod keeps the one from before.
-        description: undefined,
         field: {
           ...(compareTo.meta() as Required<Shown>).field,
           placeholder: "Value",
@@ -112,7 +105,6 @@ const rule = z.object({
   conditions: conditionsOfRule.default([]).meta(
     shown({
       title: "Match rows where…",
-      description: COMPARE_TO_HELP,
       field: { kind: "row-match", ...onlyFor("matching") },
     }),
   ),

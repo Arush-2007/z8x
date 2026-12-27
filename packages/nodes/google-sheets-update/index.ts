@@ -105,7 +105,7 @@ const input = z
     }
   })
   .describe(
-    "Writes new values into one row, and leaves its other columns as they are. Continues by Updated, or by Not found when no row fits.",
+    "Writes new values into one row, and leaves its other columns as they are. Continues by Updated, or by Not found when no row fits. The first row of the tab must name the columns.",
   );
 const output = z.object(maybeRowFields);
 type Input = z.infer<typeof input>;

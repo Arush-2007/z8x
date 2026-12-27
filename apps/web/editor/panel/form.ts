@@ -1,5 +1,5 @@
 import type { Json, JsonObject } from "@z8x/core/contracts";
-import type { DescribedSchema, Field } from "@z8x/core/node-format";
+import type { DescribedSchema, Field, ShowWhen } from "@z8x/core/node-format";
 import { asText, withStepIds, withStepNames } from "@z8x/core/references";
 
 /** One line of a name-and-value field. */
@@ -256,12 +256,20 @@ export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
     const other = settings.find(({ name }) => name === showWhen.setting);
     if (!other || asking.includes(other.name)) return true;
     const value = form.values[other.name];
-    return (
-      isShown(other, [...asking, other.name]) &&
-      showWhen.values.some((wanted) => String(wanted) === String(value))
-    );
+    return isShown(other, [...asking, other.name]) && isOneOf(showWhen, value);
   };
   return settings.filter((setting) => isShown(setting));
+}
+
+const isOneOf = ({ values }: ShowWhen, value: FormValue | undefined) =>
+  values.some((wanted) => String(wanted) === String(value));
+
+/** What a setting shows while it is empty, given the other answers in the form. */
+export function placeholderOf({ field }: Setting, form: Form) {
+  const special = field.placeholderWhen?.find((when) =>
+    isOneOf(when, form.values[when.setting]),
+  );
+  return special?.placeholder ?? field.placeholder;
 }
 
 /** Where a message can be shown: the place of every field on the screen. */

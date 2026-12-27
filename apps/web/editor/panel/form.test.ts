@@ -9,8 +9,10 @@ import {
   type ListItem,
   newRow,
   openForm,
+  placeholderOf,
   placesOf,
   problemsInForm,
+  type Setting,
   saveForm,
   settingsOf,
   shownSettings,
@@ -245,6 +247,20 @@ describe("settings that are not shown", () => {
       shownSettings(chain, open(chain, settings)).map(({ name }) => name);
     expect(shown({ a: "1", b: "1" })).toEqual(["a", "b", "c"]);
     expect(shown({ a: "2", b: "1" })).toEqual(["a"]);
+  });
+
+  test("give the example that fits the other answers", () => {
+    const { compareTo } = inputOf("condition").properties ?? {};
+    const value = {
+      name: "compareTo",
+      schema: compareTo,
+      field: compareTo?.field,
+    };
+    const example = (operator: string) =>
+      placeholderOf(value as Setting, { values: { operator }, hidden: {} });
+    expect(example("equals")).toBe("A value or a field");
+    expect(example("has_word")).toBe("intern, internship");
+    expect(example("after")).toBe("31 Jan 2027 or 7 days ago");
   });
 
   test("a setting that has no field at all is kept", () => {

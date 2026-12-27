@@ -8,6 +8,8 @@ import type { JsonObject } from "../contracts/json";
 export type Field = FieldKind & {
   /** Shown in the empty field. For a list of columns, what choosing none means. */
   placeholder?: string;
+  /** Placeholders for some values of another setting, in place of the one above. */
+  placeholderWhen?: (ShowWhen & { placeholder: string })[];
   showWhen?: ShowWhen;
   /**
    * A heading that starts folded, such as “Restraints”. Settings with the same
@@ -132,7 +134,7 @@ export interface ColourRuleSettings {
 }
 
 /**
- * Shows a setting only while another one has one of these values. The other one
+ * Shows something only while another setting has one of these values. That one
  * is beside it: in the same item, for a setting of a list.
  */
 export interface ShowWhen {
