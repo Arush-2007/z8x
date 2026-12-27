@@ -1,6 +1,7 @@
 import { defineNode, shown, z } from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
 import { eachItem, tablesOf } from "../shared/google-sheets/items";
+import { readTable } from "../shared/google-sheets/read-table";
 import { rowsThatFit } from "../shared/google-sheets/rows";
 import {
   conditions,
@@ -20,6 +21,7 @@ export default defineNode({
   description: "Finds the rows of a Google Sheets tab that fit",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input: z
     .object({
       ...tabSettings,

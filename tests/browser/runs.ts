@@ -94,6 +94,7 @@ export function startWorker(
     memory: missing,
     history: postgresHistoryStore(database),
     spreadsheets: postgresSpreadsheetStore(database),
+    tables: missing,
     emails: missing,
     emailSender: missing,
   };

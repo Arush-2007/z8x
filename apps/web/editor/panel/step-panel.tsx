@@ -21,6 +21,7 @@ import {
 } from "../../components/ui/dialog";
 import { textOfAnswer, textOfMissing } from "../../credentials/login-answers";
 import { loginAddress } from "../../credentials/requests";
+import { useEditor } from "../editor-context";
 import type { StepPanelProps } from "../step-panel-props";
 import { Account } from "./account";
 import {
@@ -37,6 +38,11 @@ import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
+import {
+  followColumns,
+  renamesSince,
+  tableSettingsOf,
+} from "./sheet/follow-columns";
 import { SheetProvider } from "./sheet/sheet-context";
 import { isTitleInput, StepTitle } from "./step-title";
 import { TriggerPart } from "./trigger";
@@ -102,10 +108,20 @@ export function StepPanel({
     () => sortProblems(problems, placesOf(node.input, form)),
     [problems, node.input, form],
   );
+  const table = useMemo(() => tableSettingsOf(node.input), [node.input]);
+  /** What the panel saw by itself is no change of the person. */
+  const typed = ({ values, hidden }: Form) => ({
+    values,
+    hidden: table ? { ...hidden, [table.seen]: null } : hidden,
+  });
   const hasChanges =
     nameProblem !== null ||
-    JSON.stringify([name, connectionId, form]) !==
-      JSON.stringify([opened.name, opened.connectionId, opened.form]);
+    JSON.stringify([name, connectionId, typed(form)]) !==
+      JSON.stringify([opened.name, opened.connectionId, typed(opened.form)]) ||
+    (table !== null && renamesSince(opened.form, form, table).size > 0);
+  const { nodeOf } = useEditor();
+  const follow: Parameters<StepPanelProps["onSave"]>[1] = (draft) =>
+    followColumns(draft, step, nodeOf);
 
   const change = (next: Form, ...changed: string[]) => {
     // The picker is beside the form, so it can still be clicked.
@@ -136,8 +152,18 @@ export function StepPanel({
   const close = () => {
     tries.current++;
     setIsSaving(false);
-    if (hasChanges) setLeavingFor("canvas");
-    else onClose();
+    if (hasChanges) return setLeavingFor("canvas");
+    const seen = table && form.hidden[table.seen];
+    if (
+      seen &&
+      JSON.stringify(seen) !== JSON.stringify(opened.form.hidden[table.seen])
+    ) {
+      // Such as a new column, which later steps can then use.
+      const { name, connectionId } = step;
+      const settings = { ...step.settings, [table.seen]: seen };
+      onSave({ name, connectionId, settings }, follow);
+    }
+    onClose();
   };
 
   const logIn = async () => {
@@ -223,11 +249,14 @@ export function StepPanel({
     });
     if ("problem" in answer) return setFailure(answer.problem);
     if (answer.problems.length > 0) return refuse(answer.problems);
-    onSave({
-      name,
-      settings,
-      connectionId: account?.connectionId ?? connectionId,
-    });
+    onSave(
+      {
+        name,
+        settings,
+        connectionId: account?.connectionId ?? connectionId,
+      },
+      follow,
+    );
     onClose();
   };
 
@@ -273,8 +302,9 @@ export function StepPanel({
                   stepId={step.id}
                 />
                 <SheetProvider
-                  schema={node.input}
+                  node={node}
                   form={form}
+                  opened={opened.form}
                   onChange={change}
                 >
                   <SettingsForm

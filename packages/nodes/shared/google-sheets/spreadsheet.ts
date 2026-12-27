@@ -78,6 +78,33 @@ export class Spreadsheet {
     });
   }
 
+  /** Its name and its tabs, without those that hold only a chart. */
+  async about(): Promise<{
+    name: string;
+    tabs: { id: string; name: string }[];
+  }> {
+    const { properties, sheets = [] } = (await this.send({
+      method: "GET",
+      path: "",
+      query: {
+        fields: "properties.title,sheets.properties(sheetId,title,sheetType)",
+      },
+    })) as {
+      properties?: { title?: string };
+      sheets?: {
+        properties?: { sheetId?: number; title?: string; sheetType?: string };
+      }[];
+    };
+    return {
+      name: properties?.title ?? "",
+      tabs: sheets.flatMap(({ properties: tab = {} }) =>
+        (tab.sheetType ?? "GRID") === "GRID"
+          ? [{ id: String(tab.sheetId ?? 0), name: tab.title ?? "" }]
+          : [],
+      ),
+    };
+  }
+
   /** Every tab, with the number of rows it has, also empty ones. */
   async tabs(): Promise<Map<number, { title: string; rowCount: number }>> {
     const answer = await this.send({
