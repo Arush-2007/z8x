@@ -206,6 +206,7 @@ const numberFormat = z.object({
         field: {
           kind: "text",
           placeholder: "e.g. km",
+          isPlain: true,
           showWhen: { setting: "showAs", values: ["unit"] },
           isHalf: true,
           summary: { text: "{}" },

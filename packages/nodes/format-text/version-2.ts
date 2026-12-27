@@ -82,7 +82,11 @@ const settings = z.object({
     .meta(
       shown({
         title: "Name",
-        field: { kind: "text", placeholder: "e.g. Vehicle number" },
+        field: {
+          kind: "text",
+          placeholder: "e.g. Vehicle number",
+          isPlain: true,
+        },
       }),
     ),
   /** Missing if nothing was typed. It may well be empty once a field is filled in. */

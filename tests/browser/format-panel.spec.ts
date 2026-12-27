@@ -328,6 +328,10 @@ test("a rule has several conditions, and colours only some columns", async ({
   const page = await signedIn("rule-columns");
   const { panel } = await setUp(page, onLeads(...RULES.slice(0, 1)));
   await panel.getByRole("button", { name: "Edit Paid" }).click();
+  await expect(panel.getByLabel("Rule name (optional)")).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Insert a field" }),
+  ).toHaveCount(0);
   await panel.getByRole("button", { name: "Add condition" }).click();
   const second = panel.getByRole("group", { name: "Condition 2" });
   await panel.getByRole("button", { name: "Save rule" }).click();
@@ -449,6 +453,10 @@ test("number formats show what Google will make of a number", async ({
   await list.getByRole("button", { name: "Done" }).click();
   await choose(second, "Show as", "Number with a unit");
   await second.getByLabel("Unit").fill("km");
+  // Neither a unit nor a rule can hold a value of an earlier step.
+  await expect(
+    panel.getByRole("button", { name: "Insert a field" }),
+  ).toHaveCount(0);
 
   const shown = panel.getByRole("region", { name: "In the sheet" });
   const result = (n: number) =>

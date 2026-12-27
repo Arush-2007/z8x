@@ -22,6 +22,8 @@ export type Field = FieldKind & {
   unusedWhen?: ShowWhen[];
   /** Stands beside the next one that is half as wide. Alone it is as wide as others. */
   isHalf?: true;
+  /** Values of earlier steps have no place in it, such as in a name. */
+  isPlain?: true;
   /** For `long-text`: it starts with one line, and grows. */
   isShort?: true;
   /**

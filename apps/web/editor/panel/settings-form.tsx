@@ -55,7 +55,7 @@ import { PagesField } from "./list/pages-field";
 import { capitalized } from "./list/summary";
 import { TryIt } from "./list/try-it";
 import { Messages, ProblemLine } from "./message";
-import { usePanel, useProblems } from "./panel-context";
+import { usePanel, useProblems, WithoutReferences } from "./panel-context";
 import { ColourField } from "./rules/colour-field";
 import { ColourRulesField } from "./rules/colour-rules-field";
 import { SheetFormulaField } from "./rules/formula-field";
@@ -348,7 +348,7 @@ function SettingField({
         {title}
       </Label>
     );
-  const field = (
+  const control = (
     <Field
       setting={setting}
       place={place}
@@ -367,6 +367,11 @@ function SettingField({
         ...(isOff && { disabled: true }),
       }}
     />
+  );
+  const field = setting.field.isPlain ? (
+    <WithoutReferences>{control}</WithoutReferences>
+  ) : (
+    control
   );
   const texts = (
     <>

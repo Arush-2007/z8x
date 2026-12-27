@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
+import { usePanel } from "../panel-context";
 import { written } from "./picker-sources";
 import { useVariableField } from "./use-variable-field";
 import { hasReference, onOneLine, withLineBreaks } from "./variable-field";
@@ -145,6 +146,7 @@ function WithButtons({
   more?: ReactNode;
   children: ReactNode;
 }) {
+  const { takesReferences } = usePanel();
   if (!button) {
     return (
       <div ref={field.fieldRef} className="grid w-full grid-cols-1">
@@ -172,28 +174,30 @@ function WithButtons({
           />
         ) : null}
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        size={
-          button === "wide"
-            ? "default"
-            : button === "narrow"
-              ? "icon-lg"
-              : "icon-sm"
-        }
-        className={cn(button === "wide" && "h-10")}
-        aria-label="Insert a field"
-        // The field keeps the focus, and with it the place of the caret.
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => {
-          field.focus();
-          field.picker.onOpenChange(true);
-        }}
-      >
-        <Plus className="size-4" />
-        {button === "wide" ? "Field" : null}
-      </Button>
+      {takesReferences ? (
+        <Button
+          type="button"
+          variant="outline"
+          size={
+            button === "wide"
+              ? "default"
+              : button === "narrow"
+                ? "icon-lg"
+                : "icon-sm"
+          }
+          className={cn(button === "wide" && "h-10")}
+          aria-label="Insert a field"
+          // The field keeps the focus, and with it the place of the caret.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            field.focus();
+            field.picker.onOpenChange(true);
+          }}
+        >
+          <Plus className="size-4" />
+          {button === "wide" ? "Field" : null}
+        </Button>
+      ) : null}
       {more}
     </div>
   );

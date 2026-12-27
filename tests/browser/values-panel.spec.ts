@@ -88,6 +88,10 @@ test("each value has one line, and its page shows what it makes", async ({
     panel.getByRole("heading", { name: "Value 2 of 3" }),
   ).toBeVisible();
   await expect(panel.getByLabel("Name", { exact: true })).toBeFocused();
+  // Beside the text, and not beside the name.
+  await expect(
+    panel.getByRole("button", { name: "Insert a field" }),
+  ).toHaveCount(1);
   await expect(
     panel.getByText("Spaces and punctuation are already left out."),
   ).toBeVisible();
