@@ -16,6 +16,12 @@ export function AuthLayout({ children }: { children: ReactNode }) {
           <BrandLogo shape="logo" height={38} />
         </Link>
         <div className="relative">{children}</div>
+        <Link
+          href="/privacy"
+          className="relative self-center text-muted-foreground text-sm underline-offset-4 hover:underline"
+        >
+          Privacy policy
+        </Link>
       </div>
     </div>
   );

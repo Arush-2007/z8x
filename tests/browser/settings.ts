@@ -98,6 +98,7 @@ export const people = [
   "quinn",
   "rahul",
   "ravi",
+  "reader",
   "renamed",
   "returned",
   "rohan",

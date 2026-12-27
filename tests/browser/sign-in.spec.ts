@@ -7,7 +7,7 @@ test("a person signs up, signs out and signs in again", async ({
   database,
 }) => {
   await forget(database, "asha");
-  await page.goto("/");
+  await page.goto("/workflows");
   await expect(page).toHaveURL("/login");
   await expect(page.getByText("Welcome back")).toBeVisible();
   // They have no keys here.

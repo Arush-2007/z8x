@@ -32,6 +32,7 @@ A workflow automation platform. Read the rules before changing anything.
 apps/web                      Next.js: the website, the editor and incoming webhooks
 apps/worker                   Starts startRunLoop, startTriggerLoop, startEmailLoop, startHistoryLoop and startSpreadsheetLoop
 apps/web/account              The Settings and Profile pages
+apps/web/site                 The home page and the privacy policy, for people who are not signed in
 apps/web/approvals            The page where a person answers what a run asks
 apps/web/components/long-text.tsx  Text that may not fit. No page cuts text in another way
 apps/web/plan                 The Plan page, and the line above every page once a plan has ended
