@@ -202,6 +202,7 @@ test("a renamed column is one change of the whole workflow", async ({
       return asked;
     })
     .toMatchObject({ workspaceId, connectionId: id, file: LEADS, tab: "0" });
+  await panel.getByRole("button", { name: "Yes, it was renamed" }).click();
   await expect(panel.getByRole("status")).toContainText(
     "The column “Phone no.” is now “Mobile”.",
   );
