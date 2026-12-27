@@ -18,6 +18,12 @@ const NUMBERS =
 /** Such as `31January2026`, whose spaces were left out before. */
 const WITHOUT_SPACES = /^(\d{1,2})(\p{L}{3,})(\d{4})(?!\d)/u;
 
+/** The comma in `31/01/2026, 10:30`. */
+const COMMA_BEFORE_TIME = /,\s*(?=\d{1,2}:\d\d)/;
+/** Such as ` 5:04:32 PM` and `, 5 pm`. It is never part of the date that is written. */
+const TIME_OF_12_HOURS =
+  /,?\s+(?:0?[1-9]|1[0-2])(?::[0-5]\d){0,2}\s?(?:am|pm|a\.m\.|p\.m\.)$/i;
+
 const month = (length: "long" | "short") =>
   new Intl.DateTimeFormat("en-US", { month: length, timeZone: "UTC" });
 const LONG = month("long");
@@ -39,6 +45,8 @@ export function formatDate(
   const written = text
     .trim()
     .replace(/\s+/g, " ")
+    .replace(TIME_OF_12_HOURS, "")
+    .replace(COMMA_BEFORE_TIME, " ")
     .replace(NUMBERS, (_, first, _separator, second, year) =>
       dateOrder === "day-first"
         ? `${year}-${second}-${first}`
