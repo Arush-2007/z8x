@@ -3,7 +3,7 @@ import { NoAnswerError, PermanentError } from "@z8x/core/node-format";
 import { checkSettings } from "@z8x/core/references";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FakeGoogle } from "./fake-google";
-import { nodeOf, run, SHEET } from "./setup";
+import { nodeOf, run, runAs, SHEET } from "./setup";
 
 const COLUMNS = ["JOB NO.", "NAME", "TOTAL AMOUNT", "PAID AMOUNT", "DISCOUNT"];
 const GREEN = "#B7E1CD";
@@ -49,6 +49,9 @@ const byHand = (background = 1): Json => ({
 
 const format = (...settings: object[]) =>
   run("google-sheets-format", google, ...settings);
+/** The same by another step. */
+const formatAs = (stepId: string, ...settings: object[]) =>
+  runAs(stepId, "google-sheets-format", google, ...settings);
 interface Kept {
   ranges: Record<string, number>[];
   booleanRule: {
@@ -93,7 +96,9 @@ describe("the rules of a tab", () => {
       bold: true,
     });
     expect(formulas()).toEqual([
-      '=AND(N("Set by Guideboard")=0,COUNTA($A2:$E2)>0,(AND($C2 > 0, $C2 - $D2 <= 0, "[NAME]" <> "")))',
+      expect.stringMatching(
+        /^=AND\(N\("Set by Guideboard, step [0-9a-f]{8}"\)=0,/,
+      ),
     ]);
   });
 
@@ -182,6 +187,43 @@ describe("the rules of a tab", () => {
     expect(await result()).toBe("changed");
     expect(rulesOf()).toHaveLength(1);
     expect(await result()).toBe("already there");
+  });
+
+  test("stay when another step sets its own", async () => {
+    // Copies of a workflow have steps with the same id at the end.
+    const [a, b] = ["workflow-1:step-1", "workflow-2:step-1"];
+    const byStep = { [a]: [fullyPaid], [b]: [paidInPart, fullyPaid] };
+    const result = async (stepId: string, rules = byStep[stepId]) =>
+      (await formatAs(stepId, { rules })).data[0]?.result;
+    google.tab(SHEET).colourRules = [byHand()];
+    expect([await result(a), await result(b)]).toEqual(["changed", "changed"]);
+    const kept = structuredClone(rulesOf());
+    expect(kept).toHaveLength(4);
+    for (const stepId of [a, b, a]) {
+      expect(await result(stepId)).toBe("already there");
+    }
+    expect(rulesOf()).toEqual(kept);
+
+    // One changes, and one takes its rules out. The others stay where they are.
+    expect(await result(b, [paidInPart])).toBe("changed");
+    expect(rulesOf()).toEqual([kept[0], kept[2], kept[3]]);
+    expect(await result(a, [])).toBe("changed");
+    expect(rulesOf()).toEqual([kept[0], kept[3]]);
+  });
+
+  test("from before they named their step belong to the first that finds them", async () => {
+    await format({ rules: [fullyPaid] });
+    const [old] = structuredClone(rulesOf());
+    const value = old?.booleanRule.condition.values?.[0];
+    if (!old || !value) throw new Error("There is no rule");
+    value.userEnteredValue = value.userEnteredValue.replace(/, step \w+/, "");
+    expect(value.userEnteredValue).toContain('"Set by Guideboard"');
+    google.tab(SHEET).colourRules = [old, byHand()] as Json[];
+
+    await format({ rules: [paidInPart] });
+    expect(formulas()).toEqual([expect.stringContaining(", step "), "by hand"]);
+    await formatAs("workflow-1:step-2", { rules: [fullyPaid] });
+    expect(rulesOf()).toHaveLength(3);
   });
 
   test("say so when somebody moved them at the same moment", async () => {

@@ -17,12 +17,13 @@ import {
   tabSettings,
 } from "../shared/google-sheets/settings";
 import {
+  type ColourRule,
   GoogleRefusal,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
 import { tableOf } from "../shared/google-sheets/table";
 import { problemOf } from "./formulas";
-import { areSame, isOurs, type Rule, ruleFor } from "./rules";
+import { areSame, hasMark, markOf, type Rule, ruleFor } from "./rules";
 
 const colour = (title: string) =>
   z
@@ -215,7 +216,7 @@ const input = z
   );
 
 /**
- * Keeps the rules of a tab as the settings say. When they are already there, it
+ * Keeps its own rules in a tab as the settings say. When they are already there, it
  * only looks, so it may stand in a workflow that runs often.
  */
 export default defineNode({
@@ -272,7 +273,12 @@ export default defineNode({
           tools.http,
           connection,
         );
-        const result = await format(spreadsheet, sheetId, rules);
+        const result = await format(
+          spreadsheet,
+          sheetId,
+          rules,
+          await markOf(tools.stepId),
+        );
         return {
           items: group.map((item) =>
             item.output({ rules: rules.length, result }),
@@ -288,6 +294,7 @@ async function format(
   spreadsheet: Spreadsheet,
   sheetId: number,
   rules: Rule[],
+  mark: string,
 ): Promise<"changed" | "already there"> {
   const [tab, [heading]] = await Promise.all([
     spreadsheet.colourRules(sheetId),
@@ -304,20 +311,21 @@ async function format(
   if (columns.length === 0 && rules.length > 0) {
     throw new PermanentError("The first row of the tab must name the columns");
   }
-  const wanted = rules.map((rule) => ruleFor(rule, { sheetId, columns }));
+  const wanted = rules.map((rule) => ruleFor(rule, { sheetId, columns }, mark));
+  const isOurs = (rule: ColourRule) => hasMark(rule, mark);
   const ours = tab.rules.flatMap((rule, place) => (isOurs(rule) ? place : []));
   const now = tab.rules.filter(isOurs);
   if (areSame(now, wanted, tab.rowCount)) return "already there";
 
   const removed = await spreadsheet.replaceColourRules(sheetId, {
     remove: ours,
-    // Above those that people made, unless somebody has moved ours.
+    // Above those of people and of other steps, unless somebody has moved ours.
     at: ours[0] ?? 0,
     add: wanted,
   });
   if (!removed.every(isOurs)) {
     throw new PermanentError(
-      "Somebody changed the rules of this tab at the same moment, and one of theirs may be gone. Look under “Conditional formatting” in Google Sheets",
+      "Somebody, or another step, changed the rules of this tab at the same moment, and one of theirs may be gone. Look under “Conditional formatting” in Google Sheets",
     );
   }
   return "changed";

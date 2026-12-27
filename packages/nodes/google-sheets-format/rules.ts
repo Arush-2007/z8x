@@ -21,20 +21,36 @@ export interface Rule extends RuleStyle {
   columns: string[];
 }
 
-/**
- * Stands in every rule that this step makes, and is always true. Google gives a
- * rule no id, so this is how the step knows its own ones again. People can read it
- * in Google Sheets.
- */
-const MARK = `N(${literal("Set by Guideboard")})=0`;
+/** Always true, and people can read it in Google Sheets. */
+const markWith = (text: string) => `N(${literal(text)})=0`;
 
-export const isOurs = ({ formula }: ColourRule) =>
-  formula?.includes(MARK) ?? false;
+/** From before a rule named its step. The first step that finds one takes it. */
+const OLD_MARK = markWith("Set by Guideboard");
+
+/**
+ * Stands in every rule that this step makes. Google gives a rule no id, so this is
+ * how the step knows its own ones again, and leaves those of other steps alone.
+ */
+export async function markOf(stepId: string): Promise<string> {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(stepId),
+  );
+  // Short, because people see it. A tab never has that many steps.
+  const short = [...new Uint8Array(hash, 0, 4)].map((byte) =>
+    byte.toString(16).padStart(2, "0"),
+  );
+  return markWith(`Set by Guideboard, step ${short.join("")}`);
+}
+
+export const hasMark = ({ formula }: ColourRule, mark: string) =>
+  formula !== null && [mark, OLD_MARK].some((one) => formula.includes(one));
 
 /** What Google should keep, for a tab with these columns. */
 export function ruleFor(
   { rows, conditions, formula, columns: chosen, ...style }: Rule,
   tab: { sheetId: number; columns: readonly string[] },
+  mark: string,
 ): ColourRule {
   const { columns } = tab;
   const questions = {
@@ -54,7 +70,7 @@ export function ruleFor(
       endColumnIndex: end,
     })),
     formula: `=AND(${[
-      MARK,
+      mark,
       ...(isHeading ? [] : [isFilled(columns)]),
       ...questions,
     ].join(",")})`,
