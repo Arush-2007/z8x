@@ -6,7 +6,7 @@ import type { JsonObject } from "../contracts/json";
  * kinds is fixed: a new kind needs one new component in the panel.
  */
 export type Field = FieldKind & {
-  /** Shown in the empty field. */
+  /** Shown in the empty field. For a list of columns, what choosing none means. */
   placeholder?: string;
   showWhen?: ShowWhen;
   /**

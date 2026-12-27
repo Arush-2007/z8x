@@ -39,6 +39,7 @@ apps/web/dashboard            The dashboard of a workflow. It reads only the lin
 apps/web/dashboard/step       The page of one step, with what a click on a line opens. No code for a single node
 apps/web/spreadsheets         The button that downloads a month, and the page that the email on the 25th opens
 apps/web/editor/panel         The settings panel of every node. No code for a single node
+apps/web/editor/panel/rules   The rules that colour a tab, and the page of one rule
 apps/web/editor/naming        The window that asks which value names each run
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results

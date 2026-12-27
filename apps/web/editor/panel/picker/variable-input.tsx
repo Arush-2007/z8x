@@ -1,6 +1,8 @@
 "use client";
 
+import { Plus, X } from "lucide-react";
 import type { ComponentProps } from "react";
+import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
@@ -20,16 +22,24 @@ type Props<Control extends "input" | "textarea"> = Omit<
 > & { value: string; onChange: (value: string) => void };
 
 /** A line of text that can hold references to earlier steps. */
-export function VariableInput(props: Props<"input">) {
-  const { onChange, className, ...others } = props;
+export function VariableInput(
+  props: Props<"input"> & {
+    /** Also shows buttons that open the picker, and that take a field out. */
+    hasButtons?: boolean;
+  },
+) {
+  const { onChange, hasButtons = false, ...others } = props;
   const value = onOneLine(props.value);
   const field = useVariableField<HTMLInputElement>({
     value,
     onChange: (text) => onChange(withLineBreaks(text)),
   });
   const isHighlighted = hasReference(value);
-  return (
-    <div ref={field.fieldRef} className="grid w-full grid-cols-1">
+  const canClear = hasButtons && isHighlighted;
+  // Room for the button. The highlight needs the same.
+  const className = cn(props.className, canClear && "pr-9");
+  const input = (
+    <>
       <Input
         autoComplete="off"
         {...others}
@@ -52,6 +62,45 @@ export function VariableInput(props: Props<"input">) {
         {...field.picker}
         onPick={(path) => field.insert(onOneLine(written(path)))}
       />
+    </>
+  );
+  if (!hasButtons) {
+    return (
+      <div ref={field.fieldRef} className="grid w-full grid-cols-1">
+        {input}
+      </div>
+    );
+  }
+  return (
+    <div ref={field.fieldRef} className="flex w-full items-center gap-2">
+      <div className="relative grid min-w-0 flex-1 grid-cols-1">
+        {input}
+        {canClear ? (
+          <button
+            type="button"
+            aria-label="Clear"
+            className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-xl text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            onClick={() => {
+              onChange("");
+              field.controlRef.current?.focus();
+            }}
+          >
+            <X className="size-4" />
+          </button>
+        ) : null}
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        aria-label="Insert a field"
+        onClick={() => {
+          field.controlRef.current?.focus();
+          field.picker.onOpenChange(true);
+        }}
+      >
+        <Plus className="size-4" />
+        Field
+      </Button>
     </div>
   );
 }

@@ -307,6 +307,62 @@ test("a rule with a missing column is marked, and can be mended", async ({
   expect((await saved(page)).rules).toEqual(RULES);
 });
 
+test("a rule has several conditions, and colours only some columns", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("rule-columns");
+  const { panel } = await setUp(page, onLeads(...RULES.slice(0, 1)));
+  await panel.getByRole("button", { name: "Edit Paid" }).click();
+  await panel.getByRole("button", { name: "Add condition" }).click();
+  const second = panel.getByRole("group", { name: "Condition 2" });
+  await panel.getByRole("button", { name: "Save rule" }).click();
+  // Said below the condition that it is about.
+  await expect(second.getByText("Choose a column")).toBeVisible();
+  await expect(
+    panel.getByRole("group", { name: "Condition 1" }).getByText("Choose a"),
+  ).toBeHidden();
+  await second.getByRole("combobox", { name: "Column" }).click();
+  await page.getByRole("option", { name: "Phone no." }).click();
+  await second.getByRole("combobox", { name: "Operator" }).click();
+  await page.getByRole("option", { name: "Greater than" }).click();
+  await second.getByLabel("Value", { exact: true }).fill("many");
+  await panel.getByRole("button", { name: "Save rule" }).click();
+  await expect(second.getByText("Write a number")).toBeVisible();
+  await second.getByLabel("Value", { exact: true }).fill("5");
+
+  await panel
+    .getByRole("button", { name: "Which columns: The whole row" })
+    .click();
+  const list = page.getByRole("dialog", { name: "Which columns" });
+  await list.getByLabel("Name").check();
+  await list.getByLabel("Status").check();
+  await list.getByRole("button", { name: "Done" }).click();
+  await expect(panel.getByText("2 of 3 columns")).toBeVisible();
+  const cells = panel.getByRole("cell");
+  await expect(cells.nth(0)).toHaveCSS(
+    "background-color",
+    "rgb(184, 227, 206)",
+  );
+  await expect(cells.nth(1)).toHaveCSS(
+    "background-color",
+    "rgb(255, 255, 255)",
+  );
+  await panel.getByRole("button", { name: "Save rule" }).click();
+  await expect(
+    panel.getByText("Status equals “Paid” and Phone no. > 5"),
+  ).toBeVisible();
+  await save(panel);
+  expect((await saved(page)).rules).toMatchObject([
+    {
+      columns: ["Name", "Status"],
+      conditions: [
+        { column: "Status", compareTo: "Paid" },
+        { column: "Phone no.", operator: "greater_than", compareTo: "5" },
+      ],
+    },
+  ]);
+});
+
 test("a column that was renamed is followed while a rule is open", async ({
   signedIn,
 }) => {

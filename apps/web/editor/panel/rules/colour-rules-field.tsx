@@ -163,7 +163,8 @@ export function ColourRulesField({
       role="group"
       {...control}
       aria-label={schema.title}
-      className="space-y-3 border-t pt-5"
+      // Below a chosen tab there is a line already.
+      className={cn("space-y-3", !seen?.tab && "border-t pt-5")}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">

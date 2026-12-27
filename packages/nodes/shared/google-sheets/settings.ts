@@ -104,7 +104,6 @@ export const conditions = z
   .meta(
     shown({
       title: "Match rows where…",
-      description: "A row must fit all of them.",
       field: { kind: "row-match" },
     }),
   );
