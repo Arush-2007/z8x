@@ -4,8 +4,11 @@ import {
   databaseUrl,
 } from "@z8x/adapters/postgres";
 
-/** The web app's queries are short, and small databases allow about 20 in all. */
-const CONNECTIONS = 4;
+/**
+ * The web app's queries are short, and small databases allow about 20 in all. Two
+ * copies of it run, and in a deploy four for a moment.
+ */
+const CONNECTIONS = 2;
 
 let connected: Database | undefined;
 

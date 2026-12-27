@@ -187,7 +187,7 @@ same "The worker does not know the keys of the website" \
 same "Only the worker can open saved logins" \
   "$(docker exec z8x-web-1 env | grep -c LOGIN_OPENING || true) $(docker exec z8x-worker-1 env | grep -c LOGIN_OPENING)" "0 1"
 
-echo "Signing in from one address"
+echo "Signing in from one address, which both web apps count together"
 sign_in() { # <made-up address>
   ask app.localhost /api/auth/sign-in/email --header 'Origin: https://app.localhost' \
     --header "X-Forwarded-For: $1" --header "X-Real-IP: $1" --header "Forwarded: for=$1" \
@@ -206,12 +206,12 @@ visit() { # <file>
 }
 visit visits &
 visitors=$!
-runs() { # <what> <version>: it is the only one that runs, with its own files
+runs() { # <what> <version>: only it runs, with two web apps and its own files
   local programs
   programs=$(docker ps --all --filter label=com.docker.compose.project=z8x --format '{{.Image}} {{.State}}' |
     grep -v ^caddy | sort | tr '\n' ' ')
   same "$1" "$(basename "$(readlink current)") $programs$(./manage.sh status | tail -n 1)" \
-    "$2 z8x-backup:$2 running z8x-web:$2 running z8x-worker:$2 running {\"ok\":true,\"problems\":[]} 200"
+    "$2 z8x-backup:$2 running z8x-web:$2 running z8x-web:$2 running z8x-worker:$2 running {\"ok\":true,\"problems\":[]} 200"
   cmp -s caddy/Caddyfile "versions/$2/caddy/Caddyfile" || wrong "Caddy has the file of another version"
 }
 release_fails() { # <what> <version> <what it says at the end> <version that runs then>
@@ -280,10 +280,19 @@ visitors=""
 same "Of $(wc -l <visits) visits, none came to it" \
   "$(grep -vxE 'page 200|webhook 404' visits | sort | uniq -c)" ""
 
+echo "A web app that hangs, beside one that works"
+hanging=$(docker inspect --format '{{.State.Pid}}' "$(cat caddy/web-1)")
+sudo kill -STOP "$hanging"
+# Caddy asks every 2 seconds, waits for 3, and believes the second time.
+sleep 12
+same "Of 40 visits, all go to the other one" \
+  "$(for _ in $(seq 40); do ask app.localhost /login --max-time 3; echo; done | sort | uniq -c | xargs)" "40 200"
+sudo kill -CONT "$hanging"
+
 echo "On a bad day"
-docker stop "$(docker ps --quiet --filter label=com.docker.compose.service=web)" >/dev/null
+docker ps --quiet --filter label=com.docker.compose.service=web | xargs docker stop >/dev/null
 ./manage.sh restart >log 2>&1 || wrong "$(details)"
-runs "A web app that somebody stopped" v1
+runs "Both web apps, after somebody stopped them" v1
 bring v11
 instead web v11 'CMD ["node", "-e", "process.exit(1)"]'
 # The old version cannot come back either.

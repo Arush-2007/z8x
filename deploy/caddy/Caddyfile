@@ -14,9 +14,15 @@
 	request_body {
 		max_size 5MB
 	}
-	# In a deploy two web apps run for a moment. `manage.sh` writes into this file
-	# which one gets the visits. Caddy reads it for every visit and every new try.
-	reverse_proxy {file./etc/caddy/web}:3000 {
+	# Two copies of the web app share the visits. `manage.sh` writes their names into
+	# these files. Caddy reads them for every visit, every new try and every check.
+	reverse_proxy {file./etc/caddy/web-1}:3000 {file./etc/caddy/web-2}:3000 {
+		# A copy that fails twice gets no visits until it answers again. Not /health,
+		# which also fails when only the worker is down.
+		health_uri /login
+		health_interval 2s
+		health_timeout 3s
+		health_fails 2
 		# A web app closes a kept connection when it likes. A webhook that Caddy sends
 		# at that moment would be lost, because Caddy cannot send it a second time.
 		transport http {

@@ -97,6 +97,20 @@ model SignInTries {
   @@map("sign_in_tries")
 }
 
+/// How often each visitor's internet address has lately asked for something of the
+/// sign-in. Better Auth writes and deletes these. They are here and not in its
+/// memory, because every copy of the web app must count the same tries.
+model VisitorRequests {
+  id          String @id
+  /// The internet address and what was asked for.
+  key         String @unique
+  count       Int
+  /// In milliseconds since 1970, as Better Auth wants it.
+  lastRequest BigInt @map("last_request")
+
+  @@map("visitor_requests")
+}
+
 // -------------------------------------------------------------- Customers
 
 model Workspace {

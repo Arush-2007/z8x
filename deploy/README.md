@@ -3,7 +3,7 @@
 One server with Ubuntu 24.04 runs everything in Docker. The host looks after the database and the bucket for files.
 
 ```
-visitors ── Caddy (HTTPS) ── web ──┐
+visitors ── Caddy (HTTPS) ── web ──┐   two copies
                              worker ├── Postgres, at the host
                              backup ┘
 worker ── bucket for large results
@@ -60,11 +60,13 @@ Actions > Deploy > Run workflow puts `main` online. The new web app answers befo
 
 1. The settings, the database, the buckets and the Caddyfile are checked. Nothing has changed until here.
 2. The tables are updated. Each change is one transaction, so one that fails leaves nothing behind, and a corrected version can be deployed at once.
-3. The new web app starts. Once it is healthy, it gets all new visits, and only then the old one stops.
+3. Two new copies of the web app start. Once both are healthy, they get all new visits, and only then the old ones stop.
 4. The new worker starts, and has to say in the database that it is alive.
 5. Caddy gets the new Caddyfile, and `/health` has to answer that all is well.
 
 If one of the steps 3 to 5 fails, the old version runs again, with its own files. What happened is in `deploys.log` on the server.
+
+Between deploys, Caddy asks both copies every 2 seconds. One that hangs or gives errors gets no visits until it answers again, which Caddy notices within about 10 seconds. Nothing restarts it: `./manage.sh status` shows it as `unhealthy`, and `./manage.sh restart` replaces both. The copies share one server, so they do not help when the server itself fails.
 
 A change of the database only adds, so the version before also works with the new tables. That is what makes `./manage.sh rollback` safe. It leaves the tables as they are, and so does `./manage.sh restart`.
 
