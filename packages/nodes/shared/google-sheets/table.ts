@@ -48,5 +48,16 @@ export const asRecord = (
 export const isBlank = (cells: readonly string[]) =>
   cells.every((cell) => cell === "");
 
-export const textOf = (value: Json | undefined): string =>
-  value === null || value === undefined ? "" : String(value);
+/** A spreadsheet keeps 15 digits. A sum may have more, such as 30.299999999999997. */
+const DIGITS = 15;
+
+export function textOf(value: Json | undefined): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") {
+    return String(Number(value.toPrecision(DIGITS)));
+  }
+  // As the spreadsheet writes it.
+  return typeof value === "boolean"
+    ? String(value).toUpperCase()
+    : String(value);
+}

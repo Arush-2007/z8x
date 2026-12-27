@@ -270,17 +270,21 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       )) {
         expect(title, `output.${field} needs a title`).toBeTruthy();
         if (!namesFrom) continue;
-        const names = namesFrom
+        // A list of names, or a list of items that each have one. The list may
+        // be null, until the panel has seen it.
+        const kinds: unknown[] = [];
+        namesFrom
           .split(".")
-          .reduce<DescribedSchema | undefined>(
-            (schema, name) => schema?.properties?.[name],
-            input,
-          );
-        // Or null, until the panel has seen them.
-        const kinds = [
-          names,
-          ...((names?.anyOf ?? []) as DescribedSchema[]),
-        ].map((kind) => kind?.type);
+          .reduce<DescribedSchema | undefined>((schema, name) => {
+            const inner = (schema?.items ?? schema)?.properties?.[name];
+            for (const kind of [
+              inner,
+              ...((inner?.anyOf ?? []) as DescribedSchema[]),
+            ]) {
+              kinds.push(kind?.type);
+            }
+            return inner;
+          }, input);
         expect(kinds, `no list at ${namesFrom}`).toContain("array");
       }
     });

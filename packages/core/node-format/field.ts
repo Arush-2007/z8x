@@ -155,7 +155,9 @@ export type Shown = {
   field?: Field;
   /**
    * For a record in the output: where the node's settings list the names in it,
-   * such as `seen.columns`. The variable picker then offers them before any run.
+   * such as `seen.columns`, or `values.name` for the name of each item of a list.
+   * The variable picker then offers them before any run. When the items of the
+   * list have an `idSetting`, references follow a name that a person changes.
    */
   namesFrom?: string;
 };

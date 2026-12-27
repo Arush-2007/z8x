@@ -34,6 +34,18 @@ test("the first look starts nothing, and a quiet tab gives the same snapshot", a
   expect(JSON.stringify(first.snapshot)).not.toContain("Asha");
 });
 
+test("what was kept before numbers were read plainly starts nothing", async () => {
+  const { snapshot } = await look(google, one);
+  const { tabs } = snapshot as { tabs: object };
+  rows[1] = ["Asha", "Pune", "Called"];
+  const { found, snapshot: next } = await look(google, one, { tabs });
+  expect(found).toEqual({});
+  rows[2] = ["Ravi", "Delhi", "Paid"];
+  expect((await look(google, one, next)).found).toEqual({
+    all: ["changed 3 Status"],
+  });
+});
+
 test("gives a row that is new, and one that changed with its columns", async () => {
   const { found, items, changes } = await between(() => {
     rows[1] = ["Asha", "Pune", "Called"];

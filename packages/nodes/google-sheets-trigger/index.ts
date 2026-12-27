@@ -235,7 +235,10 @@ export default defineNode({
       // Then the look failed, and the next ones may wait longer.
       if (!isAnyRead) throw new PermanentError(problem);
       return {
-        snapshot: { tabs: Object.fromEntries(tabs) } as unknown as JsonObject,
+        snapshot: {
+          tabs: Object.fromEntries(tabs),
+          reads: READS,
+        } as unknown as JsonObject,
         found,
         problem: problem || undefined,
       };
@@ -243,10 +246,18 @@ export default defineNode({
   },
 });
 
+/**
+ * How the cells of a snapshot were read. One from another way of reading would
+ * make nearly every row look changed, so the next look is a first one again.
+ */
+const READS = "plain-numbers";
+
 function savedTabs(snapshot: Json): Map<number, SavedTab> {
-  const { tabs = {} } = (snapshot ?? {}) as unknown as {
+  const { tabs = {}, reads } = (snapshot ?? {}) as unknown as {
     tabs?: Record<string, SavedTab>;
+    reads?: string;
   };
+  if (reads !== READS) return new Map();
   return new Map(
     Object.entries(tabs).map(([sheetId, tab]) => [Number(sheetId), tab]),
   );

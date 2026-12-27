@@ -62,7 +62,7 @@ export function ruleFor(
 }
 
 /** Columns beside each other are one span. Each has a start, and an end after it. */
-function spansOf(
+export function spansOf(
   chosen: readonly string[],
   columns: readonly string[],
 ): [number, number][] {

@@ -5,6 +5,10 @@
 
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** At the ends and between words. The lines stay. */
+export const withoutExtraSpaces = (text: string) =>
+  text.replace(/[^\S\r\n]+/g, " ").trim();
+
 /** RAVI o'neil becomes Ravi O'neil. */
 export const eachWord = (text: string) =>
   text.replace(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu, (word) =>
@@ -102,6 +106,7 @@ export function withoutCharacters(
     noHyphens: boolean;
     noDots: boolean;
     noSlashes: boolean;
+    noUnderscores?: boolean;
     noCharacters: string;
   },
 ): string {
@@ -110,6 +115,7 @@ export function withoutCharacters(
   if (leaveOut.noHyphens) left = left.replace(/\p{Pd}/gu, "");
   if (leaveOut.noDots) left = left.replaceAll(".", "");
   if (leaveOut.noSlashes) left = left.replace(/[/\\]/g, "");
+  if (leaveOut.noUnderscores) left = left.replaceAll("_", "");
   const others = new Set(leaveOut.noCharacters);
   if (others.size === 0) return left;
   return Array.from(left)

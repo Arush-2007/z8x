@@ -33,6 +33,7 @@ import { cn } from "../../lib/utils";
 import { useEditor } from "../editor-context";
 import type { StepPanelProps } from "../step-panel-props";
 import { Account } from "./account";
+import { followNames } from "./follow-names";
 import {
   type Form,
   type FormProblem,
@@ -137,8 +138,10 @@ export function StepPanel({
       JSON.stringify([opened.name, opened.connectionId, typed(opened.form)]) ||
     (table !== null && renamesSince(opened.form, form, table).size > 0);
   const { nodeOf } = useEditor();
-  const follow: Parameters<StepPanelProps["onSave"]>[1] = (draft) =>
-    followColumns(draft, step, nodeOf);
+  const follow: Parameters<StepPanelProps["onSave"]>[1] = (draft) => {
+    const named = followNames(draft, step, nodeOf);
+    return followColumns(named ?? draft, step, nodeOf) ?? named;
+  };
 
   const change = (next: Form, ...changed: string[]) => {
     // The picker is beside the form, so it can still be clicked.

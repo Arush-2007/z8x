@@ -22,6 +22,13 @@ import {
 } from "../shared/google-sheets/spreadsheet";
 import { tableOf } from "../shared/google-sheets/table";
 import { problemOf } from "./formulas";
+import {
+  isSetIn,
+  type NumberFormatSettings,
+  numberFormatsFor,
+  SHOW_AS,
+  type ShowAs,
+} from "./number-formats";
 import { areSame, isOurs, type Rule, ruleFor } from "./rules";
 
 const colour = (title: string) =>
@@ -150,6 +157,50 @@ const rule = z.object({
   strikethrough: yesNo("Strikethrough"),
 } satisfies Record<keyof ColourRuleSettings, z.ZodType>);
 
+const numberFormat = z.object({
+  columns: z
+    .array(
+      z
+        .string("Choose a column")
+        .trim()
+        .min(1, "Choose a column")
+        .meta(shown({ title: "Column", field: { kind: "sheet-column" } })),
+      "Choose a column",
+    )
+    .min(1, "Choose a column")
+    .meta(
+      shown({
+        title: "Which columns",
+        field: { kind: "list", itemName: "column" },
+      }),
+    ),
+  showAs: z
+    .enum(Object.keys(SHOW_AS) as ShowAs[], "Choose how the numbers look")
+    .default("rupees")
+    .meta(
+      shown({
+        title: "Show numbers as",
+        field: { kind: "choice", names: SHOW_AS },
+      }),
+    ),
+  unit: z
+    .string("Write the unit")
+    .trim()
+    .max(20, "Write at most 20 characters")
+    .regex(/^[^"\\]*$/, "A unit cannot have a quotation mark or a backslash")
+    .default("")
+    .meta(
+      shown({
+        title: "Unit",
+        field: {
+          kind: "text",
+          placeholder: "e.g. km",
+          showWhen: { setting: "showAs", values: ["unit"] },
+        },
+      }),
+    ),
+} satisfies Record<keyof NumberFormatSettings, z.ZodType>);
+
 const input = z
   .object({
     ...tabSettings,
@@ -162,8 +213,42 @@ const input = z
           field: { kind: "colour-rules" },
         }),
       ),
+    numberFormats: z
+      .array(numberFormat)
+      .default([])
+      .meta(
+        shown({
+          title: "Number formats",
+          description:
+            "The cells keep the plain numbers, so that sums still work. Words in the column stay as they are.",
+          field: { kind: "list", itemName: "number format" },
+        }),
+      ),
   })
-  .superRefine(({ seen, rules }, problems) => {
+  .superRefine(({ seen, rules, numberFormats }, problems) => {
+    const formatted = new Set<string>();
+    for (const [index, { columns, showAs, unit }] of numberFormats.entries()) {
+      const place = ["numberFormats", index];
+      const report = (path: (string | number)[], message: string) =>
+        problems.addIssue({
+          code: "custom",
+          path: [...place, ...path],
+          message,
+        });
+      if (showAs === "unit" && unit === "") report(["unit"], "Write the unit");
+      for (const [n, name] of columns.entries()) {
+        const plain = name.toLowerCase();
+        if (formatted.has(plain)) {
+          report(["columns", n], `“${name}” has a number format already`);
+        }
+        formatted.add(plain);
+      }
+      reportMissing(
+        seen,
+        columns.map((name, n) => ({ name, path: [...place, "columns", n] })),
+        problems,
+      );
+    }
     for (const [index, rule] of rules.entries()) {
       const report = (path: (string | number)[], message: string) =>
         problems.addIssue({
@@ -211,18 +296,18 @@ const input = z
     }
   })
   .describe(
-    "Set rules to colour this tab. Google Sheets keeps the colours up to date as the values change.",
+    "Set rules to colour this tab, and how its numbers look. Google Sheets keeps the colours up to date as the values change.",
   );
 
 /**
- * Keeps the rules of a tab as the settings say. When they are already there, it
+ * Keeps the rules and the number formats of a tab as the settings say. When they are already there, it
  * only looks, so it may stand in a workflow that runs often.
  */
 export default defineNode({
   type: "google-sheets-format",
   version: 1,
   name: "Format Sheet",
-  description: "Colours the rows of a Google Sheets tab by rules",
+  description: "Colours rows and formats numbers in a Google Sheets tab",
   icon: "google-sheets.svg",
   connection,
   readTable,
@@ -233,21 +318,21 @@ export default defineNode({
       .enum(["changed", "already there"])
       .meta(shown({ title: "Result" })),
   }),
-  // The rules belong to the whole tab, so a value of one item has no place there.
-  neverFilled: ["rules"],
+  // They belong to the whole tab, so a value of one item has no place there.
+  neverFilled: ["rules", "numberFormats"],
   dashboard: {
     about: "Sheet",
     output: { rules: "value", result: "value" },
     lines: [
       {
         label: "Checked",
-        text: "Colours already right in {setting.seen.tab}",
+        text: "Format already right in {setting.seen.tab}",
         when: { kept: "result", is: "already there" },
         isQuiet: true,
       },
       {
         label: "Checked",
-        text: "Colours already right",
+        text: "Format already right",
         when: { kept: "result", is: "already there" },
         isQuiet: true,
       },
@@ -266,17 +351,16 @@ export default defineNode({
     eachGroup(
       items,
       ({ spreadsheetId, sheetId }) => `${spreadsheetId}:${sheetId}`,
-      async (group, { spreadsheetId, sheetId, rules }) => {
+      async (group, { spreadsheetId, sheetId, rules, numberFormats }) => {
         const spreadsheet = new Spreadsheet(
           spreadsheetId,
           tools.http,
           connection,
         );
-        const result = await format(spreadsheet, sheetId, rules);
+        const result = await format(spreadsheet, sheetId, rules, numberFormats);
+        const count = rules.length + numberFormats.length;
         return {
-          items: group.map((item) =>
-            item.output({ rules: rules.length, result }),
-          ),
+          items: group.map((item) => item.output({ rules: count, result })),
           // No value has changed.
           changed: [],
         };
@@ -288,6 +372,7 @@ async function format(
   spreadsheet: Spreadsheet,
   sheetId: number,
   rules: Rule[],
+  numberFormats: NumberFormatSettings[],
 ): Promise<"changed" | "already there"> {
   const [tab, [heading]] = await Promise.all([
     spreadsheet.colourRules(sheetId),
@@ -301,21 +386,28 @@ async function format(
   ]);
   if (!tab) throw noSuchTab();
   const { columns } = tableOf(heading?.values ?? []);
-  if (columns.length === 0 && rules.length > 0) {
+  if (columns.length === 0 && rules.length + numberFormats.length > 0) {
     throw new PermanentError("The first row of the tab must name the columns");
   }
   const wanted = rules.map((rule) =>
     ruleFor(rule, { sheetId, columns, rowCount: tab.rowCount }),
   );
   const ours = tab.rules.flatMap((rule, place) => (isOurs(rule) ? place : []));
-  const now = tab.rules.filter(isOurs);
-  if (areSame(now, wanted)) return "already there";
+  const hasRules = areSame(tab.rules.filter(isOurs), wanted);
+  const numbers = numberFormatsFor(numberFormats, {
+    sheetId,
+    columns,
+    rowCount: tab.rowCount,
+  });
+  const hasNumbers = await isSetIn(spreadsheet, numbers);
+  if (hasRules && hasNumbers) return "already there";
 
-  const removed = await spreadsheet.replaceColourRules(sheetId, {
-    remove: ours,
+  const removed = await spreadsheet.format(sheetId, {
+    remove: hasRules ? [] : ours,
     // Above those that people made, unless somebody has moved ours.
     at: ours[0] ?? 0,
-    add: wanted,
+    add: hasRules ? [] : wanted,
+    numbers: hasNumbers ? [] : numbers,
   });
   if (!removed.every(isOurs)) {
     throw new PermanentError(
