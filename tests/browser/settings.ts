@@ -116,6 +116,7 @@ export const people = [
   "stranger",
   "sunil",
   "switch",
+  "tagger",
   "tara",
   "tariq",
   "theo",

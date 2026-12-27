@@ -93,3 +93,26 @@ function withoutEnd(text: string, characters: string): string {
   while (end > 0 && characters.includes(text.charAt(end - 1))) end--;
   return text.slice(0, end);
 }
+
+/** The hyphens and dashes that other programs write count as hyphens as well. */
+export function withoutCharacters(
+  text: string,
+  leaveOut: {
+    noSpaces: boolean;
+    noHyphens: boolean;
+    noDots: boolean;
+    noSlashes: boolean;
+    noCharacters: string;
+  },
+): string {
+  let left = text;
+  if (leaveOut.noSpaces) left = left.replace(/\s/g, "");
+  if (leaveOut.noHyphens) left = left.replace(/\p{Pd}/gu, "");
+  if (leaveOut.noDots) left = left.replaceAll(".", "");
+  if (leaveOut.noSlashes) left = left.replace(/[/\\]/g, "");
+  const others = new Set(leaveOut.noCharacters);
+  if (others.size === 0) return left;
+  return Array.from(left)
+    .filter((character) => !others.has(character))
+    .join("");
+}

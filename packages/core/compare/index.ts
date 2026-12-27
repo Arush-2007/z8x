@@ -46,7 +46,7 @@ export const comparison = z.object({
           names: {
             contains: "Contains",
             not_contains: "Does not contain",
-            has_word: "Has one of these words",
+            has_word: "Contains one of these words",
             equals: "Equals",
             not_equals: "Does not equal",
             greater_than: "Greater than",
@@ -82,11 +82,12 @@ export const comparison = z.object({
               "after",
             ],
           },
+          wordsWhen: { setting: "operator", values: ["has_word"] },
           placeholderWhen: [
             {
               setting: "operator",
               values: ["has_word"],
-              placeholder: "intern, internship",
+              placeholder: "Type a word",
             },
             {
               setting: "operator",
