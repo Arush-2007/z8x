@@ -12,7 +12,6 @@ import {
   useState,
 } from "react";
 import type { Form } from "../form";
-import { settingsOf } from "../form";
 import { pickSpreadsheet } from "../google/picker";
 import { GoogleProblem } from "../google/problem";
 import { loadOAuth, loadPicker } from "../google/scripts";
@@ -77,7 +76,8 @@ interface Props {
   node: NodeDescription;
   form: Form;
   renames: Renames;
-  onChange: (form: Form, ...changed: string[]) => void;
+  /** `isByPerson` is false for what a look at the tab found by itself. */
+  onChange: (form: Form, isByPerson: boolean) => void;
   /** Holds the last look at the tab until it has ended, for who has to wait. */
   readingRef: RefObject<Promise<void> | null>;
   children: ReactNode;
@@ -153,22 +153,21 @@ function ChosenSheet({
       seen: seenIn(hidden[names.seen]),
     };
   };
-  const write = (chosen: Record<string, string>, seen: SeenTab) => {
+  const change = (next: Form, isByPerson: boolean) => {
+    const { onChange } = latest.current;
+    latest.current.form = next;
+    onChange(next, isByPerson);
+  };
+  const withTab = (chosen: Record<string, string>, seen: SeenTab): Form => {
     const { form } = latest.current;
-    changeAll({
+    return {
       values: { ...form.values, ...chosen },
       hidden: {
         ...form.hidden,
         // In the order of what is saved, or the same would count as a change.
         [names.seen]: { ...seenIn(form.hidden[names.seen]), ...seen },
       },
-    });
-  };
-  const changeAll = (next: Form) => {
-    const { onChange } = latest.current;
-    latest.current.form = next;
-    // Whether a column is there decides about every setting.
-    onChange(next, ...settingsOf(node.input).map(({ name }) => name));
+    };
   };
 
   /** Does one thing at a time. `isLate` tells whether anybody still waits. */
@@ -226,11 +225,11 @@ function ChosenSheet({
     const { name: spreadsheet, tab } = found;
     if (tab) {
       const { id, name, columns } = tab;
-      write(
+      const next = withTab(
         { [names.tab]: id },
         { spreadsheet, tab: name, columns, connectionId },
       );
-      changeAll(renames.look(latest.current.form));
+      change(renames.look(next), false);
     } else if (tabId !== "") {
       const { seen } = now();
       throw new GoogleProblem(
@@ -284,7 +283,7 @@ function ChosenSheet({
         const { spreadsheetId, tabId, seen } = now();
         const isSame = file.id === spreadsheetId;
         if (!isSame) setTabs(null);
-        write(
+        const next = withTab(
           { [names.file]: file.id, [names.tab]: isSame ? tabId : "" },
           {
             tab: "",
@@ -294,11 +293,12 @@ function ChosenSheet({
             connectionId,
           },
         );
+        change(next, true);
         await read(isLate);
       }),
     chooseTab(tab) {
       const { seen } = now();
-      write(
+      const next = withTab(
         { [names.tab]: tab.id },
         // Whether this account can open it is known only when Google answers.
         {
@@ -309,11 +309,12 @@ function ChosenSheet({
           columns: null,
         },
       );
+      change(next, true);
       void start("reading", read);
     },
     reload: () => reload.current(),
     sayRenamed: (rename, isRenamed) =>
-      changeAll(renames.answer(form, rename, isRenamed)),
+      change(renames.answer(form, rename, isRenamed), true),
   };
   return <SheetContext value={sheet}>{children}</SheetContext>;
 }

@@ -41,6 +41,7 @@ import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
 import { followColumns, seenIn, tableSettingsOf } from "./sheet/follow-columns";
 import { SheetProvider } from "./sheet/sheet-context";
+import { isSettled } from "./sheet/table-problems";
 import { useRenames } from "./sheet/use-renames";
 import { isTitleInput, StepTitle } from "./step-title";
 import { TriggerPart } from "./trigger";
@@ -131,6 +132,7 @@ export function StepPanel({
       table && isRenamed === null
         ? {
             setting: table.tab,
+            kind: "question",
             message: `Say whether “${is}” is still the column “${was}”`,
           }
         : [],
@@ -154,6 +156,20 @@ export function StepPanel({
           !changed.some(
             (place) => setting === place || setting.startsWith(`${place}.`),
           ),
+      ),
+    );
+  };
+
+  const changeTable = (next: Form, isByPerson: boolean) => {
+    const before = latest.current;
+    latest.current = next;
+    setForm(next);
+    if (isByPerson) setFailure(null);
+    setProblems((now) =>
+      now.filter((problem) =>
+        problem.setting === null
+          ? !isByPerson
+          : !isSettled(node.input, problem, before, next),
       ),
     );
   };
@@ -344,7 +360,7 @@ export function StepPanel({
                   node={node}
                   form={form}
                   renames={renames}
-                  onChange={change}
+                  onChange={changeTable}
                   readingRef={reading}
                 >
                   <SettingsForm

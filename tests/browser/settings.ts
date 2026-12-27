@@ -78,6 +78,7 @@ export const people = [
   "maya",
   "meanwhile",
   "meera",
+  "mended",
   "mira",
   "mohan",
   "month",
