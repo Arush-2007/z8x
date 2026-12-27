@@ -153,8 +153,15 @@ export function StepPanel({
   };
 
   const goTo = (place: string) => {
-    const field = contentRef.current?.querySelector(
-      `[data-place="${CSS.escape(place)}"]`,
+    const parts = place.split(".");
+    const find = (length: number) =>
+      contentRef.current?.querySelector(
+        `[data-place="${CSS.escape(parts.slice(0, length).join("."))}"]`,
+      );
+    // Or to what is around it, when it is not on the screen itself.
+    const field = parts.reduceRight<Element | null | undefined>(
+      (found, _, index) => found ?? find(index + 1),
+      null,
     );
     field?.scrollIntoView({ block: "center" });
     field
