@@ -49,7 +49,8 @@ export interface FormProblem {
 type Translate = (text: string) => string;
 
 /** Its value is a list of items with a form each. */
-const isList = ({ kind }: Field) => kind === "list" || kind === "row-match";
+const isList = ({ kind }: Field) =>
+  kind === "list" || kind === "row-match" || kind === "colour-rules";
 
 /** Its value is a record, shown as names with a value each. */
 const isRecordOfTexts = ({ kind }: Field) =>
@@ -127,7 +128,8 @@ function startValue(
     case "json":
       return jsonValueOf(saved, toNames);
     case "list":
-    case "row-match": {
+    case "row-match":
+    case "colour-rules": {
       const items = Array.isArray(saved) ? saved : [];
       const least = Number(schema.minItems ?? 0);
       return items.length === 0 && least > 0
@@ -362,6 +364,7 @@ function savedValue(
       return jsonFrom(value as JsonValue, toIds);
     case "list":
     case "row-match":
+    case "colour-rules":
       return (value as ListItem[]).map(({ form }) => {
         const saved = settingsFrom(schema.items ?? {}, form, toIds);
         return schema.items?.properties ? saved : (saved[ITSELF] ?? "");

@@ -40,7 +40,20 @@ type FieldKind =
          * A list of conditions, which say what must hold for a row. Each has a
          * column, and a question about it as in Condition.
          */
-        | "row-match";
+        | "row-match"
+        /** `#RRGGBB`, or empty for none. */
+        | "colour"
+        /**
+         * A formula in the language of the app, with the names of columns of the
+         * chosen tab in square brackets, such as `[TOTAL] - [PAID] <= 0`.
+         */
+        | "sheet-formula"
+        /**
+         * A list of rules that colour rows of the chosen tab. The first that fits
+         * a row wins. Each has a page of its own in the panel. An item has at least
+         * the settings of `ColourRuleSettings`.
+         */
+        | "colour-rules";
     }
   | {
       /**
@@ -50,6 +63,8 @@ type FieldKind =
       kind: "choice";
       /** What people read for each option, in the order they are listed. */
       names: Record<string, string>;
+      /** A line below the name of an option in the list, for those that need one. */
+      hints?: Record<string, string>;
     }
   | {
       /**
@@ -97,6 +112,23 @@ export interface SeenTab {
   columns: string[] | null;
   /** The connection of the account that chose it. */
   connectionId: string;
+}
+
+/** What the panel shows of each rule in a field of the kind `colour-rules`. */
+export interface ColourRuleSettings {
+  name: string;
+  rows: "matching" | "every" | "heading" | "formula";
+  /** Of the kind `row-match`, for `matching`. */
+  conditions: { column: string; operator: string; compareTo: string }[];
+  /** Of the kind `sheet-formula`, for `formula`. */
+  formula: string;
+  /** Names of columns. Empty for the whole row. */
+  columns: string[];
+  background: string;
+  textColour: string;
+  bold: boolean;
+  italic: boolean;
+  strikethrough: boolean;
 }
 
 /**

@@ -59,3 +59,18 @@ export function renamesBetween(
     }),
   );
 }
+
+/**
+ * The parts of a formula in which the names of columns stand in square brackets,
+ * such as `[TOTAL AMOUNT] <= 0`. A name inside quotation marks is a text.
+ */
+export const formulaParts = (
+  formula: string,
+): { text: string; column?: string }[] =>
+  [...formula.matchAll(/"[^"]*"?|\[([^\]]*)\]|[^"[]+|\[/g)].map(
+    ([text, column]) => (column === undefined ? { text } : { text, column }),
+  );
+
+/** The names of the columns in such a formula. */
+export const columnsInFormula = (formula: string): string[] =>
+  formulaParts(formula).flatMap(({ column }) => column ?? []);

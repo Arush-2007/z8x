@@ -5,6 +5,11 @@ import {
   cronToPreset,
   WEEKDAYS,
 } from "../../editor/panel/fields/schedule-presets";
+import {
+  lookInWords,
+  ruleIn,
+  ruleInWords,
+} from "../../editor/panel/rules/rule-text";
 
 /** One setting, as people read it. */
 export interface Setting {
@@ -92,6 +97,14 @@ function readable(
             .join(" ")
             .trim(),
         )
+        .join("\n");
+    case "colour-rules":
+      return eachOf(value)
+        .map((one, index) => {
+          const rule = ruleIn(one);
+          const words = [ruleInWords(rule, schema), lookInWords(rule)];
+          return `${index + 1}. ${[rule.name, ...words].filter(Boolean).join(" · ")}`;
+        })
         .join("\n");
     case "list":
       return eachOf(value)

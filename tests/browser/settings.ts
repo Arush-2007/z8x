@@ -141,6 +141,12 @@ export const people = [
   "yash",
   "zara",
   "zoya",
+  "rule-made",
+  "rule-moved",
+  "rule-undone",
+  "rule-formula",
+  "rule-gone",
+  "rule-renamed",
 ] as const;
 export type Person = (typeof people)[number];
 export const emailOf = (person: Person) => `${person}@example.com`;

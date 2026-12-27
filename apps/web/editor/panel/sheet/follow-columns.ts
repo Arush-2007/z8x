@@ -1,4 +1,4 @@
-import { renamesBetween } from "@z8x/core/columns";
+import { formulaParts, renamesBetween } from "@z8x/core/columns";
 import type {
   Json,
   JsonObject,
@@ -66,6 +66,16 @@ function newNameOf(name: string, renames: Renames): string {
   return name;
 }
 
+/** A formula cannot name a column with a bracket. That one is shown as missing. */
+const inFormula = (formula: string, renames: Renames): string =>
+  formulaParts(formula)
+    .map(({ text, column }) => {
+      if (column === undefined) return text;
+      const name = newNameOf(column, renames);
+      return name === column || name.includes("]") ? text : `[${name}]`;
+    })
+    .join("");
+
 /** The form with the new names, wherever a setting names a column. */
 export function withNewNames(
   schema: DescribedSchema,
@@ -90,8 +100,11 @@ export function withNewNames(
             return taken.includes(name) ? row : { ...row, name };
           });
         }
+        case "sheet-formula":
+          return inFormula(value as string, renames);
         case "list":
         case "row-match":
+        case "colour-rules":
           return (value as ListItem[]).map((item) => ({
             ...item,
             form: withNewNames(inner.items ?? {}, item.form, renames),
@@ -124,7 +137,9 @@ function withNewNamesSaved(
           return [Object.hasOwn(record, is) ? column : is, text];
         }),
       );
-    } else if (field.kind === "list" || field.kind === "row-match") {
+    } else if (field.kind === "sheet-formula") {
+      next[name] = inFormula(String(value), renames);
+    } else if (["list", "row-match", "colour-rules"].includes(field.kind)) {
       const items = inner.items ?? {};
       next[name] = (value as Json[]).map((item) =>
         items.properties

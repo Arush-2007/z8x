@@ -1,5 +1,6 @@
+import { columnsInFormula } from "@z8x/core/columns";
 import { expect, test } from "vitest";
-import { columnsIn, formulaOf, withCells } from "./formulas";
+import { formulaOf, withCells } from "./formulas";
 
 const COLUMNS = ["Name", "Total", "Due"];
 const ask = (operator: string, compareTo = "", more: object = {}) =>
@@ -51,7 +52,7 @@ test.each([
 
 test("a formula may name columns, but not inside a text", () => {
   const formula = ' =AND([Total]-[ due ]<=0, "[Name]" <> [name]) ';
-  expect(columnsIn(formula)).toEqual(["Total", " due ", "name"]);
+  expect(columnsInFormula(formula)).toEqual(["Total", " due ", "name"]);
   expect(withCells(formula, COLUMNS)).toBe('AND($B2-$C2<=0, "[Name]" <> $A2)');
   expect(withCells("SUM($B2:$C2) > 5", COLUMNS)).toBe("SUM($B2:$C2) > 5");
   expect(() => withCells("[Phone] > 1", COLUMNS)).toThrow("“Phone”");

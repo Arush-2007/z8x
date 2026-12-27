@@ -176,6 +176,37 @@ describe("the rest of the workflow", () => {
     expect(settingsIn(draft, "knows")).toBe(knows.settings);
   });
 
+  test("the rules of a Format Sheet step follow, also inside a formula", () => {
+    const rules: JsonObject[] = [
+      { rows: "matching", conditions: [condition], columns: ["Phone no."] },
+      { rows: "formula", formula: '[phone no.]="[Phone no.]"&[Name]' },
+    ];
+    const format = aStep(
+      "format",
+      "google-sheets-format",
+      onTab(before, { rules }),
+    );
+    expect(settingsIn(save([find, format]), "format")).toEqual(
+      onTab(now, {
+        rules: [
+          {
+            rows: "matching",
+            conditions: [{ ...condition, column: "Mobile" }],
+            columns: ["Mobile"],
+          },
+          { rows: "formula", formula: '[Mobile]="[Phone no.]"&[Name]' },
+        ],
+      }),
+    );
+    // A formula cannot name this one, so the old name stays and is reported.
+    const odd = seenWith("Name", "Phone [home]", "Status");
+    expect(
+      settingsIn(save([find, format], { seen: odd }), "format"),
+    ).toMatchObject({
+      rules: [{ columns: ["Phone [home]"] }, { rows: "formula" }],
+    });
+  });
+
   test("a new column reaches the other steps without changing a value", () => {
     const read = aStep("read", "google-sheets-read", onTab(before));
     const seen = seenWith("Name", "Phone no.", "Status", "City");

@@ -43,6 +43,9 @@ import {
 } from "./form";
 import { Messages } from "./message";
 import { usePanel, useProblems } from "./panel-context";
+import { ColourField } from "./rules/colour-field";
+import { ColourRulesField } from "./rules/colour-rules-field";
+import { SheetFormulaField } from "./rules/formula-field";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
 import {
   GoogleSheetField,
@@ -74,6 +77,9 @@ const FIELDS = {
   "sheet-column": SheetColumnField,
   "sheet-columns": SheetColumnsField,
   "row-match": RowMatchField,
+  colour: ColourField,
+  "sheet-formula": SheetFormulaField,
+  "colour-rules": ColourRulesField,
   // Each takes the kind of value that `form.ts` makes for it.
 } satisfies Record<Kind, unknown> as unknown as Record<
   Kind,
@@ -81,7 +87,13 @@ const FIELDS = {
 >;
 
 /** These have labels of their own, or need none. */
-const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule"];
+const WITHOUT_LABEL: Kind[] = [
+  "formula",
+  "code",
+  "schedule",
+  "sheet-formula",
+  "colour-rules",
+];
 /** These show their messages or their help text in a place of their own. */
 const WITH_OWN_MESSAGES: Kind[] = ["formula"];
 const WITH_OWN_HELP: Kind[] = ["schedule"];

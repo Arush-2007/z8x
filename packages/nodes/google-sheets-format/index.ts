@@ -1,4 +1,12 @@
-import { defineNode, PermanentError, shown, z } from "@z8x/core/node-format";
+import { columnsInFormula } from "@z8x/core/columns";
+import {
+  type ColourRuleSettings,
+  defineNode,
+  PermanentError,
+  type Shown,
+  shown,
+  z,
+} from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
 import { eachGroup, noSuchTab } from "../shared/google-sheets/items";
 import { readTable } from "../shared/google-sheets/read-table";
@@ -13,7 +21,7 @@ import {
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
 import { tableOf } from "../shared/google-sheets/table";
-import { columnsIn, problemOf } from "./formulas";
+import { problemOf } from "./formulas";
 import { areSame, isOurs, type Rule, ruleFor } from "./rules";
 
 const colour = (title: string) =>
@@ -25,7 +33,7 @@ const colour = (title: string) =>
     .meta(
       shown({
         title,
-        field: { kind: "text", placeholder: "#FCE8B2" },
+        field: { kind: "colour" },
       }),
     );
 const yesNo = (title: string) =>
@@ -37,7 +45,37 @@ const onlyFor = (rows: Rule["rows"]) => ({
   showWhen: { setting: "rows", values: [rows] },
 });
 
+const { element: condition } = conditions;
+const { compareTo } = condition.shape;
+/** Without the hint about earlier steps, because a rule cannot hold their values. */
+const conditionsOfRule = z.array(
+  condition.extend({
+    compareTo: compareTo.meta(
+      shown({
+        ...(compareTo.meta() as Shown),
+        field: {
+          ...(compareTo.meta() as Required<Shown>).field,
+          placeholder: "Value",
+        },
+      }),
+    ),
+  }),
+  "Add a condition",
+);
+
 const rule = z.object({
+  /** Only for people. */
+  name: z
+    .string()
+    .trim()
+    .max(100, "Write at most 100 characters")
+    .default("")
+    .meta(
+      shown({
+        title: "Rule name (optional)",
+        field: { kind: "text", placeholder: "e.g. Paid in part" },
+      }),
+    ),
   rows: z
     .enum(
       ["matching", "every", "heading", "formula"],
@@ -52,13 +90,19 @@ const rule = z.object({
           names: {
             matching: "Rows that match",
             every: "Every row",
-            heading: "The heading row",
-            formula: "Rows where a formula is true",
+            heading: "Heading row",
+            formula: "Formula",
+          },
+          hints: {
+            matching: "Choose one or more conditions.",
+            every: "All rows below the heading, also new ones.",
+            heading: "Only the first row of the tab.",
+            formula: "For advanced rules that compare columns.",
           },
         },
       }),
     ),
-  conditions: conditions.default([]).meta(
+  conditions: conditionsOfRule.default([]).meta(
     shown({
       title: "Match rows where…",
       description: "A row must fit all of them.",
@@ -73,9 +117,9 @@ const rule = z.object({
       shown({
         title: "Formula",
         description:
-          "As in Google Sheets, with the names of the columns in square brackets.",
+          "As in Google Sheets, with the names of the columns in square brackets. It is checked for each row.",
         field: {
-          kind: "text",
+          kind: "sheet-formula",
           placeholder: "[TOTAL AMOUNT] - [PAID AMOUNT] <= 0",
           ...onlyFor("formula"),
         },
@@ -92,17 +136,20 @@ const rule = z.object({
     .default([])
     .meta(
       shown({
-        title: "Only these columns",
-        description: "Leave it empty for the whole row.",
-        field: { kind: "list", itemName: "column" },
+        title: "Which columns",
+        field: {
+          kind: "list",
+          itemName: "column",
+          placeholder: "The whole row",
+        },
       }),
     ),
-  background: colour("Background colour"),
+  background: colour("Background"),
   textColour: colour("Text colour"),
   bold: yesNo("Bold"),
   italic: yesNo("Italic"),
   strikethrough: yesNo("Strikethrough"),
-});
+} satisfies Record<keyof ColourRuleSettings, z.ZodType>);
 
 const input = z
   .object({
@@ -113,9 +160,7 @@ const input = z
       .meta(
         shown({
           title: "Rules",
-          description:
-            "The first rule that fits a row decides how it looks. Without any, the step takes its rules out of the tab.",
-          field: { kind: "list", itemName: "rule" },
+          field: { kind: "colour-rules" },
         }),
       ),
   })
@@ -143,7 +188,7 @@ const input = z
       }
       if (rule.rows === "formula") {
         named.push(
-          ...columnsIn(rule.formula).map((name) => ({
+          ...columnsInFormula(rule.formula).map((name) => ({
             name,
             path: ["formula"],
           })),
@@ -167,7 +212,7 @@ const input = z
     }
   })
   .describe(
-    "Colours a tab by rules, such as “Paid is greater than 0”. The rules stay in the tab, and Google applies them to every row at once, also when somebody changes a value by hand. Rules that people made in Google Sheets are left alone.",
+    "Set rules to colour this tab. Google Sheets keeps the colours up to date as the values change.",
   );
 
 /**

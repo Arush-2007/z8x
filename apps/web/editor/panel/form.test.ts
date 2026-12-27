@@ -134,6 +134,7 @@ const fullSettings: Record<string, JsonObject> = {
     ...tab,
     rules: [
       {
+        name: "Paid",
         rows: "matching",
         conditions: [{ ...condition, compareTo: "0987" }],
         columns: ["Status"],
@@ -144,6 +145,7 @@ const fullSettings: Record<string, JsonObject> = {
         strikethrough: false,
       },
       {
+        name: "",
         rows: "formula",
         formula: "[Total] - [Paid] <= 0",
         columns: [],

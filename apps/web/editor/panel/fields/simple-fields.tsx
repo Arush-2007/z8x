@@ -78,6 +78,7 @@ export function ChoiceField({
   control,
 }: FieldProps<string>) {
   const names = field.kind === "choice" ? field.names : {};
+  const hints = field.kind === "choice" ? field.hints : undefined;
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger {...control} className="w-full">
@@ -85,7 +86,7 @@ export function ChoiceField({
       </SelectTrigger>
       <SelectContent>
         {Object.entries(names).map(([option, name]) => (
-          <SelectItem key={option} value={option}>
+          <SelectItem key={option} value={option} hint={hints?.[option]}>
             {name}
           </SelectItem>
         ))}

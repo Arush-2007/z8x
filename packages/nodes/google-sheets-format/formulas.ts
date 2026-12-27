@@ -1,4 +1,4 @@
-import { letterOf } from "@z8x/core/columns";
+import { formulaParts, letterOf } from "@z8x/core/columns";
 import type { Question } from "@z8x/core/compare";
 import { readDate } from "@z8x/core/dates";
 import { columnAt, FIRST_ROW } from "../shared/google-sheets/table";
@@ -107,25 +107,15 @@ export function problemOf(condition: Question): string | null {
   }
 }
 
-/** The names of the columns in a formula, such as `[TOTAL AMOUNT]`. */
-export const columnsIn = (formula: string): string[] =>
-  partsOf(formula).flatMap(({ column }) => column ?? []);
-
 /** A person's own formula, with the cells of row 2 in place of the names. */
 export const withCells = (formula: string, columns: readonly string[]) =>
-  partsOf(formula)
+  formulaParts(formula)
     .map(({ text, column }) =>
       column === undefined ? text : cellOf(columns, column),
     )
     .join("")
     .trim()
     .replace(/^=/, "");
-
-/** A name inside quotation marks is a text, and stays as it is. */
-const partsOf = (formula: string): { text: string; column?: string }[] =>
-  [...formula.matchAll(/"[^"]*"?|\[([^\]]*)\]|[^"[]+|\[/g)].map(
-    ([text, column]) => ({ text, column }),
-  );
 
 const without = (formula: string, characters: string) =>
   [...new Set(characters)].reduce(

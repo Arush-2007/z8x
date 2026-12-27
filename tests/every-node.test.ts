@@ -142,7 +142,7 @@ function checkSetting(schema: DescribedSchema, setting: string) {
     const options = [...(schema.enum as string[])];
     expect(Object.keys(field.names).sort(), setting).toEqual(options.sort());
   }
-  if (field.kind === "list" || field.kind === "row-match") {
+  if (["list", "row-match", "colour-rules"].includes(field.kind)) {
     const items = schema.items ?? {};
     if (!items.properties) return checkSetting(items, `${setting}[]`);
     const id = field.kind === "list" ? field.idSetting : undefined;
@@ -169,9 +169,15 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   "google-sheet": isText,
   "sheet-tab": isText,
   "sheet-column": isText,
+  "sheet-formula": isText,
+  colour: isText,
   list: ({ type }) => type === "array",
   "row-match": ({ items }) =>
     items?.properties?.column?.field?.kind === "sheet-column",
+  "colour-rules": ({ items }) =>
+    ["name", "rows", "conditions", "formula", "columns", "background"].every(
+      (name) => items?.properties?.[name]?.field,
+    ),
   json: () => true,
 };
 
