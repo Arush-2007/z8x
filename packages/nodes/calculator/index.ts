@@ -22,7 +22,7 @@ export default defineNode({
           shown({
             title: "Expression",
             description:
-              "Use the braces key to pull in a value from an earlier step. % gives the remainder after dividing — for a percentage, multiply and divide by 100.",
+              "Choose + Field to use a value from an earlier step. % gives the remainder after dividing — for a percentage, multiply and divide by 100.",
             field: { kind: "formula", placeholder: "e.g. 1200 * 1.18" },
           }),
         ),
