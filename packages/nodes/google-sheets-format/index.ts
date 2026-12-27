@@ -23,6 +23,7 @@ import {
 import { tableOf } from "../shared/google-sheets/table";
 import { problemOf } from "./formulas";
 import {
+  asShown,
   isSetIn,
   type NumberFormatSettings,
   numberFormatsFor,
@@ -165,13 +166,18 @@ const numberFormat = z.object({
         .trim()
         .min(1, "Choose a column")
         .meta(shown({ title: "Column", field: { kind: "sheet-column" } })),
-      "Choose a column",
+      "Choose at least one column",
     )
-    .min(1, "Choose a column")
+    .min(1, "Choose at least one column")
     .meta(
       shown({
-        title: "Which columns",
-        field: { kind: "list", itemName: "column" },
+        title: "Columns",
+        field: {
+          kind: "list",
+          itemName: "column",
+          isOnlyOnce: true,
+          summary: { text: "{}" },
+        },
       }),
     ),
   showAs: z
@@ -179,12 +185,17 @@ const numberFormat = z.object({
     .default("rupees")
     .meta(
       shown({
-        title: "Show numbers as",
-        field: { kind: "choice", names: SHOW_AS },
+        title: "Show as",
+        field: {
+          kind: "choice",
+          names: SHOW_AS,
+          isHalf: true,
+          summary: { text: "{}", isAlwaysSaid: true },
+        },
       }),
     ),
   unit: z
-    .string("Write the unit")
+    .string("Enter a unit")
     .trim()
     .max(20, "Write at most 20 characters")
     .regex(/^[^"\\]*$/, "A unit cannot have a quotation mark or a backslash")
@@ -196,6 +207,8 @@ const numberFormat = z.object({
           kind: "text",
           placeholder: "e.g. km",
           showWhen: { setting: "showAs", values: ["unit"] },
+          isHalf: true,
+          summary: { text: "{}" },
         },
       }),
     ),
@@ -209,7 +222,7 @@ const input = z
       .default([])
       .meta(
         shown({
-          title: "Rules",
+          title: "Colour rules",
           field: { kind: "colour-rules" },
         }),
       ),
@@ -219,9 +232,19 @@ const input = z
       .meta(
         shown({
           title: "Number formats",
-          description:
-            "The cells keep the plain numbers, so that sums still work. Words in the column stay as they are.",
-          field: { kind: "list", itemName: "number format" },
+          field: {
+            kind: "list",
+            itemName: "format",
+            empty: {
+              icon: "indian-rupee",
+              text: "Show amounts in rupees or add a unit like km.",
+            },
+            tryIt: {
+              title: "In the sheet",
+              example: "169614.25",
+              help: "The cells still hold numbers, so sums and colour rules keep working.",
+            },
+          },
         }),
       ),
   })
@@ -235,7 +258,7 @@ const input = z
           path: [...place, ...path],
           message,
         });
-      if (showAs === "unit" && unit === "") report(["unit"], "Write the unit");
+      if (showAs === "unit" && unit === "") report(["unit"], "Enter a unit");
       for (const [n, name] of columns.entries()) {
         const plain = name.toLowerCase();
         if (formatted.has(plain)) {
@@ -296,12 +319,12 @@ const input = z
     }
   })
   .describe(
-    "Set rules to colour this tab, and how its numbers look. Google Sheets keeps the colours up to date as the values change. The first row of the tab must name the columns.",
+    "Set how a tab looks. Google Sheets keeps the colours up to date as the values change. The first row of the tab must name the columns.",
   );
 
 /**
- * Keeps the rules and the number formats of a tab as the settings say. When they are already there, it
- * only looks, so it may stand in a workflow that runs often.
+ * Keeps the rules and the number formats of a tab as the settings say. When they
+ * are already there, it only looks, so it may stand in a workflow that runs often.
  */
 export default defineNode({
   type: "google-sheets-format",
@@ -318,6 +341,19 @@ export default defineNode({
       .enum(["changed", "already there"])
       .meta(shown({ title: "Result" })),
   }),
+  tryIt: {
+    numberFormats({ item, example }) {
+      const { success, data } = numberFormat
+        .omit({ columns: true })
+        .safeParse(item);
+      const written = example.replaceAll(",", "").trim();
+      if (!success || written === "") return null;
+      const number = Number(written);
+      return Number.isFinite(number)
+        ? { text: asShown(data, number) }
+        : { text: example, note: "A word stays as it is." };
+    },
+  },
   // They belong to the whole tab, so a value of one item has no place there.
   neverFilled: ["rules", "numberFormats"],
   dashboard: {

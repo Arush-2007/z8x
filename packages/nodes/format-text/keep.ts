@@ -4,9 +4,9 @@ import { type DateFormat, formatDate } from "./format-date";
 /** What people read for each thing that can be kept, in the order of the list. */
 export const KEEP = {
   everything: "Everything",
-  "letters-digits": "Only letters and digits",
-  letters: "Only letters",
-  digits: "Only digits",
+  "letters-digits": "Letters and digits",
+  letters: "Letters",
+  digits: "Digits",
   number: "The number",
   mobile: "A mobile number",
   email: "An email address",

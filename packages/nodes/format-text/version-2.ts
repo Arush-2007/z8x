@@ -40,209 +40,276 @@ const WHAT: Partial<Record<Keep, string>> = {
   date: "a date that can be read, such as 31 Jan 2026",
 };
 
+/** Taking a dot out of a number or an address would make it another one. */
+const CAN_LEAVE_OUT: Keep[] = [
+  "everything",
+  "letters-digits",
+  "letters",
+  "digits",
+  "date",
+];
+/** Any text holds these, though perhaps none of them. */
+const ALWAYS_FITS: Keep[] = [
+  "everything",
+  "letters-digits",
+  "letters",
+  "digits",
+];
+
+const LEAVE_OUT = {
+  spaces: "Spaces",
+  hyphens: "Hyphens",
+  dots: "Dots",
+  slashes: "Slashes",
+  underscores: "Underscores",
+  other: "Other…",
+};
+type LeaveOut = keyof typeof LEAVE_OUT;
+
 const onlyFor = (...values: Keep[]) => ({
   showWhen: { setting: "keep", values },
 });
-const leaveOut = { group: "Leave out", ...onlyFor("everything") };
-const noneOf = (characters: string) =>
-  z
-    .boolean()
-    .default(false)
+const more = { group: "More options", isHalf: true } as const;
+
+const settings = z.object({
+  /** So that later steps can follow a new name. */
+  id: z.string().optional(),
+  name: z
+    .string("Give this value a name")
+    .trim()
+    .min(1, "Give this value a name")
+    .regex(/^[^<>\r\n]*$/, "A name cannot have < or >")
     .meta(
       shown({
-        title: characters,
-        field: { kind: "yes-no", ...leaveOut },
+        title: "Name",
+        field: { kind: "text", placeholder: "e.g. Vehicle number" },
       }),
-    );
-const more = { group: "More options" };
-
-const value = z
-  .object({
-    /** So that later steps can follow a new name. */
-    id: z.string().optional(),
-    name: z
-      .string("Name each value")
-      .trim()
-      .min(1, "Name each value")
-      .regex(/^[^<>\r\n]*$/, "A name cannot have < or >")
-      .meta(
-        shown({
-          title: "Name",
-          description: "The next steps find the value by this name.",
-          field: { kind: "text", placeholder: "e.g. VEHICLE NO" },
-        }),
-      ),
-    text: z.string("Write a text").meta(
+    ),
+  /** Missing if nothing was typed. It may well be empty once a field is filled in. */
+  text: z
+    .string("Add text or choose a field")
+    .optional()
+    .meta(
       shown({
         title: "Text",
-        description:
-          "Type a text, or insert a reference to a previous node with the { } button.",
         field: {
           kind: "long-text",
-          placeholder: "@<GOOGLE_FORM_1.responses.Vehicle number>@",
+          isShort: true,
+          placeholder: "Type text or insert a field",
         },
       }),
     ),
-    letters: z
-      .enum(["as-written", "upper", "lower", "words"], "Choose the letters")
-      .default("as-written")
-      .meta(
-        shown({
-          title: "Letters",
-          field: {
-            kind: "choice",
-            names: {
-              "as-written": "As written",
-              upper: "UPPER CASE",
-              lower: "lower case",
-              words: "First Letter Of Each Word",
+  letters: z
+    .enum(["as-written", "upper", "lower", "words"], "Choose the letters")
+    .default("as-written")
+    .meta(
+      shown({
+        title: "Letters",
+        field: {
+          kind: "choice",
+          names: {
+            "as-written": "As written",
+            upper: "UPPER CASE",
+            lower: "lower case",
+            words: "First Letter Of Each Word",
+          },
+          isHalf: true,
+          summary: { text: "{}" },
+        },
+      }),
+    ),
+  keep: z
+    .enum(Object.keys(KEEP) as Keep[], "Choose what to keep")
+    .default("everything")
+    .meta(
+      shown({
+        title: "Keep only",
+        field: {
+          kind: "choice",
+          names: KEEP,
+          hints: {
+            "letters-digits": "RJ-14 AB 1234 becomes RJ14AB1234.",
+            number: "₹ 1,69,614.00 and Rs. 169614/- become 169614.",
+            mobile: "Ten digits, without the 0 or +91 in front.",
+          },
+          isHalf: true,
+          summary: { text: "only {}" },
+        },
+      }),
+    ),
+  dateFormat: z
+    .enum(Object.keys(DATE_FORMATS) as DateFormat[], "Choose a format")
+    .default("d/m/yyyy")
+    .meta(
+      shown({
+        title: "Date format",
+        field: {
+          kind: "choice",
+          names: DATE_FORMATS,
+          ...onlyFor("date"),
+          isHalf: true,
+        },
+      }),
+    ),
+  dateOrder: z
+    .enum(["day-first", "month-first"], "Choose what comes first")
+    .default("day-first")
+    .meta(
+      shown({
+        title: "Day first or month first?",
+        field: {
+          kind: "choice",
+          names: { "day-first": "Day first", "month-first": "Month first" },
+          hints: {
+            "day-first": "04/07 is 4 July.",
+            "month-first": "04/07 is 7 April.",
+          },
+          ...onlyFor("date"),
+          isHalf: true,
+        },
+      }),
+    ),
+  leaveOut: z
+    .array(
+      z.enum(Object.keys(LEAVE_OUT) as LeaveOut[], "Choose what to leave out"),
+    )
+    .default([])
+    .meta(
+      shown({
+        title: "Leave out",
+        field: {
+          kind: "choices",
+          names: LEAVE_OUT,
+          descriptionWhen: [
+            {
+              setting: "keep",
+              values: ["letters-digits", "letters", "digits"],
+              description: "Spaces and punctuation are already left out.",
             },
-            ...onlyFor("everything", "letters-digits", "letters", "email"),
+          ],
+          ...onlyFor(...CAN_LEAVE_OUT),
+          summary: { text: "leave out {}" },
+        },
+      }),
+    ),
+  otherCharacters: z
+    .string("Enter the characters to leave out")
+    .default("")
+    .meta(
+      shown({
+        title: "Other characters",
+        field: {
+          kind: "text",
+          placeholder: "Type the characters to remove",
+          showWhen: { setting: "leaveOut", values: ["other"] },
+        },
+      }),
+    ),
+  mustBe: z
+    .enum(Object.keys(MUST_BE) as MustBe[], "Choose what it must be")
+    .default("anything")
+    .meta(
+      shown({
+        title: "Must be",
+        field: {
+          kind: "choice",
+          names: Object.fromEntries(
+            Object.entries(MUST_BE).map(([id, { name }]) => [id, name]),
+          ),
+          isHalf: true,
+          summary: { text: "must be {}" },
+        },
+      }),
+    ),
+  ifUnfit: z
+    .enum(["keep", "empty", "stop"], "Choose what happens")
+    .default("keep")
+    .meta(
+      shown({
+        title: "If it does not fit",
+        field: {
+          kind: "choice",
+          names: {
+            keep: "Keep it as written",
+            empty: "Leave it empty",
+            stop: "Stop the run",
           },
-        }),
-      ),
-    keep: z
-      .enum(Object.keys(KEEP) as Keep[], "Choose what to keep")
-      .default("everything")
-      .meta(
-        shown({
-          title: "Keep only",
-          field: {
-            kind: "choice",
-            names: KEEP,
-            hints: {
-              "letters-digits": "RJ-14 AB 1234 becomes RJ14AB1234.",
-              number: "₹ 1,69,614.00 and Rs. 169614/- become 169614.",
-              mobile: "Ten digits, without the 0 or +91 in front.",
-            },
-          },
-        }),
-      ),
-    dateFormat: z
-      .enum(Object.keys(DATE_FORMATS) as DateFormat[], "Choose a format")
-      .default("d/m/yyyy")
-      .meta(
-        shown({
-          title: "Write it as",
-          description:
-            "It reads dates such as 31 January 2026, 31 Jan 2026, 2026-01-31 and 31/01/2026. A time is left out.",
-          field: { kind: "choice", names: DATE_FORMATS, ...onlyFor("date") },
-        }),
-      ),
-    dateOrder: z
-      .enum(["day-first", "month-first"], "Choose what comes first")
-      .default("day-first")
-      .meta(
-        shown({
-          title: "A date such as 02/03/2026 is",
-          field: {
-            kind: "choice",
-            names: {
-              "day-first": "2 March, the day comes first",
-              "month-first": "3 February, the month comes first",
-            },
-            ...onlyFor("date"),
-          },
-        }),
-      ),
-    noSpaces: noneOf("Spaces"),
-    noHyphens: noneOf("Hyphens"),
-    noDots: noneOf("Dots"),
-    noSlashes: noneOf("Slashes"),
-    noUnderscores: noneOf("Underscores"),
-    noCharacters: z
-      .string("Write the characters")
-      .default("")
-      .meta(
-        shown({
-          title: "Other characters",
-          description: "Each character typed here is left out.",
-          field: { kind: "text", placeholder: "e.g. ( ) +", ...leaveOut },
-        }),
-      ),
-    mustBe: z
-      .enum(Object.keys(MUST_BE) as MustBe[], "Choose what it must be")
-      .default("anything")
-      .meta(
-        shown({
-          title: "Must be",
-          description:
-            "What the value has to be after the changes. Spaces are fine between letters, and an empty value always fits.",
-          field: {
-            kind: "choice",
-            names: Object.fromEntries(
-              Object.entries(MUST_BE).map(([id, { name }]) => [id, name]),
-            ),
-          },
-        }),
-      ),
-    ifUnfit: z
-      .enum(["keep", "empty", "stop"], "Choose what happens")
-      .default("keep")
-      .meta(
-        shown({
-          title: "If it does not fit",
-          description:
-            "Such as 1.5 lakh where a number is kept, or nine digits for a mobile number.",
-          field: {
-            kind: "choice",
-            names: {
-              keep: "Keep it as written",
-              empty: "Leave it empty",
-              stop: "Stop the run",
-            },
-          },
-        }),
-      ),
-    find: z
-      .string("Write the text to find")
-      .default("")
-      .meta(
-        shown({
-          title: "Find",
-          description:
-            "Replaced after the changes above. Capital and small letters must be the same.",
-          field: { kind: "text", ...more },
-        }),
-      ),
-    replaceWith: z
-      .string("Write the new text")
-      .default("")
-      .meta(
-        shown({
-          title: "Replace with",
-          description: "Leave it empty to remove what was found.",
-          field: { kind: "text", ...more },
-        }),
-      ),
-    most: z.coerce
-      .number("The longest length must be a number")
-      .int("The longest length must be a whole number")
-      .min(1, "The longest length must be at least 1")
-      .optional()
-      .meta(
-        shown({
-          title: "Longest length",
-          description: "In characters. A longer text ends with “…”.",
-          field: { kind: "number", placeholder: "Any length", ...more },
-        }),
-      ),
-    ifEmpty: z
-      .string("Write a text")
-      .default("")
-      .meta(
-        shown({
-          title: "If the result is empty",
-          description: "Used instead, such as when a form was left blank.",
-          field: { kind: "text", ...more },
-        }),
-      ),
+          unusedWhen: [
+            { setting: "keep", values: ALWAYS_FITS },
+            { setting: "mustBe", values: ["anything"] },
+          ],
+          isHalf: true,
+          summary: { text: "else {}", isAlwaysSaid: true },
+        },
+      }),
+    ),
+  find: z
+    .string("Write the text to find")
+    .default("")
+    .meta(
+      shown({
+        title: "Find",
+        field: {
+          kind: "text",
+          placeholder: "Find text",
+          ...more,
+          summary: { text: "replace “{}”" },
+        },
+      }),
+    ),
+  replaceWith: z
+    .string("Write the new text")
+    .default("")
+    .meta(
+      shown({
+        title: "Replace with",
+        field: { kind: "text", placeholder: "Leave blank to remove", ...more },
+      }),
+    ),
+  most: z.coerce
+    .number("Use a whole number for Shorten")
+    .int("Use a whole number for Shorten")
+    .min(1, "Shorten to at least 1 character")
+    .optional()
+    .meta(
+      shown({
+        title: "Shorten",
+        field: {
+          kind: "number",
+          placeholder: "Number of characters",
+          ...more,
+          summary: { text: "at most {} characters" },
+        },
+      }),
+    ),
+  ifEmpty: z
+    .string("Write a text")
+    .default("")
+    .meta(
+      shown({
+        title: "Text if the result is empty",
+        field: { kind: "text", placeholder: "e.g. Customer", ...more },
+      }),
+    ),
+});
+type Value = z.infer<typeof settings>;
+
+const value = settings
+  .refine(({ text }) => text !== undefined, {
+    path: ["text"],
+    error: "Add text or choose a field",
+    // Beside a missing name, both are said at once.
+    when: () => true,
   })
   .refine(({ find, replaceWith }) => find !== "" || replaceWith === "", {
     path: ["find"],
     error: "Write the text to find",
-  });
-type Value = z.infer<typeof value>;
+  })
+  .refine(
+    ({ leaveOut, otherCharacters }) =>
+      !leaveOut.includes("other") || otherCharacters !== "",
+    { path: ["otherCharacters"], error: "Enter the characters to leave out" },
+  );
 
 const plain = (name: string) => name.trim().toLowerCase();
 
@@ -254,7 +321,30 @@ const input = z
       .meta(
         shown({
           title: "Values",
-          field: { kind: "list", itemName: "value", idSetting: "id" },
+          field: {
+            kind: "list",
+            itemName: "value",
+            idSetting: "id",
+            empty: {
+              icon: "case-sensitive",
+              text: "Add a value to clean up text from an earlier step.",
+            },
+            pages: {
+              setting: "keep",
+              icons: {
+                everything: "case-sensitive",
+                "letters-digits": "case-sensitive",
+                letters: "case-sensitive",
+                digits: "hash",
+                number: "hash",
+                mobile: "phone",
+                email: "mail",
+                link: "link",
+                date: "calendar-days",
+              },
+            },
+            tryIt: { title: "Try it", exampleFrom: "text" },
+          },
         }),
       ),
   })
@@ -265,12 +355,12 @@ const input = z
       problems.addIssue({
         code: "custom",
         path: ["values", index, "name"],
-        message: "Another value has this name. Give each its own",
+        message: "Another value has this name. Choose a different one",
       });
     }
   })
   .describe(
-    "Clean up values before they are saved or compared, such as names, vehicle numbers and amounts. The next steps use each one by its name. Extra spaces are always removed.",
+    "Clean up values for the next steps. Extra spaces are always removed.",
   );
 
 /**
@@ -301,6 +391,34 @@ export default defineNode({
     },
     numbers: [{ count: "items", one: "item written", many: "items written" }],
   },
+  tryIt: {
+    values({ item, example, timeZone }) {
+      // The name says nothing about the result, and may not be there yet.
+      const { success, data } = settings
+        .omit({ name: true })
+        .safeParse({ ...item, text: example });
+      if (!success) return null;
+      const result = cleaned(data, {
+        most: limits.charactersPerFormattedText,
+        timeZone,
+      });
+      if ("problem" in result) {
+        return {
+          text: "Run stopped",
+          note: "The example does not fit. This run would stop.",
+        };
+      }
+      const { text, isUnfit } = result;
+      if (!isUnfit) return { text };
+      return {
+        text,
+        note:
+          data.ifUnfit === "keep"
+            ? "Does not fit. The original text is kept."
+            : "Does not fit. The result is empty.",
+      };
+    },
+  },
   sideEffect: "none",
   run: ({ items, tools }) => ({
     items: items.map((item) => {
@@ -322,30 +440,42 @@ export default defineNode({
 });
 
 function cleaned(
-  value: Value,
+  value: Omit<Value, "id" | "name">,
   { most, timeZone }: { most: number; timeZone: string },
-): { text: string } | { problem: string } {
+): { text: string; isUnfit?: true } | { problem: string } {
+  const { text: written = "" } = value;
   const orIfEmpty = (text: string) => ({
     text: text.trim() ? text : value.ifEmpty || text,
   });
   // Such as a question that was left blank. There is nothing that could fit.
-  if (value.text.trim() === "") return orIfEmpty("");
+  if (written.trim() === "") return orIfEmpty("");
 
   const doesNotFit = (what: string) =>
     ({
-      keep: { text: value.text },
-      empty: orIfEmpty(""),
+      keep: { text: written, isUnfit: true as const },
+      empty: { ...orIfEmpty(""), isUnfit: true as const },
       stop: {
-        problem: `“${value.text.trim().slice(0, 100)}” is not ${what}`,
+        problem: `“${written.trim().slice(0, 100)}” is not ${what}`,
       },
     })[value.ifUnfit];
 
-  const found = kept(value, timeZone);
+  const found = kept({ ...value, text: written }, timeZone);
   if (found === null) return doesNotFit(WHAT[value.keep] ?? "as expected");
-  const written = inLetters(found, value.letters);
+  const changed = inLetters(found, value.letters);
   // Leaving out the dash of “S - P” leaves two spaces.
   const rest = withoutExtraSpaces(
-    value.keep === "everything" ? withoutCharacters(written, value) : written,
+    CAN_LEAVE_OUT.includes(value.keep)
+      ? withoutCharacters(changed, {
+          noSpaces: value.leaveOut.includes("spaces"),
+          noHyphens: value.leaveOut.includes("hyphens"),
+          noDots: value.leaveOut.includes("dots"),
+          noSlashes: value.leaveOut.includes("slashes"),
+          noUnderscores: value.leaveOut.includes("underscores"),
+          noCharacters: value.leaveOut.includes("other")
+            ? value.otherCharacters
+            : "",
+        })
+      : changed,
   );
   const text = value.find === "" ? rest : replaceAll(rest, { ...value, most });
   if (text === null || text.length > most) {

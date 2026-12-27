@@ -47,6 +47,7 @@ import {
 import { Messages } from "./message";
 import { NextRuns } from "./next-times";
 import { type PanelPage, PanelProvider } from "./panel-context";
+import { PANEL_FOOTER } from "./panel-footer";
 import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
 import {
@@ -319,7 +320,8 @@ export function StepPanel({
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent
-        className="max-h-[85vh]"
+        // What takes the focus must not end up below the buttons.
+        className="max-h-[85vh] [&>div:first-child]:scroll-pb-24"
         onEscapeKeyDown={(event) => {
           // There it ends only the renaming. The dialog hears the key first.
           if (isTitleInput(event.target)) event.preventDefault();
@@ -342,6 +344,7 @@ export function StepPanel({
           earlierSteps={earlierSteps}
           problems={sorted}
           account={account}
+          node={node}
           page={page}
         >
           <form
@@ -383,7 +386,7 @@ export function StepPanel({
                     {failure}
                   </p>
                 ) : null}
-                <DialogFooter className="mt-4">
+                <DialogFooter className={PANEL_FOOTER}>
                   <div
                     ref={setFooterSlot}
                     className="flex items-center empty:hidden sm:mr-auto"

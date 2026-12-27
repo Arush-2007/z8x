@@ -2,7 +2,7 @@
 
 import { findColumn } from "@z8x/core/columns";
 import { ChevronDownIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { createContext, use, useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import {
@@ -12,10 +12,13 @@ import {
 } from "../../../components/ui/popover";
 import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
-import { ITSELF, type ListItem, newItem, placeIn } from "../form";
+import { type Form, ITSELF, type ListItem, newItem, placeIn } from "../form";
 import { Messages } from "../message";
 import { usePanel } from "../panel-context";
 import { MissingNote, RED_TEXT } from "./notice";
+
+/** The other items of the list around it. */
+export const TakenColumns = createContext<Form[]>([]);
 
 /**
  * Several columns of the chosen tab, for a list whose items are one column each.
@@ -33,7 +36,9 @@ export function ColumnListField({
   const [isOpen, setIsOpen] = useState(false);
   const { problems } = usePanel();
   const { title = "" } = schema;
-  const none = field.placeholder ?? "None";
+  /** What choosing none means. Without it, there must be one. */
+  const none = field.placeholder;
+  const others = use(TakenColumns);
 
   const chosen = value.flatMap((item) => {
     const written = String(item.form.values[ITSELF] ?? "").trim();
@@ -42,6 +47,16 @@ export function ColumnListField({
     const name = column ?? `${written} (not found)`;
     return { key: item.key, written, column, name };
   });
+  const taken = new Set(
+    field.isOnlyOnce
+      ? others.flatMap(({ values }) =>
+          ((values[place.split(".").at(-1) ?? ""] ?? []) as ListItem[]).map(
+            ({ form }) =>
+              findColumn(columns, String(form.values[ITSELF] ?? "")),
+          ),
+        )
+      : [],
+  );
   const missing = chosen.filter(({ column }) => column === undefined);
   const messages = [
     ...new Set(
@@ -70,7 +85,7 @@ export function ColumnListField({
             type="button"
             {...control}
             aria-invalid={missing.length > 0 || control["aria-invalid"]}
-            aria-label={`${title}: ${chosen.map(({ name }) => name).join(", ") || none}`}
+            aria-label={`${title}: ${chosen.map(({ name }) => name).join(", ") || (none ?? "None")}`}
             className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-input bg-background px-2 py-1.5 text-left text-sm shadow-xs outline-none transition-[color,box-shadow] hover:shadow-sm focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
           >
             <span className="flex min-w-0 flex-wrap gap-1.5">
@@ -88,7 +103,9 @@ export function ColumnListField({
                 </span>
               ))}
               {chosen.length === 0 ? (
-                <span className="px-1 text-muted-foreground">{none}</span>
+                <span className="px-1 text-muted-foreground">
+                  {none ?? `Choose ${title.toLowerCase()}`}
+                </span>
               ) : null}
             </span>
             <ChevronDownIcon
@@ -119,20 +136,31 @@ export function ColumnListField({
                 id={`${id}-${index}`}
                 name={name}
                 isChosen={chosen.some(({ column }) => column === name)}
+                // One that is chosen twice can still be taken out.
+                isTaken={
+                  taken.has(index) &&
+                  !chosen.some(({ column }) => column === name)
+                }
                 onToggle={() => toggle(name)}
               />
             ))}
           </div>
           <div className="flex items-center justify-between gap-3 p-4 pt-3">
-            <Button
-              type="button"
-              variant="link"
-              className="px-0"
-              disabled={value.length === 0}
-              onClick={() => onChange([])}
-            >
-              {none}
-            </Button>
+            {none ? (
+              <Button
+                type="button"
+                variant="link"
+                className="px-0"
+                disabled={value.length === 0}
+                onClick={() => onChange([])}
+              >
+                {none}
+              </Button>
+            ) : (
+              <span className="text-[13px] text-muted-foreground">
+                {chosen.length} selected
+              </span>
+            )}
             <Button type="button" onClick={() => setIsOpen(false)}>
               Done
             </Button>
@@ -158,12 +186,15 @@ function Choice({
   name,
   isMissing = false,
   isChosen,
+  isTaken = false,
   onToggle,
 }: {
   id: string;
   name: string;
   isMissing?: boolean;
   isChosen: boolean;
+  /** Another item of the list has it. */
+  isTaken?: boolean;
   onToggle: () => void;
 }) {
   return (
@@ -171,18 +202,25 @@ function Choice({
       <Checkbox
         id={id}
         checked={isChosen}
+        disabled={isTaken}
         onCheckedChange={onToggle}
         className="mt-2.5 border-muted-foreground/50"
       />
       <label
         htmlFor={id}
         className={cn(
-          "wrap-anywhere min-w-0 flex-1 cursor-pointer py-2 text-sm leading-5",
+          "wrap-anywhere min-w-0 flex-1 py-2 text-sm leading-5",
+          isTaken ? "text-muted-foreground" : "cursor-pointer",
           isMissing && RED_TEXT,
         )}
       >
         {name}
       </label>
+      {isTaken ? (
+        <span className="shrink-0 py-2 text-muted-foreground text-xs leading-5">
+          Already used
+        </span>
+      ) : null}
     </div>
   );
 }

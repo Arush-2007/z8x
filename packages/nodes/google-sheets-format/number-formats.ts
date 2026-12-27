@@ -7,9 +7,9 @@ import { FIRST_ROW } from "../shared/google-sheets/table";
 import { spansOf } from "./rules";
 
 export const SHOW_AS = {
-  rupees: "₹ 1,69,614",
-  "rupees-paise": "₹ 1,69,614.00",
-  unit: "1,69,614 with a unit, such as km",
+  rupees: "Rupees",
+  "rupees-paise": "Rupees and paise",
+  unit: "Number with a unit",
 };
 export type ShowAs = keyof typeof SHOW_AS;
 
@@ -41,6 +41,21 @@ function patternOf({ showAs, unit }: NumberFormatSettings): string {
     case "unit":
       return inLakhs("", `" ${unit}"`);
   }
+}
+
+/** What Google makes of a number with this format. */
+export function asShown(
+  { showAs, unit }: Pick<NumberFormatSettings, "showAs" | "unit">,
+  number: number,
+): string {
+  const places = showAs === "rupees-paise" ? 2 : 0;
+  const digits = Math.abs(number).toLocaleString(
+    // The formats for lakhs are only for numbers above zero.
+    number < 0 ? "en-US" : "en-IN",
+    { minimumFractionDigits: places, maximumFractionDigits: places },
+  );
+  const text = showAs === "unit" ? `${digits} ${unit}` : `₹ ${digits}`;
+  return number < 0 ? `-${text}` : text;
 }
 
 /** For every row below the names, also the empty ones. */

@@ -18,6 +18,8 @@ interface Panel {
   account: AccountState | null;
   /** Off where a setting cannot hold values of earlier steps. */
   takesReferences: boolean;
+  /** Whose settings these are. */
+  node: { type: string; version: number };
   /** For a field that has more to show than fits below its label. */
   page: PanelPage;
 }
@@ -52,6 +54,7 @@ const PanelContext = createContext<Panel>({
   problems: new Map(),
   account: null,
   takesReferences: true,
+  node: { type: "", version: 0 },
   page: {
     slot: null,
     footer: null,
@@ -73,6 +76,7 @@ export function PanelProvider({
   earlierSteps,
   problems,
   account,
+  node: { type, version },
   page,
   children,
 }: {
@@ -80,6 +84,7 @@ export function PanelProvider({
   earlierSteps: { step: WorkflowStep; node: NodeDescription }[];
   problems: Map<string | null, string[]>;
   account: AccountState | null;
+  node: Panel["node"];
   page: PanelPage;
   children: ReactNode;
 }) {
@@ -99,9 +104,10 @@ export function PanelProvider({
       problems,
       account,
       takesReferences: true,
+      node: { type, version },
       page,
     }),
-    [sources, sourcesProblem, problems, account, page],
+    [sources, sourcesProblem, problems, account, type, version, page],
   );
   return <PanelContext value={panel}>{children}</PanelContext>;
 }

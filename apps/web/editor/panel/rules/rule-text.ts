@@ -164,10 +164,3 @@ export function columnsToShow(
   const first = [...chosen].slice(0, most);
   return columns.filter((column) => first.includes(column));
 }
-
-/** The same list with one item in another place. */
-export function moved<Item>(items: Item[], from: number, to: number): Item[] {
-  const next = [...items];
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
-}

@@ -90,13 +90,13 @@ test("the rules of a sheet are said in words, one line each", () => {
   const conditions = [
     { column: "Total", operator: "greater_than", compareTo: "0" },
   ];
-  const { Rules } = setup("google-sheets-format", {
+  const { "Colour rules": rules } = setup("google-sheets-format", {
     rules: [
       { name: "Due", conditions, background: "#fdeab2", bold: true },
       { rows: "heading", italic: true },
     ],
   });
-  expect(Rules).toBe(
+  expect(rules).toBe(
     "1. Due · Total > 0 · background #FDEAB2, bold\n2. Heading row · italic",
   );
 });

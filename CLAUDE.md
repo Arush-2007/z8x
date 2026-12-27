@@ -40,6 +40,7 @@ apps/web/dashboard/step       The page of one step, with what a click on a line 
 apps/web/spreadsheets         The button that downloads a month, and the page that the email on the 25th opens
 apps/web/editor/panel         The settings panel of every node. No code for a single node
 apps/web/editor/panel/rules   The rules that colour a tab, and the page of one rule
+apps/web/editor/panel/list    Lists in the panel: a page for each item, and what an item makes of an example
 apps/web/editor/naming        The window that asks which value names each run
 packages/core/contracts       What core needs from outside, and the shapes of saved rows
 packages/core/engine          The run loop: claims runs, runs their steps, saves the results
@@ -112,4 +113,5 @@ Add one entry to `packages/core/connections/logins.ts`. The Credentials page, th
 5. Say what the dashboards show in `dashboard`. `about` is the first word of the titles on the page of the step, such as “Email”. A value that must be seen for a year, such as the address of an email, is named in `output` or `settings`. `numbers` is what people count of it, such as emails sent, `lines` is the sentence for each thing it did, and `content` is what a click on that opens. The pages show those without code of their own.
 6. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, what a trigger that watches something sees when it `looks`, or the `outcome` of a node that waits.
 7. If its settings name a table in an app, such as a tab of a spreadsheet, add `readTable`. The panel shows with it what the table is like now. The worker calls it, with the saved login.
-8. When the output changes, export a list with the new version and the old one, as in `format-text`: `export default [v2, v1]`.
+8. For a list whose items have many settings, set `pages` on its field, and give the settings a `summary`. With `tryIt`, the panel shows what an item makes of an example. `format-text` has all three.
+9. When the output changes, export a list with the new version and the old one, as in `format-text`: `export default [v2, v1]`.

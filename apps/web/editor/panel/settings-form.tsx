@@ -13,6 +13,7 @@ import {
 } from "../../components/ui/collapsible";
 import { Label } from "../../components/ui/label";
 import { cn } from "../../lib/utils";
+import { ChoicesField } from "./fields/choices-field";
 import type { FieldProps } from "./fields/field-props";
 import { JsonField } from "./fields/json-field";
 import {
@@ -36,20 +37,27 @@ import {
   type Form,
   type FormValue,
   ITSELF,
+  isUnused,
   type ListItem,
   newItem,
   placeIn,
   type Row,
   type Setting,
+  saveForm,
   settingsOf,
   shownSettings,
 } from "./form";
+import { BadgeIcon } from "./list/badge-icon";
+import { AddButton, EmptyList, ListHeader } from "./list/list-header";
+import { PagesField } from "./list/pages-field";
+import { capitalized } from "./list/summary";
+import { TryIt } from "./list/try-it";
 import { Messages } from "./message";
 import { usePanel, useProblems } from "./panel-context";
 import { ColourField } from "./rules/colour-field";
 import { ColourRulesField } from "./rules/colour-rules-field";
 import { SheetFormulaField } from "./rules/formula-field";
-import { ColumnListField } from "./sheet/column-list-field";
+import { ColumnListField, TakenColumns } from "./sheet/column-list-field";
 import { MissingNote } from "./sheet/notice";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
 import { useSheet } from "./sheet/sheet-context";
@@ -73,6 +81,7 @@ const FIELDS = {
   "yes-no": YesNoField,
   "name-and-value": NameAndValueField,
   choice: ChoiceField,
+  choices: ChoicesField,
   schedule: ScheduleField,
   "time-zone": TimeZoneField,
   json: JsonField,
@@ -152,6 +161,7 @@ export function SettingsForm({
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
       isSmall={isSmall}
       isLabelHidden={question !== undefined && !isSmall}
+      isOff={isUnused(setting, form)}
       values={
         setting === program && valuesSetting
           ? {
@@ -169,7 +179,7 @@ export function SettingsForm({
     />
   );
 
-  const parts = shown.map((setting) => {
+  const showPart = (setting: Setting) => {
     if (setting === valuesSetting) return null;
     const { group } = setting.field;
     if (!group) return show(setting, false);
@@ -177,21 +187,27 @@ export function SettingsForm({
     if (groups.has(group)) return null;
     groups.add(group);
     const members = shown.filter(({ field }) => field.group === group);
+    // Two beside each other have room for fields of the usual size.
+    const isWide = members.every(({ field }) => field.isHalf);
     return (
       <Group
         key={group}
         title={group}
+        isWide={isWide}
         places={members.map(({ name }) => placeIn(place, name))}
         summary={members
           .filter((member) => isChanged(member, form.values[member.name]))
           .map(({ schema: { title } }) => title)
           .join(" · ")}
       >
-        {members.map((member) => show(member, true))}
+        {isWide
+          ? inPairs(members, (member) => show(member, false), group)
+          : members.map((member) => show(member, true))}
       </Group>
     );
-  });
-  if (!question) return parts;
+  };
+  if (!question) return inPairs(shown, showPart);
+  const parts = shown.map(showPart);
   const isInGroup = (index: number) => shown[index]?.field.group !== undefined;
   const fields = parts.filter((_, index) => !isInGroup(index));
   return (
@@ -215,6 +231,40 @@ export function SettingsForm({
       </div>
     </>
   );
+}
+
+/**
+ * Puts two that are half as wide beside each other.
+ *
+ * @param group only those in it. Others are shown in the place of their group
+ */
+function inPairs(
+  settings: Setting[],
+  show: (setting: Setting) => ReactNode,
+  group?: string,
+): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let half: Setting | null = null;
+  for (const setting of settings) {
+    const isHalf = setting.field.isHalf && setting.field.group === group;
+    if (half && isHalf) {
+      parts.pop();
+      parts.push(
+        <div
+          key={half.name}
+          className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-3 gap-y-4 sm:grid-cols-2"
+        >
+          {show(half)}
+          {show(setting)}
+        </div>,
+      );
+      half = null;
+    } else {
+      parts.push(show(setting));
+      half = isHalf ? setting : null;
+    }
+  }
+  return parts;
 }
 
 /**
@@ -249,9 +299,12 @@ function SettingField({
   onChange,
   isSmall,
   isLabelHidden,
+  isOff,
   values,
 }: Omit<FieldProps, "control"> & {
   isLabelHidden: boolean;
+  /** Nothing uses it now, so it cannot be changed. */
+  isOff: boolean;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
   const id = useId();
@@ -300,6 +353,7 @@ function SettingField({
           [help && `${id}-help`, messages.length > 0 && `${id}-messages`]
             .filter(Boolean)
             .join(" ") || undefined,
+        ...(isOff && { disabled: true }),
       }}
     />
   );
@@ -381,11 +435,14 @@ const WithBraces = ({ text }: { text: string }) =>
 /** Settings that start folded, such as “Restraints”. */
 function Group({
   title,
+  isWide,
   places,
   summary,
   children,
 }: {
   title: string;
+  /** Its fields are as large as those around it, and it has no box. */
+  isWide: boolean;
   places: string[];
   summary: string;
   children: ReactNode;
@@ -399,6 +456,32 @@ function Group({
   );
   // A message must never stay folded away.
   const isOpen = isOpened || hasProblems;
+  if (isWide) {
+    return (
+      <Collapsible open={isOpen} onOpenChange={setIsOpened}>
+        <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-3 border-y py-3 text-left font-medium text-sm outline-none transition-colors hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <span className="min-w-0">
+            {title}
+            {!isOpen && summary ? (
+              <span className="ml-2 font-normal text-muted-foreground text-xs">
+                {summary}
+              </span>
+            ) : null}
+          </span>
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              "size-4 shrink-0 transition-transform",
+              isOpen ? "-rotate-90" : "rotate-90",
+            )}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-4 pt-4">
+          {children}
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpened}>
       <div className="relative flex items-center gap-1.5 py-1 text-muted-foreground text-xs">
@@ -432,14 +515,8 @@ function Group({
 }
 
 /** Repeats the fields of one item, such as a case of Switch. */
-function ListField({
-  setting,
-  value,
-  onChange,
-  place,
-  isSmall,
-  control,
-}: FieldProps<ListItem[]>) {
+function ListField(props: FieldProps<ListItem[]>) {
+  const { setting, value, onChange, place, isSmall, control } = props;
   const { schema, field } = setting;
   const items = schema.items ?? {};
   const itemName = field.kind === "list" ? field.itemName : "";
@@ -475,6 +552,74 @@ function ListField({
         isSmall={isSmall}
         control={control}
       />
+    );
+  }
+
+  if (field.kind === "list" && field.pages) {
+    return <PagesField {...props} options={field} />;
+  }
+  if (field.kind === "list" && field.empty) {
+    const { empty } = field;
+    const add = (
+      <AddButton
+        itemName={itemName}
+        onClick={() => onChange([...value, newItem(schema, field)])}
+      />
+    );
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+      <div
+        role="group"
+        {...control}
+        aria-label={schema.title}
+        className="space-y-3 border-t pt-5"
+      >
+        <ListHeader title={schema.title} count={value.length}>
+          {value.length > 0 ? add : null}
+        </ListHeader>
+        {value.length === 0 ? (
+          <EmptyList
+            title={`No ${schema.title?.toLowerCase()} yet`}
+            text={empty.text}
+            picture={<BadgeIcon name={empty.icon} isLarge />}
+          >
+            {add}
+          </EmptyList>
+        ) : null}
+        {value.map((item, index) => (
+          // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+          <div
+            key={item.key}
+            role="group"
+            aria-label={`${capitalized(itemName)} ${index + 1}`}
+            className="relative space-y-4 rounded-lg border p-4"
+          >
+            <div className="absolute top-1.5 right-2">
+              {removeButton(item, index)}
+            </div>
+            <TakenColumns
+              value={value.flatMap((other) =>
+                other === item ? [] : other.form,
+              )}
+            >
+              <SettingsForm
+                schema={items}
+                form={item.form}
+                onChange={(form) => change(item, form)}
+                place={placeIn(place, index)}
+              />
+            </TakenColumns>
+          </div>
+        ))}
+        <TryIt
+          setting={setting}
+          items={value.map(({ key, form }, index) => ({
+            key,
+            label: `Example ${index + 1}`,
+            item: saveForm(items, form, (name) => name),
+          }))}
+        />
+      </div>
     );
   }
 
@@ -670,6 +815,3 @@ function SingleItem({
     </div>
   );
 }
-
-const capitalized = (text: string) =>
-  text.charAt(0).toUpperCase() + text.slice(1);

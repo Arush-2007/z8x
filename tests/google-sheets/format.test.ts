@@ -374,9 +374,9 @@ describe("the settings", () => {
       { columns: [] },
     ];
     expect(problemsWith({ numberFormats })).toEqual([
-      "numberFormats.2.columns: Choose a column",
+      "numberFormats.2.columns: Choose at least one column",
       expect.stringContaining("numberFormats.0.columns.1: The tab has no"),
-      "numberFormats.1.unit: Write the unit",
+      "numberFormats.1.unit: Enter a unit",
       "numberFormats.1.columns.0: “name” has a number format already",
     ]);
   });

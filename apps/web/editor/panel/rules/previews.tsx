@@ -28,6 +28,23 @@ export const Look = ({
   </span>
 );
 
+/** More would push the title of the rules away. */
+const MOST_SWATCHES = 6;
+
+/** The colours of the rules, each as a small square. */
+export const Swatches = ({ rules }: { rules: ColourRuleSettings[] }) => (
+  <span aria-hidden className="flex gap-1">
+    {rules.slice(0, MOST_SWATCHES).map((rule, index) => (
+      <span
+        // biome-ignore lint/suspicious/noArrayIndexKey: a square is only its place
+        key={index}
+        style={{ backgroundColor: rule.background || "#FFFFFF" }}
+        className="size-4 rounded-[4px] border border-black/10"
+      />
+    ))}
+  </span>
+);
+
 const CELL = "border border-[#D5D9DE] px-2.5 py-1.5 text-left";
 const PLAIN = cssOf(NO_STYLE);
 

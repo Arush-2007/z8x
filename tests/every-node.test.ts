@@ -120,15 +120,26 @@ function checkSettings(
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
       expect(properties, setting).toHaveProperty(seenSetting);
     }
-    const { showWhen, wordsWhen, placeholderWhen = [] } = schema.field ?? {};
-    for (const when of [showWhen, wordsWhen, ...placeholderWhen]) {
+    const {
+      showWhen,
+      wordsWhen,
+      placeholderWhen = [],
+      descriptionWhen = [],
+      unusedWhen = [],
+    } = schema.field ?? {};
+    for (const when of [
+      showWhen,
+      wordsWhen,
+      ...placeholderWhen,
+      ...descriptionWhen,
+      ...unusedWhen,
+    ]) {
       if (!when) continue;
       const other = properties[when.setting];
       expect(other, `${setting}: no setting ${when.setting}`).toBeDefined();
-      if (other?.enum) {
-        expect(other.enum, setting).toEqual(
-          expect.arrayContaining(when.values),
-        );
+      const options = other?.enum ?? other?.items?.enum;
+      if (options) {
+        expect(options, setting).toEqual(expect.arrayContaining(when.values));
       }
     }
   }
@@ -140,8 +151,10 @@ function checkSetting(schema: DescribedSchema, setting: string) {
   if (!field) throw new Error(`${setting} needs a field with a kind`);
   expect(fits[field.kind](schema), `${setting} is no ${field.kind}`).toBe(true);
 
-  if (field.kind === "choice") {
-    const options = [...(schema.enum as string[])];
+  if (field.kind === "choice" || field.kind === "choices") {
+    const { enum: names } =
+      (field.kind === "choice" ? schema : schema.items) ?? {};
+    const options = [...(names as string[])];
     expect(Object.keys(field.names).sort(), setting).toEqual(options.sort());
   }
   if (["list", "row-match", "colour-rules"].includes(field.kind)) {
@@ -149,6 +162,12 @@ function checkSetting(schema: DescribedSchema, setting: string) {
     if (!items.properties) return checkSetting(items, `${setting}[]`);
     const id = field.kind === "list" ? field.idSetting : undefined;
     if (id) expect(items.properties, setting).toHaveProperty(id);
+    const pages = field.kind === "list" ? field.pages : undefined;
+    if (pages) {
+      expect(Object.keys(pages.icons).sort(), setting).toEqual(
+        [...((items.properties[pages.setting]?.enum ?? []) as string[])].sort(),
+      );
+    }
     checkSettings(items, { place: `${setting}[]`, except: id });
   }
 }
@@ -167,6 +186,7 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   number: ({ type }) => type === "number" || type === "integer",
   "yes-no": ({ type }) => type === "boolean",
   choice: (schema) => Array.isArray(schema.enum),
+  choices: ({ type, items }) => type === "array" && Array.isArray(items?.enum),
   "name-and-value": ({ additionalProperties }) => Boolean(additionalProperties),
   "sheet-columns": ({ additionalProperties }) => Boolean(additionalProperties),
   "google-sheet": isText,
@@ -265,6 +285,11 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       expect(input.description, "add .describe() to its input").toBeTruthy();
 
       checkSettings(input, { place: "input" });
+      const triable = Object.entries(input.properties ?? {}).flatMap(
+        ([name, { field }]) =>
+          field?.kind === "list" && field.tryIt ? [name] : [],
+      );
+      expect(Object.keys(node.tryIt ?? {}), "tryIt").toEqual(triable);
       for (const [field, { title, namesFrom }] of Object.entries(
         output.properties ?? {},
       )) {

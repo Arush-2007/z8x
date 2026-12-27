@@ -132,25 +132,31 @@ const filled: Record<
   },
   "format-text": {
     async fill(panel) {
+      await panel.getByRole("button", { name: "Add value" }).click();
       await panel.getByLabel("Name", { exact: true }).fill("VEHICLE NO");
       await panel
         .getByLabel("Text", { exact: true })
         .fill("RJ-@<WEBHOOK_TRIGGER_1.body.number>@");
-      await expect(panel.getByLabel("Write it as")).toBeHidden();
+      await expect(panel.getByLabel("Date format")).toBeHidden();
       await choose(panel, "Keep only", "A date");
-      await expect(panel.getByLabel("Write it as")).toBeVisible();
-      await expect(panel.getByLabel("Letters")).toBeHidden();
+      await expect(panel.getByLabel("Date format")).toBeVisible();
       await choose(panel, "Keep only", "Everything");
       await choose(panel, "Letters", "UPPER CASE");
-      await panel.getByRole("button", { name: "Leave out" }).click();
-      await panel.getByRole("switch", { name: "Underscores" }).click();
+      await panel.getByRole("button", { name: "Underscores" }).click();
+      await expect(panel.getByLabel("Other characters")).toBeHidden();
+      await panel.getByRole("button", { name: "Other…" }).click();
       await panel.getByLabel("Other characters").fill("()");
+      await expect(panel.getByLabel("If it does not fit")).toBeDisabled();
       await choose(panel, "Must be", "Only letters and digits");
       await choose(panel, "If it does not fit", "Leave it empty");
       await panel.getByRole("button", { name: "More options" }).click();
       await panel.getByLabel("Find").fill("a");
       await panel.getByLabel("Replace with").fill("b");
-      await panel.getByLabel("If the result is empty").fill("none");
+      await panel.getByLabel("Text if the result is empty").fill("none");
+      await panel.getByRole("button", { name: "Add value" }).click();
+      await expect(
+        panel.getByRole("button", { name: "Edit VEHICLE NO" }),
+      ).toBeVisible();
     },
     settings: {
       values: [
@@ -160,9 +166,8 @@ const filled: Record<
           text: "RJ-@<hook.body.number>@",
           keep: "everything",
           letters: "upper",
-          noHyphens: false,
-          noUnderscores: true,
-          noCharacters: "()",
+          leaveOut: ["underscores", "other"],
+          otherCharacters: "()",
           mustBe: "letters-digits",
           ifUnfit: "empty",
           find: "a",
@@ -236,18 +241,14 @@ const filled: Record<
       await expect(
         panel.getByRole("button", { name: "Edit Is new" }),
       ).toBeVisible();
-      await panel.getByRole("button", { name: "Add number format" }).click();
-      await panel.getByRole("button", { name: /^Which columns/ }).click();
-      const list = panel.page().getByRole("dialog", { name: /^Which columns/ });
+      await panel.getByRole("button", { name: "Add format" }).click();
+      await panel.getByRole("button", { name: /^Columns/ }).click();
+      const list = panel.page().getByRole("dialog", { name: "Columns" });
       await list.getByRole("checkbox", { name: "Status" }).click();
       await list.getByRole("button", { name: "Done" }).click();
       await expect(list).toBeHidden();
       await expect(panel.getByLabel("Unit")).toBeHidden();
-      await choose(
-        panel,
-        "Show numbers as",
-        "1,69,614 with a unit, such as km",
-      );
+      await choose(panel, "Show as", "Number with a unit");
       await panel.getByLabel("Unit").fill("km");
     },
     settings: {

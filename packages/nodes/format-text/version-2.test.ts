@@ -1,3 +1,4 @@
+import type { JsonObject } from "@z8x/core/contracts";
 import {
   inputItems,
   type NodeTools,
@@ -42,15 +43,50 @@ test("gives each value by its name", async () => {
 test("needs a name of its own for each value", () => {
   const text = "a";
   expect(problemsWith({ name: "Bill", text }, { name: "bill ", text })).toEqual(
-    ["values.1.name: Another value has this name. Give each its own"],
+    ["values.1.name: Another value has this name. Choose a different one"],
   );
   expect(problemsWith({ name: " ", text })).toEqual([
-    "values.0.name: Name each value",
+    "values.0.name: Give this value a name",
   ]);
   expect(problemsWith({ name: "a>b", text })).toEqual([
     "values.0.name: A name cannot have < or >",
   ]);
   expect(problemsWith()).toEqual(["values: Add at least one value"]);
+});
+
+test("says at once what is missing in a value", () => {
+  expect(problemsWith({ name: "" })).toEqual([
+    "values.0.name: Give this value a name",
+    "values.0.text: Add text or choose a field",
+  ]);
+  expect(problemsWith({ name: "a", text: "b", leaveOut: ["other"] })).toEqual([
+    "values.0.otherCharacters: Enter the characters to leave out",
+  ]);
+  expect(problemsWith({ name: "a", text: "b", replaceWith: "c" })).toEqual([
+    "values.0.find: Write the text to find",
+  ]);
+});
+
+test("shows what a value makes of an example, also before it has a name", () => {
+  const tryIt = (example: string, item: JsonObject) =>
+    formatText.tryIt?.values?.({ item, example, timeZone: "Asia/Kolkata" });
+  expect(
+    tryIt("rj-34 ca 6760", { letters: "upper", keep: "letters-digits" }),
+  ).toEqual({ text: "RJ34CA6760" });
+  const number = { keep: "number" };
+  expect(tryIt("5k", number)).toEqual({
+    text: "5k",
+    note: "Does not fit. The original text is kept.",
+  });
+  expect(tryIt("5k", { ...number, ifUnfit: "empty" })).toEqual({
+    text: "",
+    note: "Does not fit. The result is empty.",
+  });
+  expect(tryIt("5k", { ...number, ifUnfit: "stop" })).toEqual({
+    text: "Run stopped",
+    note: "The example does not fit. This run would stop.",
+  });
+  expect(tryIt("a", { most: "many" })).toBeNull();
 });
 
 test.each([
@@ -59,18 +95,25 @@ test.each([
     { letters: "upper", keep: "letters-digits" },
     "RJ14AB1234",
   ],
-  ["S.P. office", { letters: "upper", noDots: true }, "SP OFFICE"],
-  [" sp - office_", { noHyphens: true, noUnderscores: true }, "sp office"],
-  ["a/b c(1)", { noSlashes: true, noSpaces: true, noCharacters: "()" }, "abc1"],
+  ["S.P. office", { letters: "upper", leaveOut: ["dots"] }, "SP OFFICE"],
+  [" sp - office_", { leaveOut: ["hyphens", "underscores"] }, "sp office"],
+  [
+    "a/b c(1)",
+    { leaveOut: ["slashes", "spaces", "other"], otherCharacters: "()" },
+    "abc1",
+  ],
   ["राहुल 2", { keep: "letters" }, "राहुल"],
   ["98-76", { keep: "digits" }, "9876"],
+  ["31/01/2026", { keep: "date", leaveOut: ["slashes"] }, "3112026"],
+  // It would be another number without its dot.
+  ["1.5", { keep: "number", leaveOut: ["dots"] }, "1.5"],
   ["RAVI KUMAR", { letters: "words" }, "Ravi Kumar"],
   ["To: Asha@X.com!", { keep: "email", letters: "lower" }, "asha@x.com"],
   ["see https://a.b/c.", { keep: "link" }, "https://a.b/c"],
   ["31 January 2026", { keep: "date" }, "31/1/2026"],
   ["+91 98765 43210", { keep: "mobile" }, "9876543210"],
   // Replaced last, so that its space is not left out again.
-  ["43, 44", { noSpaces: true, find: ",", replaceWith: ", " }, "43, 44"],
+  ["43, 44", { leaveOut: ["spaces"], find: ",", replaceWith: ", " }, "43, 44"],
   ["Hello you", { most: 7 }, "Hello…"],
   ["a  b\n c", {}, "a b\n c"],
 ])("%j with %j becomes %j", async (text, how, result) => {
