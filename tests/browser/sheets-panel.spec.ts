@@ -324,19 +324,21 @@ test("reading the tab takes away only the messages that it mends", async ({
   });
   const read = page.waitForResponse("**/api/tables");
   const panel = await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
+  const under = (message: string) =>
+    panel.locator("[data-slot=form-message]").filter({ hasText: message });
   await read;
   const reload = panel.getByRole("button", { name: "Reload columns" });
   await expect(reload).toBeEnabled();
-  await expect(panel.getByText(gone)).toHaveCount(2);
+  await expect(under(gone)).toHaveCount(2);
 
   // What saving says stays as well, but for the column that is there now.
   const value = panel.getByRole("textbox", { name: "Value" });
   await value.fill("98");
-  await expect(panel.getByText(gone)).toHaveCount(1);
+  await expect(under(gone)).toHaveCount(1);
   await choose(panel, "Column", "Status");
   await value.fill("");
   await panel.getByRole("button", { name: "Save", exact: true }).click();
-  const city = panel.getByText("The tab has no column “City”.");
+  const city = under("The tab has no column “City”.");
   await expect(city).toBeVisible();
   google.files[LEADS]?.tabs[0]?.names.push("City");
   await reload.click();
