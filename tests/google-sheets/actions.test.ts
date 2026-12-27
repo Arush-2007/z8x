@@ -7,7 +7,7 @@ import {
   TemporaryError,
 } from "@z8x/core/node-format";
 import { checkSettings } from "@z8x/core/references";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeGoogle, refusal } from "./fake-google";
 import { nodeOf, run, SHEET } from "./setup";
 
@@ -460,16 +460,108 @@ describe("adding rows under a group", () => {
     expect(google.taken()).toEqual(["read", "insert", "update", "read"]);
   });
 
-  test("an empty row that was put in is never put in twice", async () => {
+  describe("when there is no room for the second request", () => {
+    /** Refuses it so many times, as our own limit does. */
+    const refuse = (times: number, meanwhile = () => {}) => {
+      let left = times;
+      google.intercept = ({ what }) => {
+        if (what !== "update" || left === 0) return undefined;
+        left -= 1;
+        meanwhile();
+        throw new BusyError("60 writes a minute", 1);
+      };
+    };
+
+    test("the step waits and fills the same rows", async () => {
+      refuse(2);
+      const { data, failed } = await add(
+        visit("RJ01", "4"),
+        visit("RJ03", "5"),
+      );
+      expect(failed).toEqual([]);
+      expect(data.map(({ rowNumber }) => rowNumber)).toEqual([4, 10]);
+      expect(google.taken()).toEqual([
+        ...["read", "insert", "update"],
+        ...["read", "update"],
+        ...["read", "update"],
+      ]);
+      expect(shown().slice(1)).toEqual([
+        "1 RJ01 50",
+        "3 RJ01 20",
+        "4 RJ01",
+        " TOTAL - RJ01 70",
+        "",
+        "2 RJ02",
+        " TOTAL - RJ02",
+        "",
+        "5 RJ03",
+      ]);
+    });
+
+    test("it waits as long as Google asks", async () => {
+      vi.useFakeTimers();
+      try {
+        let isBusy = true;
+        google.intercept = ({ what }) =>
+          what === "update" && isBusy
+            ? refusal(403, "Slow down", "rateLimitExceeded")
+            : undefined;
+        const adding = add(visit("RJ01", "4"));
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(google.taken()).toEqual(["read", "insert", "update"]);
+        isBusy = false;
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect((await adding).data[0]?.rowNumber).toBe(4);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("after some tries it fails, and says which rows are empty", async () => {
+      refuse(Number.POSITIVE_INFINITY);
+      const { failed } = await add(visit("RJ01", "4"));
+      // Not a failure that is tried again, or the row would go in twice.
+      expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+      expect(failed[0]?.error.message).toContain(
+        "already put in row 4, and it is still empty. Delete it",
+      );
+      const asked = google.taken();
+      expect(asked.filter((what) => what === "insert")).toHaveLength(1);
+      expect(asked.filter((what) => what === "update")).toHaveLength(5);
+    });
+
+    test("it writes over no row that moved there while it waited", async () => {
+      const { rows } = google.tab(SHEET);
+      const before = structuredClone(rows);
+      const moves: Record<string, () => unknown> = {
+        "a new row at the top": () => rows.splice(1, 0, ["9", "RJ09", "5"]),
+        "a new row just above": () => rows.splice(3, 0, ["9", "RJ09", "5"]),
+        "a row that was deleted": () => rows.splice(1, 1),
+        "somebody filled it": () => rows.splice(3, 1, ["9", "RJ09", "5"]),
+        "a new column": () => {
+          for (const row of rows) row.unshift("");
+          rows[0]?.splice(0, 1, "Date");
+        },
+      };
+      for (const [move, happen] of Object.entries(moves)) {
+        rows.splice(0, rows.length, ...structuredClone(before));
+        refuse(1, happen);
+        const { failed } = await add(visit("RJ01", "4"));
+        expect(failed[0]?.error, move).toBeInstanceOf(PermanentError);
+        expect(failed[0]?.error.message, move).toContain("Rows moved while");
+        expect(google.taken(), move).not.toContain("append");
+        expect(shown().join(), move).not.toContain("4 RJ01");
+      }
+    });
+  });
+
+  test("a refusal is not tried again, and the message names the empty row", async () => {
     google.intercept = ({ what }) =>
-      what === "update"
-        ? refusal(403, "Slow down", "rateLimitExceeded")
-        : undefined;
+      what === "update" ? refusal(403, "Protected", "forbidden") : undefined;
     const { failed } = await add(visit("RJ01", "4"));
     expect(failed[0]?.error).toBeInstanceOf(PermanentError);
-    expect(failed[0]?.error.message).toContain(
-      "already put in row 4, and it is still empty. Delete it",
-    );
+    expect(failed[0]?.error.message).toContain("already put in row 4");
+    expect(google.taken()).toEqual(["read", "insert", "update"]);
   });
 
   test("a lost answer leaves a doubt", async () => {

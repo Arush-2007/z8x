@@ -1,4 +1,6 @@
+import { limits } from "@z8x/core/limits";
 import {
+  BusyError,
   NoAnswerError,
   NodeError,
   PermanentError,
@@ -75,7 +77,31 @@ export async function placeIn(
       })),
     ),
   );
-  const written = await fill(spreadsheet, sheetId, columns, blocks);
+  const written = await fill(
+    spreadsheet,
+    sheetId,
+    columns,
+    blocks,
+    async () => {
+      const now = await readTable();
+      const seen = blocks.map(
+        (block): Done => ({
+          ...block,
+          above: rows[block.first - 1]?.cells,
+          cells: [undefined, ...block.rows].map(
+            (_, row) =>
+              now.rows[block.first - 1 + row] ?? columns.map(() => ""),
+          ),
+        }),
+      );
+      return (
+        columns.length === now.columns.length &&
+        isSame(columns, now.columns) &&
+        seen.every(({ cells: [, ...added] }) => added.every(isBlank)) &&
+        (await movedMeanwhile(seen, table, async () => now)).size === 0
+      );
+    },
+  );
   const done = blocks.map(
     (block, n): Done => ({
       ...block,
@@ -168,46 +194,61 @@ function blocksOf(rows: Row[]): Block[] {
 /**
  * Fills the new rows. Each range begins with the row above them, which stays as
  * it is, so that the answer tells whether they are still where they were put.
+ *
+ * When there is no room for the request now, it waits here. The engine would run
+ * the whole step again, and put in the empty rows once more.
  */
 async function fill(
   spreadsheet: Spreadsheet,
   sheetId: number,
   columns: string[],
   blocks: Block[],
+  areInPlace: () => Promise<boolean>,
 ): Promise<(Values | undefined)[]> {
-  try {
-    return await spreadsheet.write(
-      blocks.map(({ first, rows }) => ({
-        range: {
-          sheetId,
-          startRowIndex: first + FIRST_ROW - 2,
-          endRowIndex: first + FIRST_ROW - 1 + rows.length,
-          startColumnIndex: 0,
-          endColumnIndex: columns.length,
-        },
-        values: [
-          columns.map(() => null),
-          ...rows.map(({ added }) => added.values),
-        ],
-      })),
-    );
-  } catch (error) {
-    if (!(error instanceof NodeError) || error instanceof NoAnswerError) {
-      throw error;
+  const parts = blocks.map(({ first, rows }) => ({
+    range: {
+      sheetId,
+      startRowIndex: first + FIRST_ROW - 2,
+      endRowIndex: first + FIRST_ROW - 1 + rows.length,
+      startColumnIndex: 0,
+      endColumnIndex: columns.length,
+    },
+    values: [columns.map(() => null), ...rows.map(({ added }) => added.values)],
+  }));
+  const numbers = blocks.flatMap(({ first, rows }) =>
+    rows.map((_, n) => first + n + FIRST_ROW),
+  );
+  const [which, them] =
+    numbers.length === 1
+      ? [`row ${numbers[0]}, and it is still empty`, "it"]
+      : [`rows ${numbers.join(", ")}, and they are still empty`, "them"];
+
+  for (let tries = 1; ; tries += 1) {
+    try {
+      // Somebody had time to move the rows. Then this would write over others.
+      if (tries > 1 && !(await areInPlace())) {
+        throw new PermanentError(
+          "Rows moved while this step waited for its turn at Google, so its empty rows may now have other numbers",
+        );
+      }
+      return await spreadsheet.write(parts);
+    } catch (error) {
+      if (!(error instanceof NodeError) || error instanceof NoAnswerError) {
+        throw error;
+      }
+      if (error instanceof BusyError && tries < limits.triesPerStep) {
+        await waitFor(error.retryAfterMs);
+        continue;
+      }
+      throw new PermanentError(
+        `${error.message}. This step has already put in ${which}. Delete ${them}, and run the step again`,
+      );
     }
-    // Trying again would put in the empty rows once more.
-    const numbers = blocks.flatMap(({ first, rows }) =>
-      rows.map((_, n) => first + n + FIRST_ROW),
-    );
-    const which =
-      numbers.length === 1
-        ? `row ${numbers[0]}, and it is still empty. Delete it`
-        : `rows ${numbers.join(", ")}, and they are still empty. Delete them`;
-    throw new PermanentError(
-      `${error.message}. This step has already put in ${which}, and run the step again`,
-    );
   }
 }
+
+const waitFor = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface Done extends Block {
   /** The row above them, as it was read. The names of the columns are none. */
@@ -227,8 +268,6 @@ async function movedMeanwhile(
   before: Table,
   read: () => Promise<Table>,
 ): Promise<Set<number>> {
-  const isSame = (a: readonly string[], b: readonly string[]) =>
-    a.every((cell, column) => cell === b[column]);
   const suspects = [...blocks.entries()].flatMap(([n, block]) => {
     const { above, cells } = block;
     const [now = []] = cells;
@@ -263,3 +302,6 @@ async function movedMeanwhile(
     }),
   );
 }
+
+const isSame = (a: readonly string[], b: readonly string[]) =>
+  a.every((cell, column) => cell === b[column]);

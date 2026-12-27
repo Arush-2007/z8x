@@ -168,8 +168,8 @@ test("the rows that several items add are known as well", async () => {
   await look();
   await finished(scope, 1);
   expect(rows).toHaveLength(2 + 25 + 25);
-  // Ten rows go together.
-  expect(google.taken().filter((what) => what === "append")).toHaveLength(3);
+  // They go together.
+  expect(google.taken().filter((what) => what === "append")).toHaveLength(1);
   await look();
   await finished(scope, 1);
 });

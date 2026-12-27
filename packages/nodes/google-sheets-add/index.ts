@@ -58,6 +58,8 @@ export default defineNode({
   },
   sideEffect: "write",
   ifUnsure: "ask",
+  // Rows for the same tab go in one or two requests, however many they are.
+  atOnce: 100,
   run: ({ items, connection, tools }) =>
     eachGroup(
       items,
