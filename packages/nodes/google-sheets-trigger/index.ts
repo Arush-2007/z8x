@@ -65,6 +65,7 @@ const input = z
           field: {
             kind: "list",
             itemName: "column",
+            placeholder: "Every column",
             showWhen: {
               setting: "on",
               values: ["added-or-changed", "changed"],

@@ -64,7 +64,7 @@ const input = z
       shown({
         title: "Match the row where…",
         description:
-          "The row must fit all of them, such as “Phone equals” the number from an earlier step. A row number needs one too: rows move when somebody adds or sorts some, and the number then belongs to another row.",
+          "Such as “Phone equals” the number from an earlier step. A row number needs one too: rows move when somebody adds or sorts some, and the number then belongs to another row.",
         field: { kind: "row-match" },
       }),
     ),

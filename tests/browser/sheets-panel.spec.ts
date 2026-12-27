@@ -33,11 +33,13 @@ const inPicker = (page: Page) =>
   page.frameLocator('iframe[title="Google Picker"]');
 const spreadsheet = (panel: Locator) =>
   panel.getByRole("button", { name: /^Spreadsheet: / });
+const hasSpreadsheet = (panel: Locator, name: string) =>
+  expect(spreadsheet(panel)).toHaveAccessibleName(`Spreadsheet: ${name}`);
 
 async function pickFile(page: Page, panel: Locator, name: string) {
   await spreadsheet(panel).click();
   await inPicker(page).getByRole("button", { name }).click();
-  await expect(spreadsheet(panel)).toHaveText(name);
+  await hasSpreadsheet(panel, name);
 }
 
 async function setUp(
@@ -60,7 +62,8 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
     aStep("add", "google-sheets-add"),
   );
   const panel = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
-  await expect(panel.getByText("Pick a spreadsheet and tab")).toBeVisible();
+  // What goes into the columns is asked once a tab is chosen.
+  await expect(panel.getByText("Match the columns")).toBeHidden();
   await expect(panel.getByRole("combobox", { name: "Tab" })).toBeDisabled();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(panel.getByText("Choose a spreadsheet")).toBeVisible();
@@ -81,7 +84,7 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   // Google also tells of things that are no answer.
   await search.evaluate('parent.postMessage({ action: "viewUpdated" }, "*")');
   await inPicker(page).getByRole("button", { name: "Leads 2026" }).click();
-  await expect(spreadsheet(panel)).toHaveText("Leads 2026");
+  await hasSpreadsheet(panel, "Leads 2026");
   await expect(page.locator(".picker-dialog")).toHaveCount(0);
   await expect(panel.getByText("Choose a spreadsheet")).toBeHidden();
 
@@ -108,6 +111,29 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   ).toBeVisible();
   await match.getByLabel("Phone no.").fill("");
   await match.getByRole("button", { name: "Done" }).click();
+  await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
+
+  // Cancel brings back what was there, and the buttons do what typing does.
+  await panel.getByRole("button", { name: /configure columns/ }).click();
+  await match.getByRole("button", { name: "Clear" }).click();
+  await expect(match.getByLabel("Name", { exact: true })).toHaveValue("");
+  await expect(match.getByRole("button", { name: "Clear" })).toHaveCount(0);
+  await match.getByRole("button", { name: "Insert a field" }).nth(1).click();
+  await expect(match.getByLabel("Phone no.")).toBeFocused();
+  await expect(pickerOf(page)).toHaveCount(1);
+  await pickerOf(page)
+    .getByRole("button", { name: /^GOOGLE_SHEETS_FIND_1/ })
+    .click();
+  await pickerOf(page)
+    .getByRole("button", { name: /Status/ })
+    .click();
+  await expect(match.getByLabel("Phone no.")).toHaveValue(
+    "@<GOOGLE_SHEETS_FIND_1.row.Status>@",
+  );
+  await match.getByLabel("Status").fill("");
+  await expect(match.getByText("1 of 3 mapped")).toBeVisible();
+  await match.getByRole("button", { name: "Cancel" }).click();
+  await expect(match).toBeHidden();
   await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
   await save(panel);
 
@@ -167,14 +193,14 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   await pickFile(page, panel, "Bills");
   await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveText("All");
   await expect(
-    panel.getByText("Not in the tab: “Status”, “Name”"),
+    panel.getByText("“Status”, “Name” are missing from this tab."),
   ).toBeVisible();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
     panel.getByText("The tab has no column “Status”."),
   ).toBeVisible();
   await panel.getByRole("button", { name: /configure columns/ }).click();
-  await match.getByRole("button", { name: "Remove Name" }).click();
+  await match.getByRole("button", { name: "Remove mapping of Name" }).click();
   await choose(match, "New column for Status", "Amount");
   await match.getByRole("button", { name: "Done" }).click();
   await save(panel);
@@ -277,7 +303,12 @@ test("a column that is gone is reported, and so is a tab", async ({
   const column = panel.getByRole("combobox", { name: "Column" });
   await expect(column).toHaveText("phone no. (not found)");
   await expect(column).toHaveAttribute("aria-invalid", "true");
-  await expect(panel.getByText("Not in the tab: “Status”")).toBeVisible();
+  await expect(
+    panel.getByText("“phone no.” is missing from this tab."),
+  ).toBeVisible();
+  await expect(
+    panel.getByText("“Status” is missing from this tab."),
+  ).toBeVisible();
   await expect(panel.getByRole("status")).toBeHidden();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
@@ -301,9 +332,7 @@ test("a column that is gone is reported, and so is a tab", async ({
   google.files[LEADS]?.tabs.shift();
   await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
   await expect(
-    panel.getByText(
-      "The tab “Asha's leads” no longer exists. Choose another one.",
-    ),
+    panel.getByText("The tab “Asha's leads” no longer exists."),
   ).toBeVisible();
   // A name that is there twice, and one that is empty, as the steps know them.
   await choose(panel, "Tab", "Old");
@@ -354,7 +383,7 @@ test("only the step's own account can choose, and each way of failing says why",
   await spreadsheet(panel).click();
   await inPicker(page).getByRole("button", { name: "Cancel" }).click();
   await expect(spreadsheet(panel)).toBeEnabled();
-  await expect(spreadsheet(panel)).toHaveText("Leads 2026");
+  await hasSpreadsheet(panel, "Leads 2026");
   // Reading the same again is no change, so nothing asks about saving it.
   await panel.getByRole("button", { name: "Reload columns" }).click();
   await expect.poll(() => google.asked.tables.length).toBe(2);
@@ -371,7 +400,7 @@ test("only the step's own account can choose, and each way of failing says why",
   await choose(panel, "Account", "ben@example.com");
   await expect(
     panel.getByText("Another account chose this spreadsheet."),
-  ).toContainText("ben@example.com");
+  ).toBeVisible();
   await expect(alert).toContainText(
     "This account cannot open the spreadsheet.",
   );
@@ -437,9 +466,7 @@ test("a tab that could not be read takes no values, and nobody's account", async
   await expect(
     panel.getByText("Another account chose this spreadsheet."),
   ).toBeVisible();
-  await expect(
-    panel.getByText("The columns of this tab were not read."),
-  ).toBeVisible();
+  await expect(panel.getByText("The columns could not be read.")).toBeVisible();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
     panel.getByText("The columns of the tab “Old” were not read."),
@@ -501,13 +528,67 @@ test("the trigger says what it starts with, and why it is silent", async ({
   await expect(panel.getByRole("alert")).toContainText(
     "The tab “Leads” has 300,000 cells.",
   );
-  await expect(panel.getByRole("combobox", { name: "Column 1" })).toHaveText(
-    "Status",
-  );
-  await panel.getByRole("button", { name: "Add column" }).click();
-  await choose(panel, "Column 2", "Name");
+  const columns = panel.getByRole("button", { name: /^Only changes in/ });
+  await expect(columns).toHaveText("Status");
+  await columns.click();
+  const list = page.getByRole("dialog", { name: "Only changes in these" });
+  await expect(list.getByRole("checkbox", { name: "Status" })).toBeChecked();
+  await list.getByRole("checkbox", { name: "Name" }).click();
+  await list.getByRole("button", { name: "Done" }).click();
+  await expect(list).toBeHidden();
   await save(panel);
   expect((await savedStep(page, "watch")).settings).toMatchObject({
     columns: ["Status", "Name"],
   });
+});
+
+test("a column that is gone is taken out of the list, or all of them are", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("several");
+  const google = await setUp(
+    page,
+    aStep("watch", "google-sheets-trigger", {
+      ...chosen,
+      on: "changed",
+      columns: ["phone no.", "Name"],
+    }),
+  );
+  const leads = google.files[LEADS]?.tabs[0];
+  if (!leads) throw new Error("No tab");
+  leads.names = ["Name", "State"];
+
+  const panel = await openPanel(page, "GOOGLE_SHEETS_TRIGGER_1");
+  const columns = panel.getByRole("button", { name: /^Only changes in/ });
+  const list = page.getByRole("dialog", { name: "Only changes in these" });
+  await expect(
+    panel.getByText("“phone no.” is missing from this tab."),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(
+    panel.getByText("The tab has no column “phone no.”."),
+  ).toBeVisible();
+
+  await columns.click();
+  await list.getByRole("checkbox", { name: "phone no. (not found)" }).click();
+  await list.getByRole("checkbox", { name: "State" }).click();
+  // Escape closes the list, and not the panel below it.
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(columns).toHaveAccessibleName(
+    "Only changes in these columns: Name, State",
+  );
+  await save(panel);
+  expect((await savedStep(page, "watch")).settings).toMatchObject({
+    columns: ["Name", "State"],
+  });
+
+  await openPanel(page, "GOOGLE_SHEETS_TRIGGER_1");
+  await columns.click();
+  await list.getByRole("button", { name: "Every column" }).click();
+  await list.getByRole("button", { name: "Done" }).click();
+  await expect(columns).toHaveText("Every column");
+  await save(panel);
+  const { settings } = await savedStep(page, "watch");
+  expect(settings.columns ?? []).toEqual([]);
 });
