@@ -162,7 +162,8 @@ export class FakeGoogle {
       // All or nothing, so the work is done on copies.
       const rules = new Map(tabs.map((tab) => [tab, [...tab.colourRules]]));
       const replies: Json[] = [];
-      for (const { deleteConditionalFormatRule, ...request } of requests) {
+      for (const one of requests) {
+        const { deleteConditionalFormatRule, ...request } = one;
         const { index = 0, rule } = request.addConditionalFormatRule ?? {};
         const sheetId =
           deleteConditionalFormatRule?.sheetId ?? rule?.ranges[0]?.sheetId;
@@ -176,6 +177,12 @@ export class FakeGoogle {
           replies.push({ deleteConditionalFormatRule: { rule: gone } });
         } else {
           if (index > list.length) return refusal(400, "Index out of bounds");
+          if (!hasAllowedFormat(rule)) {
+            return refusal(
+              400,
+              `Invalid requests[${requests.indexOf(one)}].addConditionalFormatRule: ConditionalFormatRule.format only supports bold, italic, strikethrough, foreground color and background color.`,
+            );
+          }
           list.splice(index, 0, asKept(rule ?? {}));
           replies.push({});
         }
@@ -326,6 +333,22 @@ export const refusal = (
   headers: {},
   body: { error: { code: status, message, errors: [{ message, reason }] } },
 });
+
+const TEXT_FORMATS = ["bold", "italic", "strikethrough", "foregroundColor"];
+
+/** Google also says no to a `textFormat` with nothing in it. */
+function hasAllowedFormat(rule: JsonObject | undefined): boolean {
+  const { format = {} } = (rule?.booleanRule ?? {}) as { format?: JsonObject };
+  const { backgroundColor, textFormat, ...others } = format;
+  const texts = Object.keys(textFormat ?? {});
+  return (
+    Object.keys(others).length === 0 &&
+    (textFormat === undefined
+      ? backgroundColor !== undefined
+      : texts.length > 0) &&
+    texts.every((name) => TEXT_FORMATS.includes(name))
+  );
+}
 
 /** Some of Google's answers leave out a 0. */
 const withoutZeros = (range: GridRange) =>
