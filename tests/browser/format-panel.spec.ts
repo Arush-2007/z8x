@@ -327,14 +327,9 @@ test("a rule has several conditions, and colours only some columns", async ({
   const operator = second.getByRole("combobox", { name: "Operator" });
   await operator.click();
   await page.getByRole("option", { name: "Is before the date" }).click();
-  await expect(value).toHaveAttribute(
-    "placeholder",
-    "31 Jan 2027 or in 3 days",
-  );
+  await expect(value).toHaveAttribute("placeholder", "DD/MM/YYYY");
   await operator.click();
-  await page
-    .getByRole("option", { name: "Contains one of these words" })
-    .click();
+  await page.getByRole("option", { name: "Contains one of" }).click();
   // Enter adds the word, and does not save the rule.
   await value.fill("98");
   await value.press("Enter");
