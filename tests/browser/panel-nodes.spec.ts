@@ -205,8 +205,13 @@ const filled: Record<
     async fill(panel) {
       await fillTab(panel);
       await choose(panel, "Start when a row is", "Changed");
-      await panel.getByRole("button", { name: "Add column" }).click();
-      await choose(panel, "Column 1", "Status");
+      await panel
+        .getByRole("button", { name: "Only changes in these columns: Every" })
+        .click();
+      const list = panel.page().getByRole("dialog", { name: /^Only changes/ });
+      await list.getByRole("checkbox", { name: "Status" }).click();
+      await list.getByRole("button", { name: "Done" }).click();
+      await expect(list).toBeHidden();
     },
     settings: {
       spreadsheetId: LEADS,

@@ -1,7 +1,12 @@
 "use client";
 
 import { findColumn } from "@z8x/core/columns";
-import { FileSpreadsheetIcon, Loader2Icon, RefreshCwIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  FileSpreadsheetIcon,
+  Loader2Icon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import {
@@ -14,6 +19,7 @@ import {
 import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
 import { usePanel } from "../panel-context";
+import { Notice, RED_TEXT } from "./notice";
 import { useSheet } from "./sheet-context";
 
 /** Opens Google's own window for choosing a spreadsheet. */
@@ -26,6 +32,8 @@ export function GoogleSheetField({
     useSheet();
   const email = usePanel().account?.chosen?.accountName;
   const name = value === "" ? "" : seen?.spreadsheet || value;
+  // While it reads, nobody knows yet whether this account can open the file.
+  const isOther = isOtherAccount && value !== "" && !isReading;
   return (
     <div className="space-y-2">
       <Button
@@ -36,33 +44,49 @@ export function GoogleSheetField({
         disabled={isChoosing}
         onClick={choose}
         className={cn(
-          "h-auto min-h-9 w-full justify-between whitespace-normal rounded-xl px-3 text-left font-normal",
+          "h-auto min-h-9 w-full justify-start gap-2.5 whitespace-normal px-3 text-left font-normal",
           !name && "text-muted-foreground",
         )}
       >
-        <span className="wrap-anywhere min-w-0">
+        {name ? (
+          // biome-ignore lint/performance/noImgElement: a small picture of ours
+          <img src="/logos/google-sheets.svg" alt="" className="size-4" />
+        ) : (
+          <FileSpreadsheetIcon className="size-4" />
+        )}
+        <span className="wrap-anywhere min-w-0 flex-1">
           {name || "Select a spreadsheet"}
         </span>
-        {isReading ? (
-          <Loader2Icon className="size-4 animate-spin opacity-50" />
-        ) : (
-          <FileSpreadsheetIcon className="size-4 opacity-50" />
-        )}
+        <span
+          aria-hidden
+          className="flex items-center gap-2.5 font-medium text-[13px] text-primary"
+        >
+          {name ? "Change" : "Choose"}
+          {isChoosing ? (
+            <Loader2Icon className="size-4 animate-spin" />
+          ) : (
+            <ChevronRightIcon className="size-4" />
+          )}
+        </span>
       </Button>
-      {problem ? (
-        <p role="alert" className="break-words text-destructive text-sm">
-          {problem}
-        </p>
-      ) : null}
-      {isOtherAccount && value !== "" ? (
-        <p className="break-words rounded-md border border-destructive/50 p-3 text-sm">
-          Another account chose this spreadsheet. The step can open only what is
-          chosen with its own account{email ? `, ${email}` : ""}. Choose the
-          spreadsheet again.
-        </p>
+      {isOther ? (
+        <Notice title="Another account chose this spreadsheet.">
+          <p>
+            {problem ??
+              `Choose the file again${email ? ` with ${email}` : ""} using Change above.`}
+          </p>
+        </Notice>
+      ) : problem ? (
+        <Problem text={problem} />
       ) : null}
     </div>
   );
+}
+
+/** Its first sentence says what happened, and the rest what to do. */
+function Problem({ text }: { text: string }) {
+  const [, title = text, rest] = /^(.+?[.!?])\s+(.+)$/s.exec(text) ?? [];
+  return <Notice title={title}>{rest ? <p>{rest}</p> : null}</Notice>;
 }
 
 /** Not a tab's id, which is a number. */
@@ -71,7 +95,7 @@ const OTHERS = "others";
 /** The tabs of the chosen spreadsheet, and what was found in the chosen one. */
 export function SheetTabField({ value, control }: FieldProps<string>) {
   const sheet = useSheet();
-  const { seen, tabs, isReading, renames } = sheet;
+  const { seen, tabs, isReading, isUnread, renames } = sheet;
   const chosen =
     value === "" ? [] : [{ id: value, name: seen?.tab || `Tab ${value}` }];
   // One that is gone stays in the list, or nobody would see what was chosen.
@@ -102,8 +126,25 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
       </Select>
       {value === "" ? null : (
         <div className="flex items-center justify-between gap-3">
-          <p className="text-muted-foreground text-sm">
-            {isReading ? "Loading columns…" : foundIn(seen?.columns ?? null)}
+          <p
+            className={cn(
+              "flex items-center gap-2 text-sm",
+              isUnread ? RED_TEXT : "text-muted-foreground",
+            )}
+          >
+            {isReading ? (
+              <>
+                <RefreshCwIcon
+                  aria-hidden
+                  className="size-3.5 animate-spin text-primary"
+                />
+                Loading columns…
+              </>
+            ) : isUnread ? (
+              "The columns could not be read."
+            ) : (
+              foundIn(seen?.columns ?? null)
+            )}
           </p>
           <Button
             type="button"
@@ -118,19 +159,19 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
         </div>
       )}
       {renames.size > 0 ? (
-        <div
-          role="status"
-          className="space-y-1 break-words rounded-md border p-3 text-sm"
-        >
-          {[...renames].map(([was, is]) => (
+        <Notice
+          isGood
+          title={[...renames].map(([was, is]) => (
             <p key={was}>
               The column “{was}” is now “{is}”.
             </p>
           ))}
-          <p className="text-muted-foreground">
-            Save to use the new name in every step of this workflow.
+        >
+          <p>
+            Save to use the new {renames.size === 1 ? "name" : "names"} in every
+            step of this workflow.
           </p>
-        </div>
+        </Notice>
       ) : null}
     </div>
   );
@@ -177,7 +218,7 @@ export function SheetColumnField({
       <SelectTrigger
         {...control}
         aria-invalid={isMissing || control["aria-invalid"]}
-        className="w-full"
+        className={cn("w-full", isMissing && RED_TEXT)}
       >
         <SelectValue placeholder={setting.schema.title} />
       </SelectTrigger>

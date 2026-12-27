@@ -44,6 +44,8 @@ interface Sheet {
   isReading: boolean;
   /** While Google's window is open. */
   isChoosing: boolean;
+  /** The last look at the tab failed, so the columns may be old ones. */
+  isUnread: boolean;
   problem: string | null;
   /** The step now uses another account than the one that chose the file. */
   isOtherAccount: boolean;
@@ -61,6 +63,7 @@ const SheetContext = createContext<Sheet>({
   renames: new Map(),
   isReading: false,
   isChoosing: false,
+  isUnread: false,
   problem: null,
   isOtherAccount: false,
   choose: nothing,
@@ -98,6 +101,7 @@ function ChosenSheet({
   const [tabs, setTabs] = useState<Tab[] | null>(null);
   const [doing, setDoing] = useState<"reading" | "choosing" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [isUnread, setIsUnread] = useState(false);
   /** The answers come later, when more may have been typed. */
   const latest = useRef({ form, onChange });
   useEffect(() => {
@@ -207,6 +211,7 @@ function ChosenSheet({
       tab: tabId === "" ? null : tabId,
     });
     if (isLate()) return;
+    setIsUnread("problem" in found || (tabId !== "" && !found.tab));
     if ("problem" in found) {
       account?.readAgain();
       throw new GoogleProblem(found.problem);
@@ -239,6 +244,7 @@ function ChosenSheet({
     renames: renamesSince(opened, form, names),
     isReading: doing !== null,
     isChoosing: doing === "choosing",
+    isUnread: isUnread && doing === null,
     problem,
     isOtherAccount:
       seen !== null &&
