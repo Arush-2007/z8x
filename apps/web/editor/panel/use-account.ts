@@ -41,7 +41,12 @@ export function useAccount(
     if (app === undefined) return;
     let isOpen = true;
     readLoginChoice(app).then((next) => {
-      if (isOpen) setAnswer(next);
+      if (!isOpen) return;
+      // The last list is still good when another look at it fails, such as without
+      // a connection. Without it, the settings would leave the screen.
+      setAnswer((last) =>
+        last && "saved" in last && "problem" in next ? last : next,
+      );
     });
     return () => {
       isOpen = false;
