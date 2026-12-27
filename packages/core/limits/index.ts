@@ -62,6 +62,8 @@ export const limits = {
   webhooksPerMinutePerAddress: 60,
   /** A larger webhook is refused. */
   webhookBodyBytes: 1_000_000,
+  /** An item of a list with its example, which the settings panel wants tried. */
+  triedItemBytes: 50_000,
   /** Looks at watched resources, such as spreadsheets. Apart from the runs above. */
   checksAtOncePerWorker: 5,
   checksAtOncePerConnection: 2,
@@ -216,6 +218,7 @@ interface Limits {
   daysHistoryIsKept: number;
   webhooksPerMinutePerAddress: number;
   webhookBodyBytes: number;
+  triedItemBytes: number;
   checksAtOncePerWorker: number;
   checksAtOncePerConnection: number;
   secondsPerCheck: number;

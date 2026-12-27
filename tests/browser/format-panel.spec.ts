@@ -62,7 +62,20 @@ async function setUp(
       aStep("format", "google-sheets-format", settings),
     ],
   });
-  return { google, panel: await openPanel(page, NAME) };
+  const panel = await openPanel(page, NAME);
+  // They start folded, so that the number formats below can be seen.
+  if (Array.isArray(settings.rules) && settings.rules.length > 0) {
+    await unfoldRules(panel);
+  }
+  return { google, panel };
+}
+/** Rules that need mending are open already. */
+async function unfoldRules(panel: Locator) {
+  const title = panel.getByRole("button", { name: /^Colour rules/ });
+  await expect(title).toBeVisible();
+  if ((await title.getAttribute("aria-expanded")) === "false") {
+    await title.click();
+  }
 }
 const onLeads = (...rules: JsonObject[]) => ({
   spreadsheetId: LEADS,
@@ -206,7 +219,9 @@ test("cancel gives the rule back, and a rule can be deleted", async ({
 
   // A new rule that is cancelled leaves nothing behind.
   await panel.getByRole("button", { name: "Add rule" }).click();
-  await panel.getByRole("button", { name: "Rules", exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Colour rules", exact: true })
+    .click();
   await expect(titles(panel)).toHaveCount(3);
 
   await panel.getByRole("button", { name: "Edit Lost" }).click();
@@ -399,9 +414,55 @@ test("a column that was renamed is followed while a rule is open", async ({
   });
   const panel = await openPanel(page, NAME);
   await expect(panel.getByText("is now “Mobile”")).toBeVisible();
+  await unfoldRules(panel);
   await expect(panel.getByText("Mobile > 0")).toBeVisible();
   await save(panel);
   expect((await saved(page)).rules).toMatchObject([
     { formula: "[Mobile] > 0" },
+  ]);
+});
+
+test("number formats show what Google will make of a number", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("numbers-shown");
+  const { panel } = await setUp(page, onLeads(...RULES));
+  await expect(panel.getByText("No number formats yet")).toBeVisible();
+  const add = panel.getByRole("button", { name: "Add format" });
+  await add.click();
+  await add.click();
+  const first = panel.getByRole("group", { name: "Format 1" });
+  const second = panel.getByRole("group", { name: "Format 2" });
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(first.getByText("Choose at least one column")).toBeVisible();
+
+  await first.getByRole("button", { name: /^Columns/ }).click();
+  const list = page.getByRole("dialog", { name: "Columns" });
+  await list.getByLabel("Name").check();
+  await list.getByLabel("Status").check();
+  await expect(list.getByText("2 selected")).toBeVisible();
+  await list.getByRole("button", { name: "Done" }).click();
+  await second.getByRole("button", { name: /^Columns/ }).click();
+  await expect(list.getByLabel("Status")).toBeDisabled();
+  await expect(list.getByText("Already used")).toHaveCount(2);
+  await list.getByLabel("Phone no.").check();
+  await list.getByRole("button", { name: "Done" }).click();
+  await choose(second, "Show as", "Number with a unit");
+  await second.getByLabel("Unit").fill("km");
+
+  const shown = panel.getByRole("region", { name: "In the sheet" });
+  const result = (n: number) =>
+    shown.getByRole("status", { name: `Example ${n}: result` });
+  await expect(result(1)).toHaveText("₹ 1,69,614");
+  await expect(result(2)).toHaveText("1,69,614 km");
+  await choose(first, "Show as", "Rupees and paise");
+  await expect(result(1)).toHaveText("₹ 1,69,614.25");
+  await shown.getByLabel("Example 1", { exact: true }).fill("500");
+  await expect(result(1)).toHaveText("₹ 500.00");
+
+  await first.getByRole("button", { name: "Remove format 1" }).click();
+  await save(panel);
+  expect((await savedStep(page, "format")).settings.numberFormats).toEqual([
+    { columns: ["Phone no."], showAs: "unit", unit: "km" },
   ]);
 });

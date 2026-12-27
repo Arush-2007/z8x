@@ -9,7 +9,6 @@ import {
   isColoured,
   lookInWords,
   missingColumn,
-  moved,
   ruleIn,
   ruleInWords,
 } from "./rule-text";
@@ -101,10 +100,8 @@ test("shows the columns that matter, in the order of the tab", () => {
   expect(isColoured(ruleIn({}), "A")).toBe(true);
 });
 
-test("says how it looks, and moves a rule", () => {
+test("says how it looks", () => {
   expect(lookInWords(ruleIn({ background: "#b8e3ce", bold: true }))).toBe(
     "background #B8E3CE, bold",
   );
-  expect(moved(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
-  expect(moved(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
 });

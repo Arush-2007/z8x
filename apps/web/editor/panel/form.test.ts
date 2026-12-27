@@ -29,11 +29,13 @@ const nameOf = (id: string) => steps.find((step) => step.id === id)?.name;
 const idOf = (name: string) => steps.find((step) => step.name === name)?.id;
 
 const descriptions = describeNodes(nodes);
-function inputOf(type: string): DescribedSchema {
+/** A folder lists its newest version first. */
+function newestOf(type: string) {
   const node = descriptions.find((each) => each.type === type);
   if (!node) throw new Error(`There is no ${type}`);
-  return node.input;
+  return node;
 }
+const inputOf = (type: string): DescribedSchema => newestOf(type).input;
 
 const open = (schema: DescribedSchema, settings: JsonObject = {}) =>
   openForm(schema, settings, nameOf);
@@ -79,16 +81,23 @@ const fullSettings: Record<string, JsonObject> = {
     ignoreCharacters: "- ",
   },
   "format-text": {
-    text: "Hi @<id-2.responses.Phone no.>@",
-    change: "replace",
-    find: "Hi",
-    replaceWith: "",
-    noSpaces: true,
-    noHyphens: false,
-    noDots: false,
-    noSlashes: false,
-    noCharacters: "()",
-    ifEmpty: "Nobody",
+    values: [
+      {
+        id: "value-1",
+        name: "PHONE",
+        text: "Hi @<id-2.responses.Phone no.>@",
+        letters: "upper",
+        keep: "everything",
+        leaveOut: ["spaces", "underscores", "other"],
+        otherCharacters: "()",
+        mustBe: "letters-digits",
+        ifUnfit: "stop",
+        find: "Hi",
+        replaceWith: "",
+        most: 20,
+        ifEmpty: "Nobody",
+      },
+    ],
   },
   "http-request": {
     method: "POST",
@@ -164,6 +173,10 @@ const fullSettings: Record<string, JsonObject> = {
         strikethrough: true,
       },
     ],
+    numberFormats: [
+      { columns: ["Total", "Paid"], showAs: "rupees" },
+      { columns: ["Reading"], showAs: "unit", unit: "km" },
+    ],
   },
   "google-sheets-read": tab,
   "google-sheets-trigger": {
@@ -181,7 +194,7 @@ const fullSettings: Record<string, JsonObject> = {
   "manual-trigger": {},
 };
 
-test.each(descriptions.map(({ type }) => type))(
+test.each([...new Set(descriptions.map(({ type }) => type))])(
   "%s: what was saved is found again",
   (type) => {
     const settings = fullSettings[type];
@@ -195,7 +208,8 @@ test.each(descriptions.map(({ type }) => type))(
     expect(shown).not.toMatch(/@<id-/);
     expect(problemsInForm(input, form)).toEqual([]);
     expect(save(input, form)).toEqual(settings);
-    expect(nodes.find(type, 1)?.input.safeParse(settings).success).toBe(true);
+    const node = nodes.find(type, newestOf(type).version);
+    expect(node?.input.safeParse(settings).success).toBe(true);
   },
 );
 

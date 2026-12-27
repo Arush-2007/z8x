@@ -34,6 +34,7 @@ import { cn } from "../../lib/utils";
 import { useEditor } from "../editor-context";
 import type { StepPanelProps } from "../step-panel-props";
 import { Account } from "./account";
+import { followNames } from "./follow-names";
 import {
   type Form,
   type FormProblem,
@@ -47,6 +48,7 @@ import {
 import { AllMessages, Messages, ProblemLine } from "./message";
 import { NextRuns } from "./next-times";
 import { type PanelPage, PanelProvider } from "./panel-context";
+import { PANEL_FOOTER } from "./panel-footer";
 import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
 import {
@@ -139,8 +141,10 @@ export function StepPanel({
       JSON.stringify([opened.name, opened.connectionId, typed(opened.form)]) ||
     (table !== null && renamesSince(opened.form, form, table).size > 0);
   const { nodeOf } = useEditor();
-  const follow: Parameters<StepPanelProps["onSave"]>[1] = (draft) =>
-    followColumns(draft, step, nodeOf);
+  const follow: Parameters<StepPanelProps["onSave"]>[1] = (draft) => {
+    const named = followNames(draft, step, nodeOf);
+    return followColumns(named ?? draft, step, nodeOf) ?? named;
+  };
 
   const change = (next: Form, ...changed: string[]) => {
     // The picker is beside the form, so it can still be clicked.
@@ -333,7 +337,8 @@ export function StepPanel({
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent
-        className="max-h-[85vh]"
+        // What takes the focus must not end up below the buttons.
+        className="max-h-[85vh] [&>div:first-child]:scroll-pb-24"
         onEscapeKeyDown={(event) => {
           // There it ends only the renaming. The dialog hears the key first.
           if (isTitleInput(event.target)) event.preventDefault();
@@ -356,6 +361,7 @@ export function StepPanel({
           earlierSteps={earlierSteps}
           problems={sorted}
           account={account}
+          node={node}
           page={page}
         >
           <form
@@ -396,7 +402,7 @@ export function StepPanel({
                 {failure ? (
                   <ProblemLine role="alert">{failure}</ProblemLine>
                 ) : null}
-                <DialogFooter className="mt-4">
+                <DialogFooter className={PANEL_FOOTER}>
                   <div
                     ref={setFooterSlot}
                     className="flex items-center empty:hidden sm:mr-auto"

@@ -47,3 +47,10 @@ export function useDrag(move: (from: number, to: number) => void) {
     }),
   };
 }
+
+/** The same list with one item in another place. */
+export function moved<Item>(items: Item[], from: number, to: number): Item[] {
+  const next = [...items];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}

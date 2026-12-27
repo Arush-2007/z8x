@@ -16,6 +16,24 @@ export type Field = FieldKind & {
    * text, but it cannot be left empty then.
    */
   kindWhen?: (ShowWhen & { kind: "words" | "date" })[];
+  /** Help texts for some values of another setting, in place of the usual one. */
+  descriptionWhen?: (ShowWhen & { description: string })[];
+  /** It cannot be changed while all of these hold, because nothing uses it then. */
+  unusedWhen?: ShowWhen[];
+  /** Stands beside the next one that is half as wide. Alone it is as wide as others. */
+  isHalf?: true;
+  /** For `long-text`: it starts with one line, and grows. */
+  isShort?: true;
+  /**
+   * For a list of columns in the items of another list: only one of the items can
+   * have a column.
+   */
+  isOnlyOnce?: true;
+  /**
+   * What the line of an item says of this setting, such as `leave out {}`. Without
+   * `isAlwaysSaid`, it says nothing of what was not changed.
+   */
+  summary?: { text: string; isAlwaysSaid?: true };
   /**
    * A heading that starts folded, such as “Restraints”. Settings with the same
    * heading are shown together, in the place of the first one.
@@ -78,6 +96,12 @@ type FieldKind =
       hints?: Record<string, string>;
     }
   | {
+      /** Any number of a few options, which can all be seen. */
+      kind: "choices";
+      /** As for `choice`. */
+      names: Record<string, string>;
+    }
+  | {
       /**
        * Repeats what the items of the schema describe: one field, or a group of
        * settings such as a case of Switch.
@@ -90,6 +114,32 @@ type FieldKind =
        * id when it adds an item, and never shows it.
        */
       idSetting?: string;
+      /**
+       * Shown while there is none, below “No values yet”. Such a list has its
+       * button at the top, and starts empty although it needs an item.
+       */
+      empty?: { icon: BadgeIcon; text: string };
+      /**
+       * Each item has a page of its own in the panel, and the list has one line for
+       * each: its `name`, and the `summary` of its settings. The icon in front says
+       * what this setting of the item is.
+       */
+      pages?: { setting: string; icons: Record<string, BadgeIcon> };
+      /**
+       * Shows what an item makes of an example, which a person can change. The
+       * node calculates it in its own `tryIt`.
+       */
+      tryIt?: {
+        title: string;
+        help?: string;
+        /** What it starts with. */
+        example?: string;
+        /**
+         * Or the setting of the item whose text it starts with, filled in with
+         * what the earlier steps gave in the last run.
+         */
+        exampleFrom?: string;
+      };
     }
   | {
       /**
@@ -124,6 +174,17 @@ export interface SeenTab {
   /** The connection of the account that chose it. */
   connectionId: string;
 }
+
+/** The pictures that a node can name for its lists. Each needs a line in the panel. */
+export type BadgeIcon =
+  | "calendar-days"
+  | "case-sensitive"
+  | "hash"
+  | "indian-rupee"
+  | "link"
+  | "mail"
+  | "phone"
+  | "type";
 
 /** What the panel shows of each rule in a field of the kind `colour-rules`. */
 export interface ColourRuleSettings {
@@ -160,7 +221,9 @@ export type Shown = {
   field?: Field;
   /**
    * For a record in the output: where the node's settings list the names in it,
-   * such as `seen.columns`. The variable picker then offers them before any run.
+   * such as `seen.columns`, or `values.name` for the name of each item of a list.
+   * The variable picker then offers them before any run. When the items of the
+   * list have an `idSetting`, references follow a name that a person changes.
    */
   namesFrom?: string;
 };

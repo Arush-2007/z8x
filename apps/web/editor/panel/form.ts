@@ -28,7 +28,8 @@ export interface ListItem {
   form: Form;
 }
 
-export type FormValue = string | boolean | Row[] | JsonValue | ListItem[];
+export type FormValue =
+  string | boolean | string[] | Row[] | JsonValue | ListItem[];
 
 /** The settings as the panel edits them, with step names in the references. */
 export interface Form {
@@ -125,6 +126,8 @@ function startValue(
       return saved === true;
     case "choice":
       return asText(saved ?? (schema.enum as Json[] | undefined)?.[0]);
+    case "choices":
+      return Array.isArray(saved) ? saved.map(asText) : [];
     case "name-and-value":
     case "sheet-columns":
       return rowsOf(saved, toNames);
@@ -134,7 +137,12 @@ function startValue(
     case "row-match":
     case "colour-rules": {
       const items = Array.isArray(saved) ? saved : [];
-      const least = Number(schema.minItems ?? 0);
+      // One with a text for an empty list starts without items. So do columns,
+      // which are chosen from a list of their names.
+      const isFree =
+        (field.kind === "list" && field.empty !== undefined) ||
+        schema.items?.field?.kind === "sheet-column";
+      const least = isFree ? 0 : Number(schema.minItems ?? 0);
       return items.length === 0 && least > 0
         ? Array.from({ length: least }, () => newItem(schema, field))
         : items.map((item) => ({
@@ -265,17 +273,37 @@ export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
 }
 
 const isOneOf = ({ values }: ShowWhen, value: FormValue | undefined) =>
-  values.some((wanted) => String(wanted) === String(value));
+  // Of several choices, one is enough.
+  (Array.isArray(value) ? value : [value]).some((one) =>
+    values.some((wanted) => String(wanted) === String(one)),
+  );
+
+/** Whether nothing uses this setting, given the other answers in the form. */
+export const isUnused = (
+  { field: { unusedWhen } }: Setting,
+  form: Form,
+): boolean =>
+  unusedWhen?.every((when) => isOneOf(when, form.values[when.setting])) ??
+  false;
 
 /** How a setting is asked for, given the other answers in the form. */
 export function asAsked(setting: Setting, form: Form): Setting {
-  const { kindWhen = [], placeholderWhen = [], ...field } = setting.field;
+  const {
+    kindWhen = [],
+    placeholderWhen = [],
+    descriptionWhen = [],
+    ...field
+  } = setting.field;
   const isChosen = (when: ShowWhen) => isOneOf(when, form.values[when.setting]);
+  const description =
+    descriptionWhen.find(isChosen)?.description ?? setting.schema.description;
   const placeholder =
     placeholderWhen.find(isChosen)?.placeholder ?? field.placeholder;
   const kind = kindWhen.find(isChosen)?.kind;
   return {
     ...setting,
+    // Typed as JSON, which has no place for an undefined description.
+    schema: Object.assign({}, setting.schema, { description }),
     field: kind ? { ...field, kind, placeholder } : { ...field, placeholder },
   };
 }
@@ -378,6 +406,10 @@ function savedValue(
         ? Number(text)
         : text || undefined;
     }
+    case "choices":
+      return Object.keys(field.names).filter((name) =>
+        (value as string[]).includes(name),
+      );
     case "name-and-value":
       return recordOf(value as Row[], toIds);
     case "sheet-columns":

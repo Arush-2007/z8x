@@ -1,5 +1,9 @@
 import type { Json } from "@z8x/core/contracts";
-import { NoAnswerError, PermanentError } from "@z8x/core/node-format";
+import {
+  AnswerTooLargeError,
+  NoAnswerError,
+  PermanentError,
+} from "@z8x/core/node-format";
 import { checkSettings } from "@z8x/core/references";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FakeGoogle } from "./fake-google";
@@ -189,6 +193,78 @@ describe("the rules of a tab", () => {
   });
 });
 
+describe("the number formats of a tab", () => {
+  const rupees = { columns: ["TOTAL AMOUNT", "paid amount"] };
+  const km = { columns: ["JOB NO."], showAs: "unit", unit: "km" };
+  const formatsOf = (row: number) => google.tab(SHEET).numberFormats[row];
+  const RUPEES = String.raw`[>=10000000]"₹ "##\,##\,##\,##0;[>=100000]"₹ "##\,##\,##0;"₹ "##,##0`;
+  const KM = String.raw`[>=10000000]##\,##\,##\,##0" km";[>=100000]##\,##\,##0" km";##,##0" km"`;
+
+  test("are set once, for every row below the names", async () => {
+    const numberFormats = [rupees, km];
+    const first = await format({ rules: [paidInPart], numberFormats });
+    expect(first.data).toEqual([{ rules: 3, result: "changed" }]);
+    expect(google.taken().sort()).toEqual([
+      "format",
+      "numbers",
+      "read",
+      "rules",
+    ]);
+    expect(formatsOf(0)).toBeUndefined();
+    expect(formatsOf(1)).toEqual([KM, null, RUPEES, RUPEES]);
+    expect(formatsOf(999)).toEqual([KM, null, RUPEES, RUPEES]);
+    expect(formatsOf(1000)).toBeUndefined();
+    // The value in the cell is still the plain number.
+    expect(google.tab(SHEET).rows[1]?.[2]).toBe("5000");
+
+    const again = await format({ rules: [paidInPart], numberFormats });
+    expect(again.data).toEqual([{ rules: 3, result: "already there" }]);
+    expect(google.taken()).not.toContain("format");
+  });
+
+  test("are set again when a cell or a new row lacks them", async () => {
+    const result = async () =>
+      (await format({ numberFormats: [rupees] })).data[0]?.result;
+    await result();
+    google.tab(SHEET).numberFormats[7] = [null, null, RUPEES];
+    expect(await result()).toBe("changed");
+    google.tab(SHEET).rowCount = 1001;
+    expect(await result()).toBe("changed");
+    expect(formatsOf(1000)).toEqual([null, null, RUPEES, RUPEES]);
+    expect(await result()).toBe("already there");
+  });
+
+  test("leave the colour rules alone, and the other way round", async () => {
+    await format({ rules: [paidInPart] });
+    const kept = structuredClone(rulesOf());
+    google.calls.length = 0;
+    await format({ rules: [paidInPart], numberFormats: [rupees] });
+    expect(rulesOf()).toEqual(kept);
+    const sent = google.calls.find(({ what }) => what === "format");
+    expect(JSON.stringify(sent?.request.body)).not.toContain("Conditional");
+    // One that is no longer wanted stays, because a person may want it.
+    await format({ rules: [paidInPart] });
+    expect(formatsOf(1)).toEqual([null, null, RUPEES, RUPEES]);
+  });
+
+  test("are written without a look when there is too much to read", async () => {
+    google.intercept = ({ what }) => {
+      if (what === "numbers") throw new AnswerTooLargeError("too large");
+      return undefined;
+    };
+    const { data } = await format({ numberFormats: [rupees] });
+    expect(data).toEqual([{ rules: 1, result: "changed" }]);
+    expect(formatsOf(1)).toEqual([null, null, RUPEES, RUPEES]);
+  });
+
+  test("can show paise", async () => {
+    await format({
+      numberFormats: [{ ...rupees, showAs: "rupees-paise" }],
+    });
+    expect(formatsOf(1)?.[2]).toMatch(/"₹ "##,##0\.00$/);
+  });
+});
+
 describe("what goes wrong", () => {
   test("a tab that is gone, or that names no columns, says so", async () => {
     google.tab(SHEET, 77).rows = [];
@@ -232,13 +308,14 @@ describe("the settings", () => {
     columns: COLUMNS,
     connectionId: "connection-1",
   };
-  const problems = (rule: object) =>
+  const problemsWith = (settings: object) =>
     checkSettings(nodeOf("google-sheets-format"), {
       spreadsheetId: SHEET,
       sheetId: "0",
       seen,
-      rules: [rule as never],
+      ...settings,
     }).map(({ setting, message }) => `${setting}: ${message}`);
+  const problems = (rule: object) => problemsWith({ rules: [rule] });
 
   test("are accepted when they are complete", () => {
     expect(problems(paidInPart)).toEqual([]);
@@ -290,8 +367,25 @@ describe("the settings", () => {
     ]);
   });
 
-  test("the rules take no value from another step", () => {
+  test("a number format needs columns of its own, and a unit", () => {
+    const numberFormats = [
+      { columns: ["NAME", "Phone"] },
+      { columns: ["name"], showAs: "unit" },
+      { columns: [] },
+    ];
+    expect(problemsWith({ numberFormats })).toEqual([
+      "numberFormats.2.columns: Choose at least one column",
+      expect.stringContaining("numberFormats.0.columns.1: The tab has no"),
+      "numberFormats.1.unit: Enter a unit",
+      "numberFormats.1.columns.0: “name” has a number format already",
+    ]);
+  });
+
+  test("they take no value from another step", () => {
     // One item would otherwise change how the whole tab looks.
-    expect(nodeOf("google-sheets-format").neverFilled).toEqual(["rules"]);
+    expect(nodeOf("google-sheets-format").neverFilled).toEqual([
+      "rules",
+      "numberFormats",
+    ]);
   });
 });

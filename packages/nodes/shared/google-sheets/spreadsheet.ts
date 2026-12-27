@@ -23,7 +23,7 @@ export type GridRange = {
   endColumnIndex?: number;
 };
 
-/** What stands in a range, as the spreadsheet shows it. */
+/** What stands in a range: numbers without their format, and dates as they look. */
 export interface Values {
   /** In A1 notation, with the name that the tab has now. */
   range: string;
@@ -47,6 +47,12 @@ export interface ColourRule {
   style: RuleStyle;
 }
 
+/** How the numbers of some cells look, such as `"₹ "##,##0`. */
+export interface NumberFormat {
+  range: GridRange;
+  pattern: string;
+}
+
 /** Google understood the request, and said no. Nothing was changed. */
 export class GoogleRefusal extends PermanentError {
   constructor(
@@ -60,8 +66,13 @@ export class GoogleRefusal extends PermanentError {
 /**
  * How values are read, everywhere. A check compares what it reads with what a step
  * said it wrote, so both must see the same text.
+ *
+ * A number comes without its format: `₹ 1,69,614` is 169614, so that it can be
+ * compared and calculated with. Plain, a date would be a number of days, so it
+ * comes as the spreadsheet shows it.
  */
-const AS_SHOWN = "FORMATTED_VALUE";
+const NUMBERS = "UNFORMATTED_VALUE";
+const DATES = "FORMATTED_STRING";
 
 /**
  * One spreadsheet at Google, reached with one account. Every method is one
@@ -84,7 +95,8 @@ export class Spreadsheet {
       "/values:batchGetByDataFilter",
       {
         dataFilters: ranges.map((gridRange) => ({ gridRange })),
-        valueRenderOption: AS_SHOWN,
+        valueRenderOption: NUMBERS,
+        dateTimeRenderOption: DATES,
       },
     )) as { valueRanges?: Answered[] };
     return ranges.map((range) => {
@@ -164,7 +176,8 @@ export class Spreadsheet {
         valueInputOption: "USER_ENTERED",
         insertDataOption: "INSERT_ROWS",
         includeValuesInResponse: "true",
-        responseValueRenderOption: AS_SHOWN,
+        responseValueRenderOption: NUMBERS,
+        responseDateTimeRenderOption: DATES,
       },
       body: { majorDimension: "ROWS", values: rows },
     })) as { updates?: { updatedRange?: string; updatedData?: Written } };
@@ -189,7 +202,8 @@ export class Spreadsheet {
           values,
         })),
         includeValuesInResponse: true,
-        responseValueRenderOption: AS_SHOWN,
+        responseValueRenderOption: NUMBERS,
+        responseDateTimeRenderOption: DATES,
       },
     })) as {
       responses?: {
@@ -278,16 +292,54 @@ export class Spreadsheet {
   }
 
   /**
-   * Takes rules out of a tab and puts others in, all or nothing. Returns the ones
-   * that Google took out: a place is all that names a rule, so it is another one
-   * when somebody has moved them since they were read.
+   * The number format of each cell of some ranges, row by row, or null for a cell
+   * that has none. The ranges are of one tab, and no two have a column in common.
+   */
+  async numberFormats(ranges: GridRange[]): Promise<(string | null)[][][]> {
+    const { sheets = [] } = (await this.send({
+      method: "POST",
+      path: ":getByDataFilter",
+      query: {
+        fields:
+          "sheets.data(startColumn,rowData.values.userEnteredFormat.numberFormat.pattern)",
+      },
+      body: { dataFilters: ranges.map((gridRange) => ({ gridRange })) },
+      onlyReads: true,
+    })) as { sheets?: { data?: GoogleCells[] }[] };
+    const all = sheets.flatMap(({ data = [] }) => data);
+    return ranges.map(({ startColumnIndex = 0 }) => {
+      const found = all.find(
+        ({ startColumn = 0 }) => startColumn === startColumnIndex,
+      );
+      return (found?.rowData ?? []).map(({ values = [] }) =>
+        values.map(
+          (cell) => cell.userEnteredFormat?.numberFormat?.pattern ?? null,
+        ),
+      );
+    });
+  }
+
+  /**
+   * Takes rules out of a tab, puts others in and sets number formats, all or
+   * nothing. Returns the rules that Google took out: a place is all that names a
+   * rule, so it is another one when somebody has moved them since they were read.
    *
    * @param remove their places in the list, from 0
    * @param at the place of the first new one, once the others are gone
    */
-  async replaceColourRules(
+  async format(
     sheetId: number,
-    { remove, at, add }: { remove: number[]; at: number; add: ColourRule[] },
+    {
+      remove,
+      at,
+      add,
+      numbers,
+    }: {
+      remove: number[];
+      at: number;
+      add: ColourRule[];
+      numbers: NumberFormat[];
+    },
   ): Promise<ColourRule[]> {
     const { replies = [] } = (await this.send({
       method: "POST",
@@ -302,6 +354,18 @@ export class Spreadsheet {
             })),
           ...add.map((rule, n) => ({
             addConditionalFormatRule: { index: at + n, rule: writeRule(rule) },
+          })),
+          ...numbers.map(({ range, pattern }) => ({
+            repeatCell: {
+              range,
+              cell: {
+                userEnteredFormat: {
+                  numberFormat: { type: "NUMBER", pattern },
+                },
+              },
+              // Nothing else of the cells changes, such as their colours.
+              fields: "userEnteredFormat.numberFormat",
+            },
           })),
         ],
       },
@@ -359,6 +423,13 @@ export class Spreadsheet {
     }
     throw errorFor(answer, onlyReads);
   }
+}
+
+interface GoogleCells {
+  startColumn?: number;
+  rowData?: {
+    values?: { userEnteredFormat?: { numberFormat?: { pattern?: string } } }[];
+  }[];
 }
 
 /** Each part from 0 to 1. Google leaves out a 0. */

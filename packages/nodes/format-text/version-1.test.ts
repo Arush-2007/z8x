@@ -4,7 +4,7 @@ import {
   PermanentError,
 } from "@z8x/core/node-format";
 import { describe, expect, test } from "vitest";
-import formatText from "./index";
+import formatText from "./version-1";
 
 async function format(...settings: object[]) {
   const result = await formatText.run?.({

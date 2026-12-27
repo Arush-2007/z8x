@@ -132,31 +132,50 @@ const filled: Record<
   },
   "format-text": {
     async fill(panel) {
+      await panel.getByRole("button", { name: "Add value" }).click();
+      await panel.getByLabel("Name", { exact: true }).fill("VEHICLE NO");
       await panel
         .getByLabel("Text", { exact: true })
-        .fill("Hi @<WEBHOOK_TRIGGER_1.body.name>@,\nthank you");
-      await expect(panel.getByLabel("Find")).toBeHidden();
-      await choose(panel, "Change", "Find and replace");
-      await panel.getByLabel("Find").fill("thank you");
-      await panel.getByLabel("Replace with").fill("thanks");
-      await panel
-        .getByRole("button", { name: "Characters to leave out" })
-        .click();
-      await panel.getByRole("switch", { name: "Leave out hyphens" }).click();
-      await panel.getByLabel("Leave out also").fill("()");
+        .fill("RJ-@<WEBHOOK_TRIGGER_1.body.number>@");
+      await expect(panel.getByLabel("Date format")).toBeHidden();
+      await choose(panel, "Keep only", "A date");
+      await expect(panel.getByLabel("Date format")).toBeVisible();
+      await choose(panel, "Keep only", "Everything");
+      await choose(panel, "Letters", "UPPER CASE");
+      await panel.getByRole("button", { name: "Underscores" }).click();
+      await expect(panel.getByLabel("Other characters")).toBeHidden();
+      await panel.getByRole("button", { name: "Other…" }).click();
+      await panel.getByLabel("Other characters").fill("()");
+      await expect(panel.getByLabel("If it does not fit")).toBeDisabled();
+      await choose(panel, "Must be", "Only letters and digits");
+      await choose(panel, "If it does not fit", "Leave it empty");
       await panel.getByRole("button", { name: "More options" }).click();
-      await panel.getByLabel("If the result is empty").fill("Hi");
+      await panel.getByLabel("Find").fill("a");
+      await panel.getByLabel("Replace with").fill("b");
+      await panel.getByLabel("Text if the result is empty").fill("none");
+      await panel.getByRole("button", { name: "Add value" }).click();
+      await expect(
+        panel.getByRole("button", { name: "Edit VEHICLE NO" }),
+      ).toBeVisible();
     },
     settings: {
-      text: "Hi @<hook.body.name>@,\nthank you",
-      change: "replace",
-      find: "thank you",
-      replaceWith: "thanks",
-      noSpaces: false,
-      noHyphens: true,
-      noCharacters: "()",
-      ifEmpty: "Hi",
-    },
+      values: [
+        {
+          id: expect.stringMatching(/\S/),
+          name: "VEHICLE NO",
+          text: "RJ-@<hook.body.number>@",
+          keep: "everything",
+          letters: "upper",
+          leaveOut: ["underscores", "other"],
+          otherCharacters: "()",
+          mustBe: "letters-digits",
+          ifUnfit: "empty",
+          find: "a",
+          replaceWith: "b",
+          ifEmpty: "none",
+        },
+      ],
+    } as unknown as JsonObject,
   },
   "gmail-send": {
     async fill(panel) {
@@ -222,11 +241,21 @@ const filled: Record<
       await expect(
         panel.getByRole("button", { name: "Edit Is new" }),
       ).toBeVisible();
+      await panel.getByRole("button", { name: "Add format" }).click();
+      await panel.getByRole("button", { name: /^Columns/ }).click();
+      const list = panel.page().getByRole("dialog", { name: "Columns" });
+      await list.getByRole("checkbox", { name: "Status" }).click();
+      await list.getByRole("button", { name: "Done" }).click();
+      await expect(list).toBeHidden();
+      await expect(panel.getByLabel("Unit")).toBeHidden();
+      await choose(panel, "Show as", "Number with a unit");
+      await panel.getByLabel("Unit").fill("km");
     },
     settings: {
       spreadsheetId: LEADS,
       sheetId: "0",
       rules: [{ name: "Is new", rows: "every", italic: true }],
+      numberFormats: [{ columns: ["Status"], showAs: "unit", unit: "km" }],
     },
   },
   "google-sheets-read": {
@@ -377,9 +406,11 @@ test("every node can be filled in, saved and opened again", async ({
   signedIn,
 }) => {
   test.slow();
-  expect(Object.keys(filled).sort()).toEqual(
-    nodes.all.map(({ type }) => type).sort(),
+  // A folder lists its newest version first.
+  const newest = new Map(
+    nodes.all.toReversed().map((node) => [node.type, node]),
   );
+  expect(Object.keys(filled).sort()).toEqual([...newest.keys()].sort());
   const page = await signedIn("farah");
   await playGoogle(page);
   await page.route("**/api/connections*app=ai*", (route) =>
@@ -390,8 +421,8 @@ test("every node can be filled in, saved and opened again", async ({
       },
     }),
   );
-  const steps = nodes.all
-    .map(({ type }) => aStep(`id-${type}`, type))
+  const steps = [...newest.values()]
+    .map(({ type, version }) => ({ ...aStep(`id-${type}`, type), version }))
     .filter(({ type }) => type !== "webhook-trigger");
   await openPage(page, {
     steps: [aStep("hook", "webhook-trigger"), ...steps],

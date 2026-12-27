@@ -42,7 +42,7 @@ export const LongTextField = ({
     {...control}
     button="wide"
     placeholder={setting.field.placeholder}
-    className="min-h-[120px]"
+    className={setting.field.isShort ? "min-h-10 resize-none" : "min-h-[120px]"}
     value={value}
     onChange={onChange}
   />

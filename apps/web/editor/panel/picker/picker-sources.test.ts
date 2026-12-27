@@ -59,6 +59,20 @@ describe("pickerSources", () => {
     ]);
   });
 
+  test("offers the name of each item of a list", () => {
+    const text = earlier("s1", "TEXT_1", {
+      properties: { values: { title: "Values", namesFrom: "values.name" } },
+    });
+    const values = [{ name: "S. No. " }, { name: "" }, {}, { name: "BILL" }];
+    const step = { ...text.step, settings: { values } } as WorkflowStep;
+    const [source] = pickerSources([{ ...text, step }], {});
+    expect(source?.fields.map(({ path }) => path)).toEqual([
+      "TEXT_1.values",
+      "TEXT_1.values.S. No.",
+      "TEXT_1.values.BILL",
+    ]);
+  });
+
   test("offers the names that a step's own settings hold, before any run", () => {
     const sheet = earlier("s1", "FIND_1", {
       properties: {

@@ -17,6 +17,8 @@ interface Tab {
   sheetType: string;
   /** What stands under “Conditional formatting”, as Google keeps it. */
   colourRules: Json[];
+  /** The number format of each cell that has one, by row and column from 0. */
+  numberFormats: (string | null)[][];
 }
 
 interface GridRange {
@@ -28,7 +30,7 @@ interface GridRange {
 }
 
 export interface Call {
-  /** Such as `read`, `tabs`, `append`, `insert`, `update`, `rules` or `format`. */
+  /** Such as `read`, `tabs`, `append`, `insert`, `update`, `rules`, `numbers` or `format`. */
   what: string;
   request: HttpRequest;
 }
@@ -69,6 +71,7 @@ export class FakeGoogle {
         rowCount: tab.rowCount ?? Math.max(1000, rows.length),
         sheetType: tab.sheetType ?? "GRID",
         colourRules: tab.colourRules ?? [],
+        numberFormats: tab.numberFormats ?? [],
       })),
     );
   }
@@ -97,9 +100,10 @@ export class FakeGoogle {
           "": holds(request.query, "conditionalFormats") ? "rules" : "tabs",
           "/values:batchGetByDataFilter": "read",
           "/values:batchUpdateByDataFilter": "update",
-          ":batchUpdate": holds(request.body, "ConditionalFormatRule")
-            ? "format"
-            : "insert",
+          ":getByDataFilter": "numbers",
+          ":batchUpdate": holds(request.body, "insertDimension")
+            ? "insert"
+            : "format",
         }[path] ?? path);
     const call = { what, request };
     this.calls.push(call);
@@ -110,6 +114,14 @@ export class FakeGoogle {
     if (!tabs) return refusal(404, "Requested entity was not found.");
     // As it travels, without anything that JSON cannot hold.
     const body = structuredClone(request.body ?? {}) as Record<string, unknown>;
+    if (["read", "append", "update"].includes(what)) {
+      const asked = JSON.stringify([request.query, body]);
+      if (!/UNFORMATTED_VALUE/.test(asked) || !/FORMATTED_STRING/.test(asked)) {
+        throw new Error(
+          "It must read numbers without a format, and dates as text",
+        );
+      }
+    }
     const answer = this.answer(id, tabs, what, path, body);
     await this.afterwards(call);
     if (JSON.stringify(answer.body).length > MOST_BYTES) {
@@ -151,8 +163,39 @@ export class FakeGoogle {
         })),
       });
     }
+    if (what === "numbers") {
+      const filters = body.dataFilters as { gridRange: GridRange }[];
+      const data: Json[] = [];
+      for (const { gridRange } of filters) {
+        const { sheetId, startRowIndex = 0, endRowIndex } = gridRange;
+        const { startColumnIndex = 0, endColumnIndex } = gridRange;
+        const tab = tabs.find((tab) => tab.sheetId === sheetId);
+        if (!tab) return refusal(400, `No grid with id: ${sheetId}`);
+        data.push({
+          ...(startColumnIndex !== 0 && { startColumn: startColumnIndex }),
+          rowData: Array.from(
+            tab.numberFormats.slice(startRowIndex, endRowIndex),
+            (row = []) => ({
+              values: Array.from(
+                row.slice(startColumnIndex, endColumnIndex),
+                (pattern): Json =>
+                  pattern
+                    ? { userEnteredFormat: { numberFormat: { pattern } } }
+                    : {},
+              ),
+            }),
+          ),
+        });
+      }
+      return ok({ sheets: [{ data: data.reverse() }] });
+    }
     if (what === "format") {
       const requests = body.requests as {
+        repeatCell?: {
+          range: Required<GridRange>;
+          cell: { userEnteredFormat: { numberFormat: { pattern: string } } };
+          fields: string;
+        };
         deleteConditionalFormatRule?: { sheetId: number; index: number };
         addConditionalFormatRule?: {
           index: number;
@@ -162,7 +205,33 @@ export class FakeGoogle {
       // All or nothing, so the work is done on copies.
       const rules = new Map(tabs.map((tab) => [tab, [...tab.colourRules]]));
       const replies: Json[] = [];
+      const numbers = new Map(
+        tabs.map((tab) => [tab, structuredClone(tab.numberFormats)]),
+      );
       for (const { deleteConditionalFormatRule, ...request } of requests) {
+        if (request.repeatCell) {
+          const { range, cell, fields } = request.repeatCell;
+          const tab = tabs.find((tab) => tab.sheetId === range.sheetId);
+          const cells = tab && numbers.get(tab);
+          if (!cells) return refusal(400, `No grid with id: ${range.sheetId}`);
+          if (fields !== "userEnteredFormat.numberFormat") {
+            throw new Error(`It would also change ${fields}`);
+          }
+          const { startRowIndex, endRowIndex } = range;
+          for (let row = startRowIndex; row < endRowIndex; row++) {
+            const formats = Array.from(cells[row] ?? [], (own) => own ?? null);
+            const { startColumnIndex, endColumnIndex } = range;
+            while (formats.length < endColumnIndex) formats.push(null);
+            formats.fill(
+              cell.userEnteredFormat.numberFormat.pattern,
+              startColumnIndex,
+              endColumnIndex,
+            );
+            cells[row] = formats;
+          }
+          replies.push({});
+          continue;
+        }
         const { index = 0, rule } = request.addConditionalFormatRule ?? {};
         const sheetId =
           deleteConditionalFormatRule?.sheetId ?? rule?.ranges[0]?.sheetId;
@@ -181,6 +250,7 @@ export class FakeGoogle {
         }
       }
       for (const [tab, list] of rules) tab.colourRules = list;
+      for (const [tab, cells] of numbers) tab.numberFormats = cells;
       return ok({ replies });
     }
     if (what === "read") {
@@ -198,7 +268,7 @@ export class FakeGoogle {
           valueRange: {
             range: rangeOf(tab, gridRange),
             majorDimension: "ROWS",
-            ...shown(read(tab, gridRange)),
+            ...given(read(tab, gridRange)),
           },
           dataFilters: [{ gridRange: withoutZeros(gridRange) }],
         });
@@ -233,7 +303,7 @@ export class FakeGoogle {
           updatedRange: rangeOf(tab, range),
           updatedData: {
             range: rangeOf(tab, range),
-            ...shown(read(tab, range)),
+            ...given(read(tab, range)),
           },
         },
       });
@@ -264,7 +334,7 @@ export class FakeGoogle {
         responses.push({
           updatedRange: rangeOf(tab, gridRange),
           dataFilter: { gridRange: withoutZeros(gridRange) },
-          updatedData: shown(read(tab, gridRange)),
+          updatedData: given(read(tab, gridRange)),
         });
       }
       return ok({ responses });
@@ -338,10 +408,20 @@ function read(tab: Tab, range: GridRange): string[][] {
     .map((row) => row.slice(startColumnIndex, range.endColumnIndex));
 }
 
-/** Without the empty cells at the end of a row, and the empty rows at the end. */
-function shown(rows: string[][]): { values?: string[][] } {
+/**
+ * Without the empty cells at the end of a row, and the empty rows at the end.
+ * Numbers come as numbers, because our nodes ask for values without a format.
+ */
+function given(rows: string[][]): { values?: Json[][] } {
   const values = rows.map((row) =>
-    row.slice(0, row.findLastIndex((cell) => cell !== "") + 1),
+    row
+      .slice(0, row.findLastIndex((cell) => cell !== "") + 1)
+      .map((cell): Json => {
+        if (cell === "TRUE" || cell === "FALSE") return cell === "TRUE";
+        return cell !== "" && String(Number(cell)) === cell
+          ? Number(cell)
+          : cell;
+      }),
   );
   const last = values.findLastIndex((row) => row.length > 0);
   return last === -1 ? {} : { values: values.slice(0, last + 1) };
@@ -352,6 +432,7 @@ function entered(text: string): string {
   if (text.startsWith("'")) return text.slice(1);
   if (/^[=+]/.test(text)) return "#A FORMULA";
   if (/^-?\d+(\.\d+)?$/.test(text)) return String(Number(text));
+  if (/^\d{1,3}(,\d{2,3})*,\d{3}$/.test(text)) return text.replaceAll(",", "");
   return text;
 }
 
