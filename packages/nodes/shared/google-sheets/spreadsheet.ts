@@ -471,6 +471,13 @@ function readRule({ ranges = [], booleanRule }: GoogleRule): ColourRule {
 
 function writeRule({ ranges, formula, style }: ColourRule): GoogleRule {
   const { background, textColour, bold, italic, strikethrough } = style;
+  // A false would take away what a person has made bold.
+  const textFormat = {
+    ...(textColour && { foregroundColor: writeColour(textColour) }),
+    ...(bold && { bold }),
+    ...(italic && { italic }),
+    ...(strikethrough && { strikethrough }),
+  };
   return {
     ranges,
     booleanRule: {
@@ -480,13 +487,8 @@ function writeRule({ ranges, formula, style }: ColourRule): GoogleRule {
       },
       format: {
         ...(background && { backgroundColor: writeColour(background) }),
-        // A false would take away what a person has made bold.
-        textFormat: {
-          ...(textColour && { foregroundColor: writeColour(textColour) }),
-          ...(bold && { bold }),
-          ...(italic && { italic }),
-          ...(strikethrough && { strikethrough }),
-        },
+        // Google refuses the whole request when this is there and empty.
+        ...(Object.keys(textFormat).length > 0 && { textFormat }),
       },
     },
   };

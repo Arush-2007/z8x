@@ -99,6 +99,13 @@ describe("the rules of a tab", () => {
     ]);
   });
 
+  test("with only a background say nothing about the text", async () => {
+    await format({ rules: [paidInPart] });
+    expect(rulesOf()[0]?.booleanRule.format).toEqual({
+      backgroundColor: expect.anything(),
+    });
+  });
+
   test("can be for some columns, for every row and for the names", async () => {
     await format({
       rules: [
