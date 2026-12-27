@@ -411,7 +411,10 @@ test("every node can be filled in, saved and opened again", async ({
       expect(saved.settings).toMatchObject(settings);
 
       await openPanel(page, name);
-      expect(await filledIn(panel)).toEqual(seen);
+      // The settings of an app show once its accounts are known.
+      await expect(async () => {
+        expect(await filledIn(panel)).toEqual(seen);
+      }).toPass({ timeout: 5_000 });
       await save(panel);
       expect(await savedStep(page, id)).toEqual(saved);
     });

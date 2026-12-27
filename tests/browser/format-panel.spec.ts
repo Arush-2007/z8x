@@ -332,6 +332,16 @@ test("a rule has several conditions, and colours only some columns", async ({
     "31 Jan 2027 or in 3 days",
   );
   await operator.click();
+  await page
+    .getByRole("option", { name: "Contains one of these words" })
+    .click();
+  // Enter adds the word, and does not save the rule.
+  await value.fill("98");
+  await value.press("Enter");
+  await value.fill("99");
+  await value.press("Enter");
+  await expect(second.getByRole("listitem")).toHaveText(["98", "99"]);
+  await operator.click();
   await page.getByRole("option", { name: "Greater than" }).click();
   await value.fill("many");
   await panel.getByRole("button", { name: "Save rule" }).click();
