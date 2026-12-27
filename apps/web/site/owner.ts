@@ -2,7 +2,7 @@
 export const owner = {
   name: "Arav Jain",
   place: "Karauli, Rajasthan, India",
-  email: "contact email",
+  email: "guideboard.support@gmail.com",
 };
 
 /** From when on the privacy policy holds. Change it with every change of the policy. */
