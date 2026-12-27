@@ -120,8 +120,8 @@ function checkSettings(
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
       expect(properties, setting).toHaveProperty(seenSetting);
     }
-    const { showWhen, placeholderWhen = [] } = schema.field ?? {};
-    for (const when of [showWhen, ...placeholderWhen]) {
+    const { showWhen, wordsWhen, placeholderWhen = [] } = schema.field ?? {};
+    for (const when of [showWhen, wordsWhen, ...placeholderWhen]) {
       if (!when) continue;
       const other = properties[when.setting];
       expect(other, `${setting}: no setting ${when.setting}`).toBeDefined();
@@ -158,6 +158,7 @@ const isText = ({ type }: DescribedSchema) => type === "string";
 /** Whether the value that each kind of field makes is one the schema takes. */
 const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   text: isText,
+  words: isText,
   "long-text": isText,
   code: isText,
   formula: isText,

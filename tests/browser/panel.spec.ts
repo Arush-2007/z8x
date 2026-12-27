@@ -4,6 +4,7 @@ import {
   addPublished,
   addRun,
   aStep,
+  choose,
   openPage,
   openPanel,
   pickerOf,
@@ -395,6 +396,88 @@ test("a body is not lost by looking at it in the other way", async ({
   await save(panel);
   expect((await savedStep(page, "DEEP")).settings.body).toEqual({
     a: { b: 1 },
+  });
+});
+
+test("several words are added one by one, and a date gets another format", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("tagger");
+  await openPage(page, {
+    steps: [
+      aStep("hook", "webhook-trigger"),
+      aStep("is", "condition", {
+        value: "@<hook.body.role>@",
+        operator: "has_word",
+        compareTo: "intern, @<hook.body.role>@",
+      }),
+      aStep("text", "format-text", {
+        text: "@<hook.body.day>@",
+        change: "lower",
+        noDots: true,
+      }),
+    ],
+  });
+  const panel = await openPanel(page, "CONDITION_1");
+  const value = panel.getByRole("textbox", { name: "Value" });
+  const words = panel.getByRole("listitem");
+  await expect(words).toHaveText(["intern", "@<WEBHOOK_TRIGGER_1.body.role>@"]);
+
+  await value.fill("data science");
+  await value.press("Enter");
+  await value.pressSequentially("Intern,trainee,");
+  await expect(value).toHaveValue("");
+  await value.fill("graduate, ops");
+  await panel.getByRole("button", { name: "Add the word" }).click();
+  // Those that are there already are not added again.
+  const added = ["data science", "trainee", "graduate", "ops"];
+  await expect(words).toHaveText([
+    "intern",
+    "@<WEBHOOK_TRIGGER_1.body.role>@",
+    ...added,
+  ]);
+  await panel.getByRole("button", { name: /^Remove @</ }).click();
+  await value.press("Backspace");
+  await expect(words).toHaveCount(4);
+  // A field from the picker is a word as well, and what is typed is not lost.
+  await value.pressSequentially("@<web");
+  await value.press("Enter");
+  await value.press("Escape");
+  await value.fill("last one");
+  await save(panel);
+  expect((await savedStep(page, "is")).settings).toMatchObject({
+    operator: "has_word",
+    compareTo: "intern, data science, trainee, graduate, last one",
+  });
+
+  // Another question shows the same text in an ordinary field.
+  await openPanel(page, "CONDITION_1");
+  await expect(words).toHaveCount(5);
+  await choose(panel, "Operator", "Contains");
+  await expect(words).toHaveCount(0);
+  await expect(value).toHaveValue(/^intern, data science/);
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Close without saving" }).click();
+
+  const text = await openPanel(page, "FORMAT_TEXT_1");
+  const leaveOut = text.getByRole("button", {
+    name: "Characters to leave out",
+  });
+  await expect(leaveOut).toBeVisible();
+  await expect(text.getByText("→ Leave out dots")).toBeVisible();
+  await choose(text, "Change", "Change the format of a date");
+  await expect(leaveOut).toBeHidden();
+  await choose(text, "Write it as", "31 January 2026");
+  await choose(
+    text,
+    "A date such as 02/03/2026 is",
+    "3 February, the month comes first",
+  );
+  await save(text);
+  expect((await savedStep(page, "text")).settings).toMatchObject({
+    change: "date",
+    dateFormat: "d month yyyy",
+    dateOrder: "month-first",
   });
 });
 

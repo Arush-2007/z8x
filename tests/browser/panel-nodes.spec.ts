@@ -139,6 +139,11 @@ const filled: Record<
       await choose(panel, "Change", "Find and replace");
       await panel.getByLabel("Find").fill("thank you");
       await panel.getByLabel("Replace with").fill("thanks");
+      await panel
+        .getByRole("button", { name: "Characters to leave out" })
+        .click();
+      await panel.getByRole("switch", { name: "Leave out hyphens" }).click();
+      await panel.getByLabel("Leave out also").fill("()");
       await panel.getByRole("button", { name: "More options" }).click();
       await panel.getByLabel("If the result is empty").fill("Hi");
     },
@@ -147,6 +152,9 @@ const filled: Record<
       change: "replace",
       find: "thank you",
       replaceWith: "thanks",
+      noSpaces: false,
+      noHyphens: true,
+      noCharacters: "()",
       ifEmpty: "Hi",
     },
   },

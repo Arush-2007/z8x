@@ -3,13 +3,13 @@ import { type DescribedSchema, describeNodes } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
 import {
+  asAsked,
   type Form,
   inMode,
   type JsonValue,
   type ListItem,
   newRow,
   openForm,
-  placeholderOf,
   placesOf,
   problemsInForm,
   type Setting,
@@ -82,6 +82,11 @@ const fullSettings: Record<string, JsonObject> = {
     change: "replace",
     find: "Hi",
     replaceWith: "",
+    noSpaces: true,
+    noHyphens: false,
+    noDots: false,
+    noSlashes: false,
+    noCharacters: "()",
     ifEmpty: "Nobody",
   },
   "http-request": {
@@ -249,18 +254,24 @@ describe("settings that are not shown", () => {
     expect(shown({ a: "2", b: "1" })).toEqual(["a"]);
   });
 
-  test("give the example that fits the other answers", () => {
+  test("are asked for as the other answers need it", () => {
     const { compareTo } = inputOf("condition").properties ?? {};
     const value = {
       name: "compareTo",
       schema: compareTo,
       field: compareTo?.field,
-    };
-    const example = (operator: string) =>
-      placeholderOf(value as Setting, { values: { operator }, hidden: {} });
-    expect(example("equals")).toBe("A value or a field");
-    expect(example("has_word")).toBe("intern, internship");
-    expect(example("after")).toBe("31 Jan 2027 or 7 days ago");
+    } as Setting;
+    const asked = (operator: string) =>
+      asAsked(value, { values: { operator }, hidden: {} }).field;
+    expect(asked("equals")).toMatchObject({
+      kind: "text",
+      placeholder: "A value or a field",
+    });
+    expect(asked("has_word")).toMatchObject({
+      kind: "words",
+      placeholder: "Type a word",
+    });
+    expect(asked("after").placeholder).toBe("31 Jan 2027 or 7 days ago");
   });
 
   test("a setting that has no field at all is kept", () => {
