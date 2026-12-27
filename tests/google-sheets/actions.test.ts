@@ -4,12 +4,13 @@ import {
   BusyError,
   NoAnswerError,
   PermanentError,
+  SignInExpiredError,
   TemporaryError,
 } from "@z8x/core/node-format";
 import { checkSettings } from "@z8x/core/references";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeGoogle, refusal } from "./fake-google";
-import { nodeOf, run, SHEET } from "./setup";
+import { halfway, nodeOf, run, runWith, SHEET } from "./setup";
 
 let google: FakeGoogle;
 beforeEach(() => {
@@ -578,6 +579,209 @@ describe("adding rows under a group", () => {
         expect(google.taken(), move).not.toContain("append");
         expect(shown().join(), move).not.toContain("4 RJ01");
       }
+    });
+  });
+
+  describe("when the login ends before the rows are filled", () => {
+    /** Ends the login as soon as this is asked for, once the rows are there. */
+    const endAt = (...asked: string[]) => {
+      google.intercept = ({ what }) => {
+        const isHalfway = google.calls.some(({ what }) => what === "insert");
+        if (!isHalfway || what !== asked[0]) return undefined;
+        asked.shift();
+        google.token = `token after ${asked.length} more`;
+        return undefined;
+      };
+    };
+    const newToken = () => google.token ?? "";
+    const renewing = (
+      renewLogin: (tries: number) => string | Promise<string>,
+    ) => {
+      let tries = 0;
+      return {
+        tries: () => tries,
+        add: (...settings: object[]) =>
+          runWith(
+            {
+              halfway: {
+                ...halfway(google),
+                renewLogin: async () => {
+                  tries += 1;
+                  const access_token = await renewLogin(tries);
+                  return { id: "1", app: "google", secrets: { access_token } };
+                },
+              },
+            },
+            "google-sheets-add",
+            google,
+            ...settings,
+          ),
+      };
+    };
+
+    test("the step renews it and fills the same rows", async () => {
+      const { add, tries } = renewing(newToken);
+      endAt("update");
+      const { data, failed } = await add(
+        visit("RJ01", "4"),
+        visit("RJ03", "5"),
+      );
+      expect(failed).toEqual([]);
+      expect(data.map(({ rowNumber }) => rowNumber)).toEqual([4, 10]);
+      expect(tries()).toBe(1);
+      expect(google.taken()).toEqual([
+        ...["read", "insert", "update"],
+        ...["read", "update"],
+      ]);
+      expect(shown().slice(1)).toEqual([
+        "1 RJ01 50",
+        "3 RJ01 20",
+        "4 RJ01",
+        " TOTAL - RJ01 70",
+        "",
+        "2 RJ02",
+        " TOTAL - RJ02",
+        "",
+        "5 RJ03",
+      ]);
+    });
+
+    test("two tabs of one step are both filled", async () => {
+      const [first, second] = [0, 77].map((sheetId) => ({
+        sheetId,
+        title: `Tab ${sheetId}`,
+        rows: structuredClone(google.tab(SHEET).rows),
+      }));
+      google.put(SHEET, first ?? {}, second ?? {});
+      const { add } = renewing(newToken);
+      let inserted = 0;
+      google.afterwards = ({ what }) => {
+        if (what === "insert") inserted += 1;
+        if (inserted === 2) google.token = "new token";
+      };
+      const { data, failed } = await add(
+        visit("RJ01", "4"),
+        visit("RJ01", "5", { sheetId: 77 }),
+      );
+      expect(failed).toEqual([]);
+      expect(data.map(({ rowNumber }) => rowNumber)).toEqual([4, 4]);
+      expect(inserted).toBe(2);
+      for (const [sheetId, job] of [
+        [0, "4"],
+        [77, "5"],
+      ] as const) {
+        const { rows } = google.tab(SHEET, sheetId);
+        expect(rows).toHaveLength(8);
+        expect(rows[3]?.slice(0, 2)).toEqual([job, "RJ01"]);
+      }
+    });
+
+    test("it can also end while the step waits and looks again", async () => {
+      const { add, tries } = renewing(newToken);
+      endAt("read");
+      const { intercept } = google;
+      let isBusy = true;
+      google.intercept = (call) => {
+        if (call.what !== "update" || !isBusy) return intercept(call);
+        isBusy = false;
+        throw new BusyError("60 writes a minute", 1);
+      };
+      const { data, failed } = await add(visit("RJ01", "4"));
+      expect(failed).toEqual([]);
+      expect(data[0]?.rowNumber).toBe(4);
+      expect(tries()).toBe(1);
+      expect(google.taken()).toEqual([
+        ...["read", "insert", "update"],
+        "read",
+        ...["read", "update"],
+      ]);
+    });
+
+    test("the look after the writing uses the new login too", async () => {
+      const { add } = renewing(newToken);
+      endAt("update");
+      // The formula changes in the row above, so the step looks where it is now.
+      google.afterwards = ({ what }) => {
+        const row = google.tab(SHEET).rows[2];
+        if (what === "read" && google.calls.length > 1 && row) row[2] = "21";
+      };
+      const { data, failed } = await add(visit("RJ01", "4"));
+      expect(failed).toEqual([]);
+      expect(data[0]?.rowNumber).toBe(4);
+    });
+
+    test("a row that somebody moved meanwhile is not written over", async () => {
+      const { add } = renewing(() => {
+        google.tab(SHEET).rows.splice(1, 0, ["9", "RJ09", "5"]);
+        return newToken();
+      });
+      endAt("update");
+      const { failed } = await add(visit("RJ01", "4"));
+      expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+      expect(failed[0]?.error.message).toContain("Rows moved while");
+      expect(shown().join()).not.toContain("4 RJ01");
+    });
+
+    test("it tries the renewal again when that could not be reached", async () => {
+      vi.useFakeTimers();
+      try {
+        const { add, tries } = renewing((n) => {
+          if (n === 1) throw new TemporaryError("Google answered 503");
+          return newToken();
+        });
+        endAt("update");
+        const adding = add(visit("RJ01", "4"));
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect((await adding).data[0]?.rowNumber).toBe(4);
+        expect(tries()).toBe(2);
+        expect(google.taken()).toEqual([
+          ...["read", "insert", "update"],
+          ...["read", "update"],
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("it fails for good and names the empty row when Google refuses", async () => {
+      const refusals: [string, () => string][] = [
+        [
+          "Connect it again in Credentials. This step has",
+          () => {
+            throw new SignInExpiredError(
+              "Google no longer accepts this login. Connect it again in Credentials.",
+            );
+          },
+        ],
+        // It gives a new one, and does not take it either.
+        ["did not accept the login. This step has", () => "another"],
+      ];
+      for (const [reason, renew] of refusals) {
+        google.token = null;
+        const { add, tries } = renewing(renew);
+        endAt("update");
+        const { failed } = await add(visit("RJ01", "4"));
+        // Not a login that the engine renews, or the row would go in twice.
+        expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+        expect(failed[0]?.error.message).toContain(reason);
+        expect(failed[0]?.error.message).toContain(
+          "already put in row 4, and it is still empty. Delete it",
+        );
+        expect(tries()).toBe(1);
+        const asked = google.taken();
+        expect(asked.filter((what) => what === "insert")).toHaveLength(1);
+        expect(shown().join()).not.toContain("4 RJ01");
+        google.tab(SHEET).rows.splice(3, 1);
+      }
+    });
+
+    test("one that ended before the first request is left to the engine", async () => {
+      const { add, tries } = renewing(newToken);
+      google.token = "another";
+      const { failed } = await add(visit("RJ01", "4"));
+      expect(failed[0]?.error).toBeInstanceOf(SignInExpiredError);
+      expect(tries()).toBe(0);
+      expect(google.taken()).toEqual(["read"]);
     });
   });
 

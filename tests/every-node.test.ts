@@ -216,6 +216,7 @@ async function run(
       http: { send },
       code,
       files: { read: notHere, save: notHere },
+      halfway: { renewLogin: notHere, wait: notHere },
       memory: { seen: async () => new Set() },
       timeZone: "Asia/Kolkata",
     },

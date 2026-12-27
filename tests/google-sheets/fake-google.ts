@@ -1,5 +1,5 @@
 import type { HttpRequest, HttpResponse, Json } from "@z8x/core/contracts";
-import { AnswerTooLargeError } from "@z8x/core/node-format";
+import { AnswerTooLargeError, SignInExpiredError } from "@z8x/core/node-format";
 
 interface Tab {
   sheetId: number;
@@ -33,6 +33,8 @@ const MOST_BYTES = 5 * 1024 * 1024;
  */
 export class FakeGoogle {
   readonly calls: Call[] = [];
+  /** The only access token that it takes. Any one, until a test ends a login. */
+  token: string | null = null;
   /** Answers instead of Google, or takes its time. */
   intercept: (
     call: Call,
@@ -88,6 +90,10 @@ export class FakeGoogle {
     this.calls.push(call);
     const other = await this.intercept(call);
     if (other) return other;
+    const { Authorization } = request.headers ?? {};
+    if (this.token !== null && Authorization !== `Bearer ${this.token}`) {
+      throw new SignInExpiredError("Google did not accept the login");
+    }
 
     const tabs = this.spreadsheets.get(id);
     if (!tabs) return refusal(404, "Requested entity was not found.");

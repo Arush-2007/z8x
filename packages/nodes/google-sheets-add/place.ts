@@ -1,19 +1,23 @@
 import { limits } from "@z8x/core/limits";
 import {
   BusyError,
+  type Connection,
   NoAnswerError,
   NodeError,
+  type NodeTools,
   PermanentError,
+  SignInExpiredError,
   TemporaryError,
 } from "@z8x/core/node-format";
 import {
   eachItem,
   type Tab,
+  tablesOf,
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange } from "../shared/google-sheets/places";
 import { rowsThatFit } from "../shared/google-sheets/rows";
-import type { Spreadsheet, Values } from "../shared/google-sheets/spreadsheet";
+import { Spreadsheet, type Values } from "../shared/google-sheets/spreadsheet";
 import {
   asRecord,
   FIRST_ROW,
@@ -50,14 +54,16 @@ interface Block {
  * one request.
  */
 export async function placeIn(
-  spreadsheet: Spreadsheet,
-  read: () => Promise<(tab: Tab) => Table>,
-  { sheetId }: Tab,
+  tab: Tab,
   items: Item[],
-  timeZone: string,
+  opened: Connection,
+  { http, halfway, timeZone }: NodeTools,
 ): Promise<Written<Output>> {
-  const readTable = async () =>
-    (await read())({ spreadsheetId: spreadsheet.id, sheetId });
+  const { spreadsheetId, sheetId } = tab;
+  // Another one once it is renewed. So everything below asks for it anew.
+  let connection = opened;
+  const spreadsheet = () => new Spreadsheet(spreadsheetId, http, connection);
+  const readTable = async () => (await tablesOf([tab], connection, http))(tab);
   const table = await readTable();
   const { columns } = table;
   const rows: Row[] = table.rows.map((cells) => ({ cells }));
@@ -68,7 +74,7 @@ export async function placeIn(
   const blocks = blocksOf(rows);
   if (blocks.length === 0) return { items: failed, changed: [] };
 
-  await spreadsheet.insertRows(
+  await spreadsheet().insertRows(
     sheetId,
     blocks.flatMap(({ first, rows }) =>
       rows.map(({ added }, n) => ({
@@ -78,12 +84,13 @@ export async function placeIn(
       })),
     ),
   );
-  const written = await fill(
-    spreadsheet,
-    sheetId,
-    columns,
-    blocks,
-    async () => {
+  const written = await fill(sheetId, columns, blocks, {
+    write: (parts) => spreadsheet().write(parts),
+    renewLogin: async () => {
+      connection = await halfway.renewLogin();
+    },
+    wait: halfway.wait,
+    areInPlace: async () => {
       const now = await readTable();
       const seen = blocks.map(
         (block): Done => ({
@@ -102,7 +109,7 @@ export async function placeIn(
         (await movedMeanwhile(seen, table, async () => now)).size === 0
       );
     },
-  );
+  });
   const done = blocks.map(
     (block, n): Done => ({
       ...block,
@@ -133,7 +140,7 @@ export async function placeIn(
         ...now.flatMap((value, column) =>
           value === "" || (moved.has(n) && added.values[column] === null)
             ? []
-            : cellChange(spreadsheet.id, sheetId, rowNumber, column, value),
+            : cellChange(spreadsheetId, sheetId, rowNumber, column, value),
         ),
       );
     }
@@ -192,19 +199,30 @@ function blocksOf(rows: Row[]): Block[] {
   return blocks;
 }
 
+/** What `fill` needs for trying again. */
+interface Halfway {
+  write: Spreadsheet["write"];
+  /** The other three use the new login from then on. */
+  renewLogin(): Promise<void>;
+  /** False when the worker is stopping. */
+  wait(ms: number): Promise<boolean>;
+  /** Whether the rows are still empty, and still where they were put. */
+  areInPlace(): Promise<boolean>;
+}
+
 /**
  * Fills the new rows. Each range begins with the row above them, which stays as
  * it is, so that the answer tells whether they are still where they were put.
  *
- * When Google is busy or cannot be reached, it waits here. The engine would run
- * the whole step again, and put in the empty rows once more.
+ * When Google is busy, cannot be reached or refuses an old login, it tries again
+ * here. The engine would run the whole step again, and put in the empty rows once
+ * more. So nothing that the engine tries again may leave this function.
  */
 async function fill(
-  spreadsheet: Spreadsheet,
   sheetId: number,
   columns: string[],
   blocks: Block[],
-  areInPlace: () => Promise<boolean>,
+  { write, renewLogin, wait, areInPlace }: Halfway,
 ): Promise<(Values | undefined)[]> {
   const parts = blocks.map(({ first, rows }) => ({
     range: {
@@ -224,32 +242,45 @@ async function fill(
       ? [`row ${numbers[0]}, and it is still empty`, "it"]
       : [`rows ${numbers.join(", ")}, and they are still empty`, "them"];
 
-  for (let tries = 1; ; tries += 1) {
+  let tries = 1;
+  let login: "accepted" | "to-renew" | "renewed" = "accepted";
+  for (let isFirst = true; ; isFirst = false) {
     try {
+      if (login === "to-renew") {
+        await renewLogin();
+        login = "renewed";
+      }
       // Somebody had time to move the rows. Then this would write over others.
-      if (tries > 1 && !(await areInPlace())) {
+      if (!isFirst && !(await areInPlace())) {
         throw new PermanentError(
           "Rows moved while this step waited for Google, so its empty rows may now have other numbers",
         );
       }
-      return await spreadsheet.write(parts);
+      return await write(parts);
     } catch (error) {
       if (!(error instanceof NodeError) || error instanceof NoAnswerError) {
         throw error;
       }
-      // Both are certain that nothing was written.
+      // All that follow are certain that nothing was written.
+      if (error instanceof SignInExpiredError && login === "accepted") {
+        login = "to-renew";
+        continue;
+      }
+      let why = error.message.replace(/\.$/, "");
       const mayWorkLater =
         error instanceof BusyError || error instanceof TemporaryError;
       if (mayWorkLater && tries < limits.triesPerStep) {
-        await waitFor(
+        const hasWaited = await wait(
           error instanceof BusyError
             ? error.retryAfterMs
             : FIRST_WAIT_MS * 2 ** (tries - 1),
         );
-        continue;
+        tries += 1;
+        if (hasWaited) continue;
+        why = "The worker stopped while this step waited for Google";
       }
       throw new PermanentError(
-        `${error.message}. This step has already put in ${which}. Delete ${them}, and run the step again`,
+        `${why}. This step has already put in ${which}. Delete ${them}, and run the step again`,
       );
     }
   }
@@ -257,9 +288,6 @@ async function fill(
 
 /** Doubled after each try that could not reach Google. */
 const FIRST_WAIT_MS = 2_000;
-
-const waitFor = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface Done extends Block {
   /** The row above them, as it was read. The names of the columns are none. */

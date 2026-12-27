@@ -11,7 +11,6 @@ import { connection } from "../shared/google-sheets/connection";
 import {
   eachGroup,
   noSuchTab,
-  tablesOf,
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange, startOf } from "../shared/google-sheets/places";
@@ -64,25 +63,17 @@ export default defineNode({
     eachGroup(
       items,
       ({ spreadsheetId, sheetId }) => `${spreadsheetId}:${sheetId}`,
-      (group, tab) => {
-        const spreadsheet = new Spreadsheet(
-          tab.spreadsheetId,
-          tools.http,
-          connection,
-        );
+      (group, tab) =>
         // Google finds the bottom by itself, so nobody has to read the tab.
-        return group.every(
+        group.every(
           ({ input }) => input.position === "bottom" && !input.emptyRowAbove,
         )
-          ? addTo(spreadsheet, tab.sheetId, group)
-          : placeIn(
-              spreadsheet,
-              () => tablesOf([tab], connection, tools.http),
-              tab,
+          ? addTo(
+              new Spreadsheet(tab.spreadsheetId, tools.http, connection),
+              tab.sheetId,
               group,
-              tools.timeZone,
-            );
-      },
+            )
+          : placeIn(tab, group, connection, tools),
     ),
 });
 

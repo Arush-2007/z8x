@@ -22,12 +22,26 @@ export function nodeOf(type: string): AnyNode {
   return node;
 }
 
+/** What the engine gives to a step that is halfway. Tests replace it. */
+export const halfway = (google: FakeGoogle): NodeTools["halfway"] => ({
+  renewLogin: async () => ({
+    ...connection,
+    secrets: { access_token: google.token ?? "token" },
+  }),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms, true)),
+});
+
 type Done = NodeResult<Record<string, unknown>> & {
   changed?: { place: string; value: unknown }[];
 };
 
 /** Runs a Sheets node on some items, as the engine does. */
-export async function run(
+export const run = (type: string, google: FakeGoogle, ...settings: object[]) =>
+  runWith({ halfway: halfway(google) }, type, google, ...settings);
+
+/** The same with other tools. */
+export async function runWith(
+  tools: Partial<NodeTools>,
   type: string,
   google: FakeGoogle,
   ...settings: object[]
@@ -42,7 +56,11 @@ export async function run(
       })),
     ),
     connection,
-    tools: { http: google, timeZone: "Asia/Kolkata" } as unknown as NodeTools,
+    tools: {
+      http: google,
+      timeZone: "Asia/Kolkata",
+      ...tools,
+    } as unknown as NodeTools,
     resumed: null,
   })) as Done;
   if (result.outcome) throw new Error("It stopped");
