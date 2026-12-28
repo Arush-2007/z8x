@@ -184,8 +184,9 @@ export async function copyWorkflow(
 
 /**
  * Deletes a workflow with its versions, triggers and run history. A worker that
- * is running it finds its run gone and lets go. Returns false if the workspace
- * has no such workflow.
+ * is running it finds its run gone and lets go. The files of the runs are only
+ * noted here, and a worker removes them: the web app has no key for them. Returns
+ * false if the workspace has no such workflow.
  */
 export async function deleteWorkflow(
   database: Database,
@@ -197,7 +198,17 @@ export async function deleteWorkflow(
   const deleteAll = () =>
     database.$transaction([
       database.trigger.deleteMany({ where: { workflowId, workspaceId } }),
-      database.run.deleteMany({ where: { workflowId, workspaceId } }),
+      // An hour, because a step that is working now may still save a file.
+      database.$executeRaw`
+        WITH gone AS (
+          DELETE FROM runs WHERE workflow_id = ${workflowId}::uuid
+            AND workspace_id = ${workspaceId}::uuid
+          RETURNING id, workspace_id)
+        INSERT INTO files
+          (workspace_id, owner, owner_id, name, content_type, s3_key, delete_at)
+        SELECT workspace_id, 'run', id::text, 'results', 'application/json',
+          'runs/' || id::text, now() + interval '1 hour'
+        FROM gone`,
       database.workflow.deleteMany({ where: { id: workflowId, workspaceId } }),
     ]);
   const [, , { count }] = await deleteAll().catch((error) => {
@@ -256,9 +267,11 @@ const isUuid = (id: string) =>
 
 const hasCode = (error: unknown, code: string) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
+/** The same for SQL that we wrote. Its codes are those of Postgres. */
+const hasCodeInSql = (error: unknown, code: string) =>
+  hasCode(error, "P2010") && String((error as Error).message).includes(code);
 /** Postgres stopped one of two that waited for each other. */
 export const isDeadlock = (error: unknown) =>
-  hasCode(error, "P2034") ||
-  (hasCode(error, "P2010") &&
-    String((error as Error).message).includes("40P01"));
-const isStillUsed = (error: unknown) => hasCode(error, "P2003");
+  hasCode(error, "P2034") || hasCodeInSql(error, "40P01");
+const isStillUsed = (error: unknown) =>
+  hasCode(error, "P2003") || hasCodeInSql(error, "23503");

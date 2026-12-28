@@ -682,6 +682,7 @@ model File {
   ownerId     String    @map("owner_id")
   name        String
   contentType String    @map("content_type")
+  /// For a run that was deleted with its workflow, the folder with all its files.
   s3Key       String    @unique @map("s3_key")
   /// Null to keep the file.
   deleteAt    DateTime? @map("delete_at") @db.Timestamptz(3)
