@@ -97,4 +97,30 @@ describe("after a look at the tab, a message", () => {
     expect(isSettled(trigger, at("columns.1"), before, now)).toBe(true);
     expect(isSettled(trigger, at("columns.1"), before, before)).toBe(false);
   });
+
+  test("in a colour rule goes too, and one about the formula itself stays", () => {
+    const format = inputOf("google-sheets-format");
+    const formOf = (columns: string[]) =>
+      openForm(
+        format,
+        {
+          spreadsheetId: "leads",
+          sheetId: "0",
+          seen: { spreadsheet: "", tab: "", columns, connectionId: "" },
+          rules: [
+            { rows: "formula", formula: "[Paid] > 0", columns: ["Name"] },
+          ],
+        },
+        () => undefined,
+      );
+    const [without, both] = [formOf(["Name"]), formOf(["Name", "Paid"])];
+    const formula = at("rules.0.formula");
+    expect(isSettled(format, formula, without, both)).toBe(true);
+    expect(isSettled(format, formula, without, without)).toBe(false);
+    // The column was there all the time, so it says something else.
+    expect(isSettled(format, formula, both, both)).toBe(false);
+    expect(isSettled(format, at("rules.0.columns.0"), formOf([]), both)).toBe(
+      true,
+    );
+  });
 });

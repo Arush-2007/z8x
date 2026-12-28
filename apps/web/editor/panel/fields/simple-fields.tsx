@@ -20,9 +20,11 @@ export const TextField = ({
   onChange,
   control,
   isSmall,
+  isNarrow,
 }: FieldProps<string>) => (
   <VariableInput
     {...control}
+    button={isSmall ? "small" : isNarrow ? "narrow" : "wide"}
     placeholder={setting.field.placeholder}
     className={isSmall ? SMALL : undefined}
     value={value}
@@ -38,8 +40,9 @@ export const LongTextField = ({
 }: FieldProps<string>) => (
   <VariableTextarea
     {...control}
+    button="wide"
     placeholder={setting.field.placeholder}
-    className="min-h-[120px]"
+    className={setting.field.isShort ? "min-h-10 resize-none" : "min-h-[120px]"}
     value={value}
     onChange={onChange}
   />
@@ -78,6 +81,7 @@ export function ChoiceField({
   control,
 }: FieldProps<string>) {
   const names = field.kind === "choice" ? field.names : {};
+  const hints = field.kind === "choice" ? field.hints : undefined;
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger {...control} className="w-full">
@@ -85,7 +89,7 @@ export function ChoiceField({
       </SelectTrigger>
       <SelectContent>
         {Object.entries(names).map(([option, name]) => (
-          <SelectItem key={option} value={option}>
+          <SelectItem key={option} value={option} hint={hints?.[option]}>
             {name}
           </SelectItem>
         ))}

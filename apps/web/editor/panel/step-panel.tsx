@@ -1,7 +1,15 @@
 "use client";
 
 import type { JsonObject } from "@z8x/core/contracts";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,21 +30,25 @@ import {
 } from "../../components/ui/dialog";
 import { textOfAnswer, textOfMissing } from "../../credentials/login-answers";
 import { loginAddress } from "../../credentials/requests";
+import { cn } from "../../lib/utils";
 import { useEditor } from "../editor-context";
 import type { StepPanelProps } from "../step-panel-props";
 import { Account } from "./account";
+import { followNames } from "./follow-names";
 import {
   type Form,
   type FormProblem,
+  isSameItem,
   openForm,
   placesOf,
   problemsInForm,
   saveForm,
   sortProblems,
 } from "./form";
-import { Messages } from "./message";
+import { AllMessages, Messages, ProblemLine } from "./message";
 import { NextRuns } from "./next-times";
-import { PanelProvider } from "./panel-context";
+import { type PanelPage, PanelProvider } from "./panel-context";
+import { PANEL_FOOTER } from "./panel-footer";
 import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
 import { followColumns, seenIn, tableSettingsOf } from "./sheet/follow-columns";
@@ -92,7 +104,15 @@ export function StepPanel({
   const [loginProblem, setLoginProblem] = useState(
     textOfAnswer(returned?.answer ?? null),
   );
+  /** Where a field shows a page of its own, instead of all settings. */
+  const [pageSlot, setPageSlot] = useState<HTMLElement | null>(null);
+  const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
+  const [hasPage, setHasPage] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
+  // The settings may have been scrolled down when the page opens.
+  useEffect(() => {
+    if (hasPage) headerRef.current?.scrollIntoView({ block: "end" });
+  }, [hasPage]);
   const contentRef = useRef<HTMLFormElement>(null);
   /** Counts the tries to save. An answer to an older one comes too late. */
   const tries = useRef(0);
@@ -123,8 +143,11 @@ export function StepPanel({
   const { nodeOf } = useEditor();
   const followFrom =
     (form: Form): Parameters<StepPanelProps["onSave"]>[1] =>
-    (draft) =>
-      followColumns(draft, step, nodeOf, renames.saidIn(form));
+    (draft) => {
+      const named = followNames(draft, step, nodeOf);
+      const said = renames.saidIn(form);
+      return followColumns(named ?? draft, step, nodeOf, said) ?? named;
+    };
 
   /** Saved without an answer, nobody would ever be asked again. */
   const unanswered = (form: Form): FormProblem[] =>
@@ -153,9 +176,8 @@ export function StepPanel({
       now.filter(
         ({ setting }) =>
           setting !== null &&
-          !changed.some(
-            (place) => setting === place || setting.startsWith(`${place}.`),
-          ),
+          (isSameItem(form, next, setting) ||
+            !changed.some((place) => isIn({ setting }, place))),
       ),
     );
   };
@@ -182,12 +204,29 @@ export function StepPanel({
   const reading = useRef<Promise<void> | null>(null);
 
   const refuse = (found: FormProblem[]) => {
-    setProblems(found);
-    requestAnimationFrame(() =>
-      contentRef.current
-        ?.querySelector('[data-slot="form-message"]')
-        ?.scrollIntoView({ block: "center" }),
+    // Drawn at once, so that there is something to scroll to.
+    flushSync(() => setProblems(found));
+    contentRef.current
+      // The first of them, which is the list of all when there are several.
+      ?.querySelector('[data-slot^="form-message"]')
+      ?.scrollIntoView({ block: "center" });
+  };
+
+  const goTo = (place: string) => {
+    const parts = place.split(".");
+    const find = (length: number) =>
+      contentRef.current?.querySelector(
+        `[data-place="${CSS.escape(parts.slice(0, length).join("."))}"]`,
+      );
+    // Or to what is around it, when it is not on the screen itself.
+    const field = parts.reduceRight<Element | null | undefined>(
+      (found, _, index) => found ?? find(index + 1),
+      null,
     );
+    field?.scrollIntoView({ block: "center" });
+    field
+      ?.querySelector<HTMLElement>("input, textarea, button")
+      ?.focus({ preventScroll: true });
   };
 
   const close = () => {
@@ -248,9 +287,7 @@ export function StepPanel({
         </p>
       ) : null}
       {loginProblem ? (
-        <p role="alert" className="text-destructive text-sm">
-          {loginProblem}
-        </p>
+        <ProblemLine role="alert">{loginProblem}</ProblemLine>
       ) : null}
       <Account
         account={account}
@@ -258,6 +295,72 @@ export function StepPanel({
       />
     </>
   ) : null;
+
+  /**
+   * Checks the settings on the server, and returns what it checked. Null when
+   * nobody waits any more.
+   */
+  const ask = async () => {
+    const thisTry = ++tries.current;
+    const focused = document.activeElement;
+    setIsSaving(true);
+    setFailure(null);
+    const { type, version } = node;
+    let checked: Form;
+    let settings: JsonObject;
+    let answer: Awaited<ReturnType<typeof checkStep>>;
+    // Columns may arrive meanwhile. They are saved with the step, so it is checked
+    // with them.
+    do {
+      if (!hasColumns(latest.current)) await reading.current;
+      if (tries.current !== thisTry) return null;
+      checked = latest.current;
+      settings = saveForm(
+        node.input,
+        checked,
+        (typed) =>
+          earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
+      );
+      answer = await checkStep({ type, version, settings });
+      if (tries.current !== thisTry) return null;
+    } while (latest.current !== checked);
+    // A form that is inert loses the focus, and takes it back only once it is not.
+    flushSync(() => setIsSaving(false));
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+    return { checked, settings, answer };
+  };
+
+  const check: PanelPage["check"] = async (setting, place) => {
+    if (isSaving) return { isRight: false };
+    const asked = await ask();
+    if (!asked) return { isRight: false };
+    const { answer } = asked;
+    if ("problem" in answer) return { isRight: false, failure: answer.problem };
+    const found = answer.problems.filter((one) => isIn(one, setting));
+    setProblems((now) => [
+      ...now.filter((one) => !isIn(one, setting)),
+      ...found,
+    ]);
+    return { isRight: !found.some((one) => isIn(one, place)) };
+  };
+  const latestCheck = useRef(check);
+  useEffect(() => {
+    latestCheck.current = check;
+  });
+  const checkNow = useCallback<PanelPage["check"]>(
+    (...asked) => latestCheck.current(...asked),
+    [],
+  );
+  const page = useMemo(
+    (): PanelPage => ({
+      slot: pageSlot,
+      footer: footerSlot,
+      isOpen: hasPage,
+      setIsOpen: setHasPage,
+      check: checkNow,
+    }),
+    [pageSlot, footerSlot, hasPage, checkNow],
+  );
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -271,37 +374,11 @@ export function StepPanel({
     const found = [...problemsInForm(node.input, form), ...unanswered(form)];
     if (found.length > 0) return refuse(found);
 
-    const thisTry = ++tries.current;
-    const focused = document.activeElement;
-    setIsSaving(true);
-    setFailure(null);
-    const { type, version } = node;
-    let checked: Form;
-    let settings: JsonObject;
-    let answer: Awaited<ReturnType<typeof checkStep>>;
-    // Columns may arrive meanwhile. They are saved with the step, so it is checked
-    // with them.
-    do {
-      if (!hasColumns(latest.current)) await reading.current;
-      if (tries.current !== thisTry) return;
-      checked = latest.current;
-      settings = saveForm(
-        node.input,
-        checked,
-        (typed) =>
-          earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
-      );
-      answer = await checkStep({ type, version, settings });
-      if (tries.current !== thisTry) return;
-    } while (latest.current !== checked);
-    setIsSaving(false);
-    // A form that is inert loses the focus.
-    requestAnimationFrame(() => {
-      if (focused instanceof HTMLElement)
-        focused.focus({ preventScroll: true });
-    });
-    const asked = unanswered(checked);
-    if (asked.length > 0) return refuse(asked);
+    const asked = await ask();
+    if (!asked) return;
+    const { checked, settings, answer } = asked;
+    const open = unanswered(checked);
+    if (open.length > 0) return refuse(open);
     if ("problem" in answer) return setFailure(answer.problem);
     if (answer.problems.length > 0) return refuse(answer.problems);
     onSave(
@@ -318,7 +395,8 @@ export function StepPanel({
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent
-        className="max-h-[85vh]"
+        // What takes the focus must not end up below the buttons.
+        className="max-h-[85vh] [&>div:first-child]:scroll-pb-24"
         onEscapeKeyDown={(event) => {
           // There it ends only the renaming. The dialog hears the key first.
           if (isTitleInput(event.target)) event.preventDefault();
@@ -332,22 +410,28 @@ export function StepPanel({
             problem={nameProblem}
             onProblem={setNameProblem}
           />
-          <DialogDescription>{node.input.description}</DialogDescription>
+          <DialogDescription className={cn(hasPage && "sr-only")}>
+            {node.input.description}
+          </DialogDescription>
         </DialogHeader>
         <PanelProvider
           workflowId={workflowId}
           earlierSteps={earlierSteps}
           problems={sorted}
           account={account}
+          node={node}
+          page={page}
         >
           <form
             ref={contentRef}
             onSubmit={save}
             noValidate
             inert={isSaving}
+            hidden={hasPage}
             // Nothing in it may make the whole panel scroll sideways.
             className="mt-4 min-w-0 space-y-8"
           >
+            <AllMessages problems={sorted} onGoTo={goTo} />
             {node.connection?.optional ? null : accountPart}
             {account?.hidesSettings ? null : (
               <>
@@ -375,11 +459,13 @@ export function StepPanel({
                 {node.connection?.optional ? accountPart : null}
                 <Messages messages={sorted.get(null) ?? []} />
                 {failure ? (
-                  <p role="alert" className="text-destructive text-sm">
-                    {failure}
-                  </p>
+                  <ProblemLine role="alert">{failure}</ProblemLine>
                 ) : null}
-                <DialogFooter className="mt-4">
+                <DialogFooter className={PANEL_FOOTER}>
+                  <div
+                    ref={setFooterSlot}
+                    className="flex items-center empty:hidden sm:mr-auto"
+                  />
                   <Button type="submit" disabled={isSaving}>
                     Save
                   </Button>
@@ -387,6 +473,13 @@ export function StepPanel({
               </>
             )}
           </form>
+          {/* Beside the form, because a page can have one of its own. */}
+          <div
+            ref={setPageSlot}
+            inert={isSaving}
+            hidden={!hasPage}
+            className="min-w-0"
+          />
         </PanelProvider>
         <AlertDialog
           open={leavingFor !== null}
@@ -424,3 +517,7 @@ export function StepPanel({
     </Dialog>
   );
 }
+
+/** Whether a problem is about this place, or about something in it. */
+const isIn = ({ setting }: Pick<FormProblem, "setting">, place: string) =>
+  setting === place || setting?.startsWith(`${place}.`) === true;

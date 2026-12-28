@@ -16,7 +16,7 @@ const oneCase = z.object({
     .meta(
       shown({
         title: "Name",
-        field: { kind: "text", placeholder: "Case 1" },
+        field: { kind: "text", placeholder: "Case 1", isPlain: true },
       }),
     ),
   ...comparison.shape,

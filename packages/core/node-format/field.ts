@@ -12,6 +12,31 @@ export type Field = FieldKind & {
   placeholderWhen?: (ShowWhen & { placeholder: string })[];
   showWhen?: ShowWhen;
   /**
+   * Asks in another way for some values of another setting. What is saved stays a
+   * text, but it cannot be left empty then.
+   */
+  kindWhen?: (ShowWhen & { kind: "words" | "date" })[];
+  /** Help texts for some values of another setting, in place of the usual one. */
+  descriptionWhen?: (ShowWhen & { description: string })[];
+  /** It cannot be changed while all of these hold, because nothing uses it then. */
+  unusedWhen?: ShowWhen[];
+  /** Stands beside the next one that is half as wide. Alone it is as wide as others. */
+  isHalf?: true;
+  /** Values of earlier steps have no place in it, such as in a name. */
+  isPlain?: true;
+  /** For `long-text`: it starts with one line, and grows. */
+  isShort?: true;
+  /**
+   * For a list of columns in the items of another list: only one of the items can
+   * have a column.
+   */
+  isOnlyOnce?: true;
+  /**
+   * What the line of an item says of this setting, such as `leave out {}`. Without
+   * `isAlwaysSaid`, it says nothing of what was not changed.
+   */
+  summary?: { text: string; isAlwaysSaid?: true };
+  /**
    * A heading that starts folded, such as “Restraints”. Settings with the same
    * heading are shown together, in the place of the first one.
    */
@@ -22,6 +47,10 @@ type FieldKind =
   | {
       kind:
         | "text"
+        /** Several words in one text, with commas between them. */
+        | "words"
+        /** A day, as `readDate` reads it, or a reference to one. */
+        | "date"
         | "long-text"
         | "number"
         | "yes-no"
@@ -42,7 +71,20 @@ type FieldKind =
          * A list of conditions, which say what must hold for a row. Each has a
          * column, and a question about it as in Condition.
          */
-        | "row-match";
+        | "row-match"
+        /** `#RRGGBB`, or empty for none. */
+        | "colour"
+        /**
+         * A formula in the language of the app, with the names of columns of the
+         * chosen tab in square brackets, such as `[TOTAL] - [PAID] <= 0`.
+         */
+        | "sheet-formula"
+        /**
+         * A list of rules that colour rows of the chosen tab. The first that fits
+         * a row wins. Each has a page of its own in the panel. An item has at least
+         * the settings of `ColourRuleSettings`.
+         */
+        | "colour-rules";
     }
   | {
       /**
@@ -51,6 +93,14 @@ type FieldKind =
        */
       kind: "choice";
       /** What people read for each option, in the order they are listed. */
+      names: Record<string, string>;
+      /** A line below the name of an option in the list, for those that need one. */
+      hints?: Record<string, string>;
+    }
+  | {
+      /** Any number of a few options, which can all be seen. */
+      kind: "choices";
+      /** As for `choice`. */
       names: Record<string, string>;
     }
   | {
@@ -66,6 +116,32 @@ type FieldKind =
        * id when it adds an item, and never shows it.
        */
       idSetting?: string;
+      /**
+       * Shown while there is none, below “No values yet”. Such a list has its
+       * button at the top, and starts empty although it needs an item.
+       */
+      empty?: { icon: BadgeIcon; text: string };
+      /**
+       * Each item has a page of its own in the panel, and the list has one line for
+       * each: its `name`, and the `summary` of its settings. The icon in front says
+       * what this setting of the item is.
+       */
+      pages?: { setting: string; icons: Record<string, BadgeIcon> };
+      /**
+       * Shows what an item makes of an example, which a person can change. The
+       * node calculates it in its own `tryIt`.
+       */
+      tryIt?: {
+        title: string;
+        help?: string;
+        /** What it starts with. */
+        example?: string;
+        /**
+         * Or the setting of the item whose text it starts with, filled in with
+         * what the earlier steps gave in the last run.
+         */
+        exampleFrom?: string;
+      };
     }
   | {
       /**
@@ -101,6 +177,34 @@ export interface SeenTab {
   connectionId: string;
 }
 
+/** The pictures that a node can name for its lists. Each needs a line in the panel. */
+export type BadgeIcon =
+  | "calendar-days"
+  | "case-sensitive"
+  | "hash"
+  | "indian-rupee"
+  | "link"
+  | "mail"
+  | "phone"
+  | "type";
+
+/** What the panel shows of each rule in a field of the kind `colour-rules`. */
+export interface ColourRuleSettings {
+  name: string;
+  rows: "matching" | "every" | "heading" | "formula";
+  /** Of the kind `row-match`, for `matching`. */
+  conditions: { column: string; operator: string; compareTo: string }[];
+  /** Of the kind `sheet-formula`, for `formula`. */
+  formula: string;
+  /** Names of columns. Empty for the whole row. */
+  columns: string[];
+  background: string;
+  textColour: string;
+  bold: boolean;
+  italic: boolean;
+  strikethrough: boolean;
+}
+
 /**
  * Shows something only while another setting has one of these values. That one
  * is beside it: in the same item, for a setting of a list.
@@ -119,7 +223,9 @@ export type Shown = {
   field?: Field;
   /**
    * For a record in the output: where the node's settings list the names in it,
-   * such as `seen.columns`. The variable picker then offers them before any run.
+   * such as `seen.columns`, or `values.name` for the name of each item of a list.
+   * The variable picker then offers them before any run. When the items of the
+   * list have an `idSetting`, references follow a name that a person changes.
    */
   namesFrom?: string;
 };

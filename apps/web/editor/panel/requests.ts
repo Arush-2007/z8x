@@ -1,4 +1,5 @@
 import type { AskedTable, FoundTable, JsonObject } from "@z8x/core/contracts";
+import type { Tried } from "@z8x/core/node-format";
 import type { FormProblem } from "./form";
 import type { GivenByStep } from "./picker/given-fields";
 
@@ -32,6 +33,20 @@ export const checkStep = (step: {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(step),
+  });
+
+/** What an item of a list makes of an example. */
+export const tryItem = (asked: {
+  type: string;
+  version: number;
+  setting: string;
+  item: JsonObject;
+  example: string;
+}) =>
+  ask<{ tried: Tried | null }>("/api/try-it", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(asked),
   });
 
 export const readNextTimes = (cron: string, timeZone: string) =>

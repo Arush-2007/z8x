@@ -22,6 +22,7 @@ import {
 import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
 import type { Row } from "../form";
+import { ProblemLine } from "../message";
 import { usePanel } from "../panel-context";
 import { VariableInput } from "../picker/variable-input";
 import {
@@ -30,7 +31,6 @@ import {
   matchColumns,
   withColumn,
 } from "./match-columns";
-import { MissingNote } from "./notice";
 import { useSheet } from "./sheet-context";
 
 /** What goes into each column of the chosen tab, in a wide window of its own. */
@@ -100,12 +100,12 @@ export function SheetColumnsField({
         </Button>
       </div>
       {missing.length > 0 ? (
-        <MissingNote>
+        <ProblemLine>
           {missing.map(({ name }) => `“${name}”`).join(", ")}{" "}
           {missing.length === 1
             ? "is missing from this tab. Choose a replacement in Configure columns."
             : "are missing from this tab. Choose replacements in Configure columns."}
-        </MissingNote>
+        </ProblemLine>
       ) : null}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogContent className="max-h-[80vh] sm:max-w-3xl">
@@ -230,7 +230,7 @@ function Column({
         placeholder="Type a value or insert a field"
         value={value}
         onChange={onChange}
-        hasButtons
+        button="wide"
       />
     </div>
   );
@@ -256,9 +256,9 @@ function MissingColumn({
       aria-label={`${name} (not found)`}
       className="space-y-2 rounded-lg bg-red-500/10 p-3"
     >
-      <MissingNote>
+      <ProblemLine>
         {name} (not found) · Choose where to put “{value}”.
-      </MissingNote>
+      </ProblemLine>
       <div className="flex items-center justify-between gap-3">
         <Select
           value=""

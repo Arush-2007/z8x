@@ -110,16 +110,26 @@ function promisedIn(
 ): Promised[] {
   return Object.entries(properties).flatMap(([name, inner]) => {
     const path = `${before}${name}`;
-    const names = inner.namesFrom ? fieldOf(settings, inner.namesFrom) : null;
+    const names = inner.namesFrom ? namesAt(settings, inner.namesFrom) : [];
     return [
       { path, label: inner.title ?? name },
-      ...(Array.isArray(names) ? names : []).map((name) => ({
-        path: `${path}.${name}`,
-        label: String(name),
-      })),
+      ...names.map((name) => ({ path: `${path}.${name}`, label: name })),
       ...promisedIn(inner, settings, `${path}.`),
     ];
   });
+}
+
+/** A list of names, or one name in each item of a list. */
+function namesAt(settings: JsonObject, place: string): string[] {
+  const found = place
+    .split(".")
+    .reduce<unknown[]>(
+      (values, name) => values.flatMap((value) => fieldOf(value, name)),
+      [settings],
+    );
+  return found.flatMap((name) =>
+    typeof name === "string" && name.trim() !== "" ? [name.trim()] : [],
+  );
 }
 
 /** “OG_Sheets.Job No” and “og_sheets.jobno” are the same. */

@@ -13,6 +13,8 @@ import {
 } from "../../components/ui/collapsible";
 import { Label } from "../../components/ui/label";
 import { cn } from "../../lib/utils";
+import { ChoicesField } from "./fields/choices-field";
+import { DateField } from "./fields/date-field";
 import type { FieldProps } from "./fields/field-props";
 import { JsonField } from "./fields/json-field";
 import {
@@ -30,23 +32,34 @@ import {
   TimeZoneField,
   YesNoField,
 } from "./fields/simple-fields";
+import { wordsIn } from "./fields/words";
+import { WordsField } from "./fields/words-field";
 import {
+  asAsked,
   type Form,
   type FormValue,
   ITSELF,
+  isUnused,
   type ListItem,
   newItem,
-  placeholderOf,
   placeIn,
   type Row,
   type Setting,
+  saveForm,
   settingsOf,
   shownSettings,
 } from "./form";
-import { Messages } from "./message";
-import { usePanel, useProblems } from "./panel-context";
-import { ColumnListField } from "./sheet/column-list-field";
-import { MissingNote } from "./sheet/notice";
+import { BadgeIcon } from "./list/badge-icon";
+import { AddButton, EmptyList, ListHeader } from "./list/list-header";
+import { PagesField } from "./list/pages-field";
+import { capitalized } from "./list/summary";
+import { TryIt } from "./list/try-it";
+import { Messages, ProblemLine } from "./message";
+import { usePanel, useProblems, WithoutReferences } from "./panel-context";
+import { ColourField } from "./rules/colour-field";
+import { ColourRulesField } from "./rules/colour-rules-field";
+import { SheetFormulaField } from "./rules/formula-field";
+import { ColumnListField, TakenColumns } from "./sheet/column-list-field";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
 import { useSheet } from "./sheet/sheet-context";
 import {
@@ -63,11 +76,14 @@ type Kind = Setting["field"]["kind"];
  */
 const FIELDS = {
   text: TextField,
+  words: WordsField,
+  date: DateField,
   "long-text": LongTextField,
   number: NumberField,
   "yes-no": YesNoField,
   "name-and-value": NameAndValueField,
   choice: ChoiceField,
+  choices: ChoicesField,
   schedule: ScheduleField,
   "time-zone": TimeZoneField,
   json: JsonField,
@@ -79,6 +95,9 @@ const FIELDS = {
   "sheet-column": SheetColumnField,
   "sheet-columns": SheetColumnsField,
   "row-match": RowMatchField,
+  colour: ColourField,
+  "sheet-formula": SheetFormulaField,
+  "colour-rules": ColourRulesField,
   // Each takes the kind of value that `form.ts` makes for it.
 } satisfies Record<Kind, unknown> as unknown as Record<
   Kind,
@@ -86,10 +105,18 @@ const FIELDS = {
 >;
 
 /** These have labels of their own, or need none. */
-const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule"];
+const WITHOUT_LABEL: Kind[] = [
+  "formula",
+  "code",
+  "schedule",
+  "sheet-formula",
+  "colour-rules",
+];
 /** These show their messages or their help text in a place of their own. */
 const WITH_OWN_MESSAGES: Kind[] = ["formula"];
 const WITH_OWN_HELP: Kind[] = ["schedule"];
+/** These get a row of their own when others stand beside each other. */
+const NEEDS_ROOM: Kind[] = ["words", "date"];
 
 /** The setting that holds what a formula or code uses, in every node with one. */
 const VALUES = "values";
@@ -113,7 +140,9 @@ export function SettingsForm({
    */
   question?: { note: ReactNode; button: ReactNode };
 }) {
-  const shown = untilTab(shownSettings(schema, form), form);
+  const shown = untilTab(shownSettings(schema, form), form).map((setting) =>
+    asAsked(setting, form),
+  );
   const program = shown.find(({ field }) => isProgram(field.kind));
   // Shown together with the formula or code that uses them.
   const valuesSetting =
@@ -132,15 +161,13 @@ export function SettingsForm({
   const show = (setting: Setting, isSmall: boolean) => (
     <SettingField
       key={setting.name}
-      setting={{
-        ...setting,
-        field: { ...setting.field, placeholder: placeholderOf(setting, form) },
-      }}
+      setting={setting}
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
       isSmall={isSmall}
-      isLabelHidden={question !== undefined && !isSmall}
+      isInRow={question !== undefined && !isSmall}
+      isOff={isUnused(setting, form)}
       values={
         setting === program && valuesSetting
           ? {
@@ -158,7 +185,7 @@ export function SettingsForm({
     />
   );
 
-  const parts = shown.map((setting) => {
+  const showPart = (setting: Setting) => {
     if (setting === valuesSetting) return null;
     const { group } = setting.field;
     if (!group) return show(setting, false);
@@ -166,29 +193,38 @@ export function SettingsForm({
     if (groups.has(group)) return null;
     groups.add(group);
     const members = shown.filter(({ field }) => field.group === group);
+    // Two beside each other have room for fields of the usual size.
+    const isWide = members.every(({ field }) => field.isHalf);
     return (
       <Group
         key={group}
         title={group}
+        isWide={isWide}
         places={members.map(({ name }) => placeIn(place, name))}
         summary={members
           .filter((member) => isChanged(member, form.values[member.name]))
           .map(({ schema: { title } }) => title)
           .join(" · ")}
       >
-        {members.map((member) => show(member, true))}
+        {isWide
+          ? inPairs(members, (member) => show(member, false), group)
+          : members.map((member) => show(member, true))}
       </Group>
     );
-  });
-  if (!question) return parts;
+  };
+  if (!question) return inPairs(shown, showPart);
+  const parts = shown.map(showPart);
   const isInGroup = (index: number) => shown[index]?.field.group !== undefined;
   const fields = parts.filter((_, index) => !isInGroup(index));
+  const inOneRow = shown.filter(
+    ({ field }) => !field.group && !NEEDS_ROOM.includes(field.kind),
+  );
   return (
     <>
       <div
         className={cn(
           "grid grid-cols-[minmax(0,1fr)] items-start gap-2",
-          fields.length > 2
+          inOneRow.length > 2
             ? "sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
             : "sm:grid-cols-2",
         )}
@@ -206,11 +242,52 @@ export function SettingsForm({
   );
 }
 
-/** What comes after a tab is about its columns, so the tab is chosen first. */
+/**
+ * Puts two that are half as wide beside each other.
+ *
+ * @param group only those in it. Others are shown in the place of their group
+ */
+function inPairs(
+  settings: Setting[],
+  show: (setting: Setting) => ReactNode,
+  group?: string,
+): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let half: Setting | null = null;
+  for (const setting of settings) {
+    const isHalf = setting.field.isHalf && setting.field.group === group;
+    if (half && isHalf) {
+      parts.pop();
+      parts.push(
+        <div
+          key={half.name}
+          className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-3 gap-y-4 sm:grid-cols-2"
+        >
+          {show(half)}
+          {show(setting)}
+        </div>,
+      );
+      half = null;
+    } else {
+      parts.push(show(setting));
+      half = isHalf ? setting : null;
+    }
+  }
+  return parts;
+}
+
+/**
+ * What comes after a tab is about its columns, so the tab is chosen first. The
+ * rules of a tab say so themselves.
+ */
 function untilTab(shown: Setting[], form: Form): Setting[] {
   const at = shown.findIndex(({ field }) => field.kind === "sheet-tab");
   const tab = shown[at];
-  return tab && form.values[tab.name] === "" ? shown.slice(0, at + 1) : shown;
+  return tab && form.values[tab.name] === ""
+    ? shown.filter(
+        ({ field }, index) => index <= at || field.kind === "colour-rules",
+      )
+    : shown;
 }
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
@@ -230,10 +307,14 @@ function SettingField({
   value,
   onChange,
   isSmall,
-  isLabelHidden,
+  isInRow,
+  isOff,
   values,
-}: Omit<FieldProps, "control"> & {
-  isLabelHidden: boolean;
+}: Omit<FieldProps, "control" | "isNarrow"> & {
+  /** Beside other fields, which say together what each of them is. */
+  isInRow: boolean;
+  /** Nothing uses it now, so it cannot be changed. */
+  isOff: boolean;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
   const id = useId();
@@ -261,19 +342,20 @@ function SettingField({
         className={cn(
           "data-[error=true]:text-destructive",
           isSmall && "font-normal text-xs",
-          isLabelHidden && "sr-only",
+          isInRow && "sr-only",
         )}
       >
         {title}
       </Label>
     );
-  const field = (
+  const control = (
     <Field
       setting={setting}
       place={place}
       value={value}
       onChange={onChange}
       isSmall={isSmall}
+      isNarrow={isInRow}
       values={values}
       control={{
         id,
@@ -282,8 +364,14 @@ function SettingField({
           [help && `${id}-help`, messages.length > 0 && `${id}-messages`]
             .filter(Boolean)
             .join(" ") || undefined,
+        ...(isOff && { disabled: true }),
       }}
     />
+  );
+  const field = setting.field.isPlain ? (
+    <WithoutReferences>{control}</WithoutReferences>
+  ) : (
+    control
   );
   const texts = (
     <>
@@ -295,16 +383,26 @@ function SettingField({
             isSmall ? "text-[11px]" : "text-sm",
           )}
         >
-          <WithBraces text={help} />
+          {help}
         </p>
       ) : null}
       <Messages id={`${id}-messages`} messages={shownBelow} />
     </>
   );
 
+  const beside =
+    kind === "row-match"
+      ? "All conditions must match"
+      : kind === "words"
+        ? countOf(wordsIn(String(value)))
+        : null;
+
   if (kind === "yes-no" && !isSmall) {
     return (
-      <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+      <div
+        data-place={place}
+        className="flex items-start justify-between gap-4 rounded-md border p-3"
+      >
         <div className="space-y-1">
           {label}
           {texts}
@@ -315,7 +413,7 @@ function SettingField({
   }
   if (isSmall && ["yes-no", "text", "number"].includes(kind)) {
     return (
-      <div className="space-y-1">
+      <div data-place={place} className="space-y-1">
         <div className="flex items-center justify-between gap-2">
           {label}
           <div className="shrink-0">{field}</div>
@@ -326,19 +424,21 @@ function SettingField({
   }
   return (
     <div
+      data-place={place}
       className={cn(
         "grid grid-cols-[minmax(0,1fr)] gap-2",
         isProgram(kind) && "gap-4",
+        isInRow && NEEDS_ROOM.includes(kind) && "sm:col-span-full",
         kind === "sheet-tab" &&
           value !== "" &&
           "not-last:border-b not-last:pb-4",
       )}
     >
-      {kind === "row-match" ? (
+      {beside && !isInRow ? (
         <div className="flex items-baseline justify-between gap-3">
           {label}
           <span className="shrink-0 text-muted-foreground text-xs">
-            All conditions must match
+            {beside}
           </span>
         </div>
       ) : (
@@ -350,24 +450,20 @@ function SettingField({
   );
 }
 
-/** The help texts name the button with braces, which looks like code. */
-const WithBraces = ({ text }: { text: string }) =>
-  text.split("{ }").map((part, index) => (
-    // biome-ignore lint/suspicious/noArrayIndexKey: a part is only its place
-    <span key={index}>
-      {index > 0 ? <span className="font-mono">{"{ }"}</span> : null}
-      {part}
-    </span>
-  ));
+const countOf = ({ length }: string[]) =>
+  length === 1 ? "1 option" : `${length} options`;
 
 /** Settings that start folded, such as “Restraints”. */
 function Group({
   title,
+  isWide,
   places,
   summary,
   children,
 }: {
   title: string;
+  /** Its fields are as large as those around it, and it has no box. */
+  isWide: boolean;
   places: string[];
   summary: string;
   children: ReactNode;
@@ -381,6 +477,32 @@ function Group({
   );
   // A message must never stay folded away.
   const isOpen = isOpened || hasProblems;
+  if (isWide) {
+    return (
+      <Collapsible open={isOpen} onOpenChange={setIsOpened}>
+        <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-3 border-y py-3 text-left font-medium text-sm outline-none transition-colors hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <span className="min-w-0">
+            {title}
+            {!isOpen && summary ? (
+              <span className="ml-2 font-normal text-muted-foreground text-xs">
+                {summary}
+              </span>
+            ) : null}
+          </span>
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              "size-4 shrink-0 transition-transform",
+              isOpen ? "-rotate-90" : "rotate-90",
+            )}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-4 pt-4">
+          {children}
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpened}>
       <div className="relative flex items-center gap-1.5 py-1 text-muted-foreground text-xs">
@@ -414,14 +536,8 @@ function Group({
 }
 
 /** Repeats the fields of one item, such as a case of Switch. */
-function ListField({
-  setting,
-  value,
-  onChange,
-  place,
-  isSmall,
-  control,
-}: FieldProps<ListItem[]>) {
+function ListField(props: FieldProps<ListItem[]>) {
+  const { setting, value, onChange, place, isSmall, control } = props;
   const { schema, field } = setting;
   const items = schema.items ?? {};
   const itemName = field.kind === "list" ? field.itemName : "";
@@ -432,7 +548,8 @@ function ListField({
       <Button
         type="button"
         variant="ghost"
-        size="icon"
+        size="icon-lg"
+        className="text-muted-foreground"
         onClick={() => onChange(value.filter((other) => other !== item))}
         aria-label={`Remove ${itemName} ${index + 1}`}
       >
@@ -457,6 +574,74 @@ function ListField({
         isSmall={isSmall}
         control={control}
       />
+    );
+  }
+
+  if (field.kind === "list" && field.pages) {
+    return <PagesField {...props} options={field} />;
+  }
+  if (field.kind === "list" && field.empty) {
+    const { empty } = field;
+    const add = (
+      <AddButton
+        itemName={itemName}
+        onClick={() => onChange([...value, newItem(schema, field)])}
+      />
+    );
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+      <div
+        role="group"
+        {...control}
+        aria-label={schema.title}
+        className="space-y-3 border-t pt-5"
+      >
+        <ListHeader title={schema.title} count={value.length}>
+          {value.length > 0 ? add : null}
+        </ListHeader>
+        {value.length === 0 ? (
+          <EmptyList
+            title={`No ${schema.title?.toLowerCase()} yet`}
+            text={empty.text}
+            picture={<BadgeIcon name={empty.icon} isLarge />}
+          >
+            {add}
+          </EmptyList>
+        ) : null}
+        {value.map((item, index) => (
+          // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+          <div
+            key={item.key}
+            role="group"
+            aria-label={`${capitalized(itemName)} ${index + 1}`}
+            className="relative space-y-4 rounded-lg border p-4"
+          >
+            <div className="absolute top-1.5 right-2">
+              {removeButton(item, index)}
+            </div>
+            <TakenColumns
+              value={value.flatMap((other) =>
+                other === item ? [] : other.form,
+              )}
+            >
+              <SettingsForm
+                schema={items}
+                form={item.form}
+                onChange={(form) => change(item, form)}
+                place={placeIn(place, index)}
+              />
+            </TakenColumns>
+          </div>
+        ))}
+        <TryIt
+          setting={setting}
+          items={value.map(({ key, form }, index) => ({
+            key,
+            label: `Example ${index + 1}`,
+            item: saveForm(items, form, (name) => name),
+          }))}
+        />
+      </div>
     );
   }
 
@@ -563,10 +748,10 @@ function RowMatchField({
               place={placeIn(place, index)}
               question={{
                 note: missing ? (
-                  <MissingNote>
+                  <ProblemLine>
                     “{missing}” is missing from this tab. Choose its
                     replacement.
-                  </MissingNote>
+                  </ProblemLine>
                 ) : null,
                 button:
                   value.length > Number(schema.minItems ?? 0) ? (
@@ -623,8 +808,8 @@ function SingleItem({
   if (!setting) return null;
   const Field = FIELDS[setting.field.kind];
   return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-2">
+    <div data-place={place} className="space-y-1">
+      <div className="flex items-start gap-2">
         <Label htmlFor={id} className="sr-only">
           {label}
         </Label>
@@ -652,6 +837,3 @@ function SingleItem({
     </div>
   );
 }
-
-const capitalized = (text: string) =>
-  text.charAt(0).toUpperCase() + text.slice(1);

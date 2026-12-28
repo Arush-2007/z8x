@@ -1,9 +1,11 @@
 import { columnsOf, letterOf } from "@z8x/core/columns";
 import {
+  type Connection,
   defineNode,
   type FailedItem,
   NoAnswerError,
   NodeError,
+  type NodeTools,
   PermanentError,
   TemporaryError,
 } from "@z8x/core/node-format";
@@ -11,6 +13,8 @@ import { connection } from "../shared/google-sheets/connection";
 import {
   eachGroup,
   noSuchTab,
+  type Tab,
+  tablesOf,
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange, startOf } from "../shared/google-sheets/places";
@@ -20,7 +24,7 @@ import {
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
 import { asRecord, textOf } from "../shared/google-sheets/table";
-import { placeIn } from "./place";
+import { asShown, placeIn } from "./place";
 import { type Item, input, type Output, output, rowOf } from "./row";
 
 /** Adds one row for each item. Rows for the same tab go together. */
@@ -66,30 +70,50 @@ export default defineNode({
       items,
       ({ spreadsheetId, sheetId }) => `${spreadsheetId}:${sheetId}`,
       (group, tab) =>
-        // Google finds the bottom by itself, so nobody has to read the tab.
         group.every(
           ({ input }) => input.position === "bottom" && !input.emptyRowAbove,
         )
-          ? addTo(
-              new Spreadsheet(tab.spreadsheetId, tools.http, connection),
-              tab.sheetId,
-              group,
-            )
+          ? addTo(tab, group, connection, tools)
           : placeIn(tab, group, connection, tools),
     ),
 });
 
+/** Adds rows below the last one that is filled. */
 async function addTo(
-  spreadsheet: Spreadsheet,
-  sheetId: number,
+  tab: Tab,
   items: Item[],
+  connection: Connection,
+  tools: NodeTools,
 ): Promise<Written<Output>> {
-  const { title, columns } = await readNames(spreadsheet, sheetId);
+  const { spreadsheetId, sheetId } = tab;
+  const spreadsheet = new Spreadsheet(spreadsheetId, tools.http, connection);
+  const found = await spreadsheet.tableOf(sheetId);
+  if (!found) throw noSuchTab();
+  const { tableRows } = found;
+  const isNumbered = items.some(({ input }) => input.numbering.length > 0);
+  // Otherwise Google finds the bottom by itself, so nobody has to read the tab.
+  // No wait comes between this reading and the writing, or another run could take
+  // the same number.
+  const table =
+    tableRows !== null || isNumbered
+      ? (await tablesOf([tab], connection, tools.http))(tab)
+      : null;
+  // Google would put the rows below the empty ones that the table ends with,
+  // where nobody looks for them.
+  if (table && tableRows && table.rows.length + 1 < tableRows) {
+    return placeIn(tab, items, connection, tools, table);
+  }
+  const { title, columns } = table
+    ? { title: found.title, columns: table.columns }
+    : await readNames(spreadsheet, sheetId);
   const failed: FailedItem[] = [];
   const ready: { item: Item; row: (string | null)[] }[] = [];
+  const rows = [...(table?.rows ?? [])];
   for (const item of items) {
     try {
-      ready.push({ item, row: rowOf(columns, item.input.values) });
+      const row = rowOf(columns, item.input, rows);
+      ready.push({ item, row });
+      rows.push(row.map(asShown));
     } catch (error) {
       if (!(error instanceof NodeError)) throw error;
       failed.push(item.fail(error));

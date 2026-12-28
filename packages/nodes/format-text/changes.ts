@@ -5,6 +5,10 @@
 
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** At the ends and between words. The lines stay. */
+export const withoutExtraSpaces = (text: string) =>
+  text.replace(/[^\S\r\n]+/g, " ").trim();
+
 /** RAVI o'neil becomes Ravi O'neil. */
 export const eachWord = (text: string) =>
   text.replace(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu, (word) =>
@@ -92,4 +96,29 @@ function withoutEnd(text: string, characters: string): string {
   let end = text.length;
   while (end > 0 && characters.includes(text.charAt(end - 1))) end--;
   return text.slice(0, end);
+}
+
+/** The hyphens and dashes that other programs write count as hyphens as well. */
+export function withoutCharacters(
+  text: string,
+  leaveOut: {
+    noSpaces: boolean;
+    noHyphens: boolean;
+    noDots: boolean;
+    noSlashes: boolean;
+    noUnderscores?: boolean;
+    noCharacters: string;
+  },
+): string {
+  let left = text;
+  if (leaveOut.noSpaces) left = left.replace(/\s/g, "");
+  if (leaveOut.noHyphens) left = left.replace(/\p{Pd}/gu, "");
+  if (leaveOut.noDots) left = left.replaceAll(".", "");
+  if (leaveOut.noSlashes) left = left.replace(/[/\\]/g, "");
+  if (leaveOut.noUnderscores) left = left.replaceAll("_", "");
+  const others = new Set(leaveOut.noCharacters);
+  if (others.size === 0) return left;
+  return Array.from(left)
+    .filter((character) => !others.has(character))
+    .join("");
 }

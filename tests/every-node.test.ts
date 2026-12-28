@@ -62,6 +62,11 @@ const example = z.strictObject({
     .or(z.array(answer).min(1))
     .default({ status: 200, headers: {}, body: {} }),
   /**
+   * What the app answers after that, for a node that looks once more whether the
+   * right thing has happened.
+   */
+  lookAfter: answer.optional(),
+  /**
    * For a trigger that looks: what the app answers the first time, and once the
    * thing has happened that gives `output`.
    */
@@ -120,15 +125,26 @@ function checkSettings(
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
       expect(properties, setting).toHaveProperty(seenSetting);
     }
-    const { showWhen, placeholderWhen = [] } = schema.field ?? {};
-    for (const when of [showWhen, ...placeholderWhen]) {
+    const {
+      showWhen,
+      kindWhen = [],
+      placeholderWhen = [],
+      descriptionWhen = [],
+      unusedWhen = [],
+    } = schema.field ?? {};
+    for (const when of [
+      showWhen,
+      ...kindWhen,
+      ...placeholderWhen,
+      ...descriptionWhen,
+      ...unusedWhen,
+    ]) {
       if (!when) continue;
       const other = properties[when.setting];
       expect(other, `${setting}: no setting ${when.setting}`).toBeDefined();
-      if (other?.enum) {
-        expect(other.enum, setting).toEqual(
-          expect.arrayContaining(when.values),
-        );
+      const options = other?.enum ?? other?.items?.enum;
+      if (options) {
+        expect(options, setting).toEqual(expect.arrayContaining(when.values));
       }
     }
   }
@@ -140,15 +156,23 @@ function checkSetting(schema: DescribedSchema, setting: string) {
   if (!field) throw new Error(`${setting} needs a field with a kind`);
   expect(fits[field.kind](schema), `${setting} is no ${field.kind}`).toBe(true);
 
-  if (field.kind === "choice") {
-    const options = [...(schema.enum as string[])];
+  if (field.kind === "choice" || field.kind === "choices") {
+    const { enum: names } =
+      (field.kind === "choice" ? schema : schema.items) ?? {};
+    const options = [...(names as string[])];
     expect(Object.keys(field.names).sort(), setting).toEqual(options.sort());
   }
-  if (field.kind === "list" || field.kind === "row-match") {
+  if (["list", "row-match", "colour-rules"].includes(field.kind)) {
     const items = schema.items ?? {};
     if (!items.properties) return checkSetting(items, `${setting}[]`);
     const id = field.kind === "list" ? field.idSetting : undefined;
     if (id) expect(items.properties, setting).toHaveProperty(id);
+    const pages = field.kind === "list" ? field.pages : undefined;
+    if (pages) {
+      expect(Object.keys(pages.icons).sort(), setting).toEqual(
+        [...((items.properties[pages.setting]?.enum ?? []) as string[])].sort(),
+      );
+    }
     checkSettings(items, { place: `${setting}[]`, except: id });
   }
 }
@@ -158,6 +182,8 @@ const isText = ({ type }: DescribedSchema) => type === "string";
 /** Whether the value that each kind of field makes is one the schema takes. */
 const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   text: isText,
+  words: isText,
+  date: isText,
   "long-text": isText,
   code: isText,
   formula: isText,
@@ -166,14 +192,21 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   number: ({ type }) => type === "number" || type === "integer",
   "yes-no": ({ type }) => type === "boolean",
   choice: (schema) => Array.isArray(schema.enum),
+  choices: ({ type, items }) => type === "array" && Array.isArray(items?.enum),
   "name-and-value": ({ additionalProperties }) => Boolean(additionalProperties),
   "sheet-columns": ({ additionalProperties }) => Boolean(additionalProperties),
   "google-sheet": isText,
   "sheet-tab": isText,
   "sheet-column": isText,
+  "sheet-formula": isText,
+  colour: isText,
   list: ({ type }) => type === "array",
   "row-match": ({ items }) =>
     items?.properties?.column?.field?.kind === "sheet-column",
+  "colour-rules": ({ items }) =>
+    ["name", "rows", "conditions", "formula", "columns", "background"].every(
+      (name) => items?.properties?.[name]?.field,
+    ),
   json: () => true,
 };
 
@@ -185,9 +218,16 @@ type Answer = z.infer<typeof answer>;
 function answering(
   answers: Answer | Answer[],
   last: (answer: Answer) => Answer = (answer) => answer,
+  lookAfter?: Answer,
 ): Send {
   const left = [answers].flat();
+  let after = lookAfter;
   return async () => {
+    if (left.length === 0 && after) {
+      const looked = after;
+      after = undefined;
+      return looked;
+    }
     const next = left.shift();
     if (!next) throw new Error("It sent more requests than `answer` has");
     return left.length > 0 ? next : last(next);
@@ -220,6 +260,7 @@ async function run(
       files: { read: notHere, save: notHere },
       halfway: { renewLogin: notHere, wait: notHere },
       memory: { seen: async () => new Set() },
+      stepId: "workflow-1:step-1",
       timeZone: "Asia/Kolkata",
     },
     resumed,
@@ -259,22 +300,31 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       expect(input.description, "add .describe() to its input").toBeTruthy();
 
       checkSettings(input, { place: "input" });
+      const triable = Object.entries(input.properties ?? {}).flatMap(
+        ([name, { field }]) =>
+          field?.kind === "list" && field.tryIt ? [name] : [],
+      );
+      expect(Object.keys(node.tryIt ?? {}), "tryIt").toEqual(triable);
       for (const [field, { title, namesFrom }] of Object.entries(
         output.properties ?? {},
       )) {
         expect(title, `output.${field} needs a title`).toBeTruthy();
         if (!namesFrom) continue;
-        const names = namesFrom
+        // A list of names, or a list of items that each have one. The list may
+        // be null, until the panel has seen it.
+        const kinds: unknown[] = [];
+        namesFrom
           .split(".")
-          .reduce<DescribedSchema | undefined>(
-            (schema, name) => schema?.properties?.[name],
-            input,
-          );
-        // Or null, until the panel has seen them.
-        const kinds = [
-          names,
-          ...((names?.anyOf ?? []) as DescribedSchema[]),
-        ].map((kind) => kind?.type);
+          .reduce<DescribedSchema | undefined>((schema, name) => {
+            const inner = (schema?.items ?? schema)?.properties?.[name];
+            for (const kind of [
+              inner,
+              ...((inner?.anyOf ?? []) as DescribedSchema[]),
+            ]) {
+              kinds.push(kind?.type);
+            }
+            return inner;
+          }, input);
         expect(kinds, `no list at ${namesFrom}`).toContain("array");
       }
     });
@@ -470,9 +520,13 @@ describe.each(newest.map((node) => [node.type, node] as const))(
 
     if (node.run) {
       test("the example gives the item it promises", async () => {
-        const { settings, output, answer, outcome, resumed } =
+        const { settings, output, answer, lookAfter, outcome, resumed } =
           await exampleOf(node);
-        let result = await run(node, settings, answering(answer));
+        let result = await run(
+          node,
+          settings,
+          answering(answer, undefined, lookAfter),
+        );
         expect(result.outcome, "add `outcome` to example.ts").toBe(outcome);
         expect(node.splits === true).toBe(outcome === "split");
         if (result.outcome === "stop") return;

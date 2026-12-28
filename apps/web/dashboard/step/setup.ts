@@ -5,6 +5,12 @@ import {
   cronToPreset,
   WEEKDAYS,
 } from "../../editor/panel/fields/schedule-presets";
+import { summaryOf } from "../../editor/panel/list/summary";
+import {
+  lookInWords,
+  ruleIn,
+  ruleInWords,
+} from "../../editor/panel/rules/rule-text";
 
 /** One setting, as people read it. */
 export interface Setting {
@@ -71,6 +77,10 @@ function readable(
   switch (field.kind) {
     case "choice":
       return field.names[String(value)] ?? String(value);
+    case "choices":
+      return eachOf(value)
+        .map((one) => field.names[String(one)] ?? text(one))
+        .join(", ");
     case "yes-no":
       return value === true ? "Yes" : "";
     case "schedule":
@@ -93,14 +103,26 @@ function readable(
             .trim(),
         )
         .join("\n");
+    case "colour-rules":
+      return eachOf(value)
+        .map((one, index) => {
+          const rule = ruleIn(one);
+          const words = [ruleInWords(rule, schema), lookInWords(rule)];
+          return `${index + 1}. ${[rule.name, ...words].filter(Boolean).join(" · ")}`;
+        })
+        .join("\n");
     case "list":
       return eachOf(value)
         .map((one) => {
           if (typeof one !== "object" || one === null) return text(one);
-          const { name, value: asked } = asObject(one);
+          const { name, value: asked, text: written } = asObject(one);
+          const summary = schema.items
+            ? summaryOf(asObject(one), schema.items)
+            : "";
           const about = [
-            asked === undefined ? "" : text(asked),
+            text(asked ?? written ?? ""),
             question(one, schema, nameOf),
+            summary && written !== undefined ? `· ${summary}` : summary,
           ].join(" ");
           return name === undefined
             ? about.trim()

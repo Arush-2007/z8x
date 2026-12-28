@@ -138,6 +138,18 @@ export function testNodes({
     });
 
   return nodeList({
+    who: defineNode({
+      type: "who",
+      version: 1,
+      name: "Who",
+      ...picture,
+      input: z.object({}),
+      output: z.object({ id: z.string() }),
+      sideEffect: "none",
+      run: async ({ items, tools }) => ({
+        items: items.map((item) => item.output({ id: tools.stepId })),
+      }),
+    }),
     "door-read": door("door-read", { sideEffect: "read" }),
     "door-write": door("door-write", {
       sideEffect: "write",

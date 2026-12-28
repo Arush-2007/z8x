@@ -2,6 +2,7 @@
 
 import { Loader2Icon } from "lucide-react";
 import { type KeyboardEvent, useId, useState } from "react";
+import { brand } from "../../brand";
 import { Button } from "../../components/ui/button";
 import { Label } from "../../components/ui/label";
 import {
@@ -18,6 +19,7 @@ import type {
   ShownLogin,
 } from "../../credentials/shown-logins";
 import { keyTypesOf, useKeyForm } from "../../credentials/use-key-form";
+import { Notice, ProblemLine } from "./message";
 import { type AccountState, missingScopes } from "./use-account";
 
 /** Not ids, so that they never mean a saved login. */
@@ -43,11 +45,7 @@ export function Account({
     ) : null;
   }
   if ("problem" in answer) {
-    return (
-      <p role="alert" className="text-destructive text-sm">
-        {answer.problem}
-      </p>
-    );
+    return <ProblemLine role="alert">{answer.problem}</ProblemLine>;
   }
   const isGone = connectionId !== null && account.chosen === null;
   const isFirst = answer.saved.length === 0 && !need.optional;
@@ -69,9 +67,9 @@ export function Account({
 }
 
 const Gone = ({ id }: { id?: string }) => (
-  <p id={id} data-slot="form-message" className="text-destructive text-sm">
+  <ProblemLine id={id} data-slot="form-message">
     The login that this step used no longer exists.
-  </p>
+  </ProblemLine>
 );
 
 /** The saved logins, and what the chosen one lacks. */
@@ -197,23 +195,38 @@ function Repair({
     login.kind === "app" ? missingScopes(account.need, chosen) : [];
   if (!chosen.isRefused && missing.length === 0) return null;
   const isKey = login.kind === "key";
+  const button = (text: string, onClick: () => void) =>
+    isReplacing ? null : (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="mt-2 text-foreground"
+        disabled={!login.isAvailable}
+        onClick={onClick}
+      >
+        {text}
+      </Button>
+    );
   return (
-    <div className="space-y-3 rounded-md border border-destructive/50 p-3 text-sm">
-      {chosen.isRefused ? (
-        <p>
-          {isKey
-            ? "This login was not accepted the last time. The key may be wrong or expired."
-            : `${login.name} no longer accepts this login.`}
-        </p>
+    <>
+      {!chosen.isRefused ? (
+        <Notice title={`${login.name} permission needed`}>
+          <WhatToAllow
+            scopes={missing.map((scope) => login.scopeNames[scope] ?? scope)}
+          />
+          {button("Allow", onLogIn)}
+        </Notice>
+      ) : isKey ? (
+        <Notice title={`${login.name} refused this key`}>
+          <p>It may be wrong or expired. Replace it or select another login.</p>
+          {button("Replace the key", () => setIsReplacing(true))}
+        </Notice>
       ) : (
-        <>
-          <p>This step needs more than you have allowed:</p>
-          <ul className="list-disc break-words pl-5 text-muted-foreground">
-            {missing.map((scope) => (
-              <li key={scope}>{login.scopeNames[scope] ?? scope}</li>
-            ))}
-          </ul>
-        </>
+        <Notice title={`${login.name} refused this connection`}>
+          <p>Reconnect this account or select another account above.</p>
+          {button("Reconnect", onLogIn)}
+        </Notice>
       )}
       {isReplacing ? (
         <NewKey
@@ -222,22 +235,30 @@ function Repair({
           connectionId={chosen.id}
           onDone={() => setIsReplacing(false)}
         />
-      ) : (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!login.isAvailable}
-          onClick={() => (isKey ? setIsReplacing(true) : onLogIn())}
-        >
-          {isKey
-            ? "Replace the key"
-            : chosen.isRefused
-              ? "Connect again"
-              : "Allow"}
-        </Button>
-      )}
-    </div>
+      ) : null}
+    </>
+  );
+}
+
+/** Each name says what is allowed, such as “Send emails from your account”. */
+function WhatToAllow({ scopes }: { scopes: string[] }) {
+  const [first = ""] = scopes;
+  if (scopes.length === 1) {
+    return (
+      <p>
+        Allow {brand.name} to {first.charAt(0).toLowerCase() + first.slice(1)}.
+      </p>
+    );
+  }
+  return (
+    <>
+      <p>Allow {brand.name} to do this:</p>
+      <ul className="list-disc pl-5">
+        {scopes.map((scope) => (
+          <li key={scope}>{scope}</li>
+        ))}
+      </ul>
+    </>
   );
 }
 

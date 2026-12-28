@@ -1,5 +1,5 @@
 import { renamesBetween } from "@z8x/core/columns";
-import type { NodeDescription } from "@z8x/core/node-format";
+import type { DescribedSchema, NodeDescription } from "@z8x/core/node-format";
 import { useState } from "react";
 import type { Form } from "../form";
 import {
@@ -107,4 +107,30 @@ function withColumns(
   const columns = names && seenIn(form.hidden[names.seen])?.columns;
   if (!columns || first.has(tableIn(form, names))) return first;
   return new Map(first).set(tableIn(form, names), columns);
+}
+
+/**
+ * A form from before, for somebody who goes back to it. A look at the tab may have
+ * taken an answer back since, because the column has yet another name.
+ */
+export function withLaterAnswers(
+  schema: DescribedSchema,
+  form: Form,
+  last: FoundRename[],
+  now: FoundRename[],
+): Form {
+  const saidIn = (found: FoundRename[]) =>
+    new Map(
+      found.flatMap(({ was, is, isRenamed }) => (isRenamed ? [[was, is]] : [])),
+    );
+  const [before, after] = [saidIn(last), saidIn(now)];
+  const backwards = [...before].flatMap(([was, is]): [string, string][] =>
+    after.get(was) === is ? [] : [[is, was]],
+  );
+  const forwards = [...after].filter(([was, is]) => before.get(was) !== is);
+  return withNewNames(
+    schema,
+    withNewNames(schema, form, new Map(backwards)),
+    new Map(forwards),
+  );
 }

@@ -37,7 +37,15 @@ type Done = NodeResult<Record<string, unknown>> & {
 
 /** Runs a Sheets node on some items, as the engine does. */
 export const run = (type: string, google: FakeGoogle, ...settings: object[]) =>
-  runWith({ halfway: halfway(google) }, type, google, ...settings);
+  runAs("workflow-1:step-1", type, google, ...settings);
+
+/** The same for one of several steps. */
+export const runAs = (
+  stepId: string,
+  type: string,
+  google: FakeGoogle,
+  ...settings: object[]
+) => runWith({ stepId }, type, google, ...settings);
 
 /** The same with other tools. */
 export async function runWith(
@@ -58,6 +66,8 @@ export async function runWith(
     connection,
     tools: {
       http: google,
+      halfway: halfway(google),
+      stepId: "workflow-1:step-1",
       timeZone: "Asia/Kolkata",
       ...tools,
     } as unknown as NodeTools,

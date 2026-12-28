@@ -254,7 +254,7 @@ test("the types refuse a setting that is described wrongly", () => {
   // @ts-expect-error the key is written wrong
   shown({ titel: "Text", field: { kind: "text" } });
   // @ts-expect-error there is no such kind
-  shown({ title: "Text", field: { kind: "colour" } });
+  shown({ title: "Text", field: { kind: "date-picker" } });
   // @ts-expect-error a choice names its options
   shown({ title: "Text", field: { kind: "choice" } });
   // @ts-expect-error only a list has items

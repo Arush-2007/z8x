@@ -106,8 +106,12 @@ function SelectLabel({
 function SelectItem({
   className,
   children,
+  hint,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
+}: React.ComponentProps<typeof SelectPrimitive.Item> & {
+  /** A line below it, which the closed select does not show. */
+  hint?: string;
+}) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -122,7 +126,14 @@ function SelectItem({
           <CheckIcon className="size-4" />
         </SelectPrimitive.ItemIndicator>
       </span>
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {hint ? (
+        <div>
+          <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+          <p className="text-muted-foreground text-xs">{hint}</p>
+        </div>
+      ) : (
+        <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      )}
     </SelectPrimitive.Item>
   );
 }

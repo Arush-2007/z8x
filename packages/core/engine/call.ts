@@ -454,6 +454,8 @@ function toolsFor(
           ),
         ),
     },
+    // A copy of a workflow has steps with the same ids.
+    stepId: `${claim.workflowId}:${stepId}`,
     timeZone,
   };
 }

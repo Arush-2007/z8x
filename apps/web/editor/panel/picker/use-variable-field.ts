@@ -32,6 +32,8 @@ export function useVariableField<T extends Control>({
   const fieldRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [trigger, setTrigger] = useState<TriggerRange | null>(null);
+  /** The browser keeps the caret of a field that somebody was in before. */
+  const wasUsed = useRef(false);
 
   /** After every edit, and also when only the caret moves. */
   const follow = (control: Control) => {
@@ -41,9 +43,19 @@ export function useVariableField<T extends Control>({
     else if (!opensOnFocus) setIsOpen(false);
   };
 
+  const caret = () => caretIn(controlRef.current, value, wasUsed.current);
+  const focus = () => {
+    const { start, end } = caret();
+    controlRef.current?.focus();
+    controlRef.current?.setSelectionRange(start, end);
+  };
+
   return {
     controlRef,
     fieldRef,
+    /** Goes to where the person was in the field, or else to its end. */
+    focus,
+    caret,
     /** For the control itself. */
     control: {
       ref: controlRef,
@@ -56,6 +68,7 @@ export function useVariableField<T extends Control>({
         if (opensOnFocus || trigger) follow(event.currentTarget);
       },
       onFocus: () => {
+        wasUsed.current = true;
         if (opensOnFocus) setIsOpen(true);
       },
     },
@@ -76,7 +89,7 @@ export function useVariableField<T extends Control>({
      */
     insert: (text: string, save = onChange) => {
       const control = controlRef.current;
-      const result = applyPicked(value, text, caretIn(control, value), trigger);
+      const result = applyPicked(value, text, caret(), trigger);
       const write = () => {
         setTrigger(null);
         save(result.value);

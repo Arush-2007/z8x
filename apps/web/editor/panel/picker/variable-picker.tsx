@@ -43,7 +43,7 @@ const HEIGHT = "h-[min(22rem,60vh)]";
  * lists, and the arrow keys and Enter belong to the picker.
  */
 export function VariablePicker({
-  isOpen,
+  isOpen: wantsToOpen,
   onOpenChange,
   onPick,
   query,
@@ -67,7 +67,8 @@ export function VariablePicker({
    */
   buttonClassName?: string;
 }) {
-  const { sources: allSources, sourcesProblem } = usePanel();
+  const { sources: allSources, sourcesProblem, takesReferences } = usePanel();
+  const isOpen = wantsToOpen && takesReferences;
   const hasButton = buttonClassName !== undefined;
   const openedByButton = useRef(false);
   // A pick puts the caret behind what it wrote. The button must not take it back.

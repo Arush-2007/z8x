@@ -1,4 +1,4 @@
-import { findColumn } from "@z8x/core/columns";
+import { columnsInFormula, findColumn } from "@z8x/core/columns";
 import type { DescribedSchema } from "@z8x/core/node-format";
 import {
   type Form,
@@ -27,56 +27,62 @@ export function isSettled(
   if (setting === names.file || setting === names.tab) {
     return before.values[setting] !== now.values[setting];
   }
-  const was = columnAt(schema, before, setting);
-  // Nothing was chosen there, so no column can mend it.
-  if (was === null || was === "") return false;
-  const columnsOf = ({ hidden }: Form) =>
-    seenIn(hidden[names.seen])?.columns ?? null;
-  const columns = columnsOf(now);
+  const seenOf = ({ hidden }: Form) => seenIn(hidden[names.seen])?.columns;
+  /** Whether it names a column that the tab does not have, as far as we know. */
+  const lacksOne = (form: Form) => {
+    const columns = seenOf(form);
+    return columnsAt(schema, form, setting).some(
+      (name) => !columns || findColumn(columns, name) === -1,
+    );
+  };
+  // Otherwise it is not about a column.
+  if (!lacksOne(before)) return false;
   // It said that the columns were not read, or it is about those of another tab.
-  if (columns === null || columnsOf(before) === null) return true;
-  const is = columnAt(schema, now, setting);
-  return is === null || findColumn(columns, is) !== -1;
+  return !seenOf(before) || !seenOf(now) || !lacksOne(now);
 }
 
 /**
- * The column that a place in the form names, such as `conditions.0.column` or
- * `values.Status`. Null if it names none.
+ * The columns that a place in the form names, such as `conditions.0.column`,
+ * `values.Status` or `rules.0.formula`.
  */
-function columnAt(
+function columnsAt(
   schema: DescribedSchema,
   form: Form,
   place: string,
-): string | null {
+): string[] {
   const setting = settingsOf(schema).find(
     ({ name }) => place === name || place.startsWith(`${name}.`),
   );
-  return setting ? columnIn(setting, form, place) : null;
+  return setting ? columnsIn(setting, form, place) : [];
 }
 
-function columnIn(
+function columnsIn(
   { name, schema, field }: Setting,
   form: Form,
   place: string,
-): string | null {
+): string[] {
   const value = form.values[name];
   const rest = place.slice(name.length + 1);
   switch (field.kind) {
     case "sheet-column":
-      return String(value ?? "");
+      // Empty while nothing is chosen there, so no column can mend it.
+      return value ? [String(value)] : [];
+    case "sheet-formula":
+      return columnsInFormula(String(value ?? ""));
     case "sheet-columns":
       return (value as { name: string }[]).some((row) => row.name === rest)
-        ? rest
-        : null;
+        ? [rest]
+        : [];
     case "list":
-    case "row-match": {
+    case "row-match":
+    case "colour-rules": {
       const [index = "", ...inner] = rest.split(".");
       const item = (value as ListItem[])[Number(index)];
       return index !== "" && item
-        ? columnAt(schema.items ?? {}, item.form, inner.join("."))
-        : null;
+        ? columnsAt(schema.items ?? {}, item.form, inner.join("."))
+        : [];
     }
     default:
-      return null;
+      return [];
   }
 }

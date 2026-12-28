@@ -131,7 +131,7 @@ export const newValues = z
 export const rowFields = {
   /** As the spreadsheet counts: the names are in row 1. */
   rowNumber: z.number().meta(shown({ title: "Row number" })),
-  /** By column, as the spreadsheet shows them. */
+  /** By column. Numbers come without their format, such as 5000 for `₹ 5,000`. */
   row: z
     .record(z.string(), z.string())
     .meta(shown({ title: "Row", namesFrom: "seen.columns" })),

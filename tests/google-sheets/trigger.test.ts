@@ -2,7 +2,7 @@ import { limits } from "@z8x/core/limits";
 import { PermanentError, TemporaryError } from "@z8x/core/node-format";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FakeGoogle, refusal } from "./fake-google";
-import { look, RESOURCE, SHEET } from "./setup";
+import { look, RESOURCE, run, SHEET } from "./setup";
 
 let google: FakeGoogle;
 let rows: string[][];
@@ -32,6 +32,18 @@ test("the first look starts nothing, and a quiet tab gives the same snapshot", a
   expect(second.found).toEqual({});
   expect(second.snapshot).toEqual(first.snapshot);
   expect(JSON.stringify(first.snapshot)).not.toContain("Asha");
+});
+
+test("what was kept before numbers were read plainly starts nothing", async () => {
+  const { snapshot } = await look(google, one);
+  const { tabs } = snapshot as { tabs: object };
+  rows[1] = ["Asha", "Pune", "Called"];
+  const { found, snapshot: next } = await look(google, one, { tabs });
+  expect(found).toEqual({});
+  rows[2] = ["Ravi", "Delhi", "Paid"];
+  expect((await look(google, one, next)).found).toEqual({
+    all: ["changed 3 Status"],
+  });
 });
 
 test("gives a row that is new, and one that changed with its columns", async () => {
@@ -358,4 +370,72 @@ test("rows that move while a large tab is read are looked at again later", async
     if (what === "read" && ++reads === 1) google.tab(SHEET).rows.splice(5, 1);
   };
   await expect(look(google, one, snapshot)).rejects.toThrow(TemporaryError);
+});
+
+describe("rows that were deleted", () => {
+  const gone = { gone: { on: "deleted" } };
+
+  test("each one is found, and nothing of it is known but its place", async () => {
+    const { found, items } = await between(
+      () => {
+        rows.splice(1, 1);
+        rows[1] = ["", "", ""];
+        rows.push(["Tara", "Goa", "New"]);
+      },
+      { ...gone, all: {} },
+    );
+    expect(found).toEqual({
+      gone: ["deleted 2 ", "deleted 3 "],
+      all: ["added 4"],
+    });
+    expect(items[0]).toEqual({
+      rowNumber: 2,
+      row: { Name: "", City: "", Status: "" },
+      change: "deleted",
+      changedColumns: [],
+    });
+  });
+
+  test("one trigger can start for rows that are new, changed and deleted", async () => {
+    const { found } = await between(
+      () => {
+        rows.splice(1, 1);
+        (rows[1] as string[])[2] = "Won";
+        (rows[2] as string[])[1] = "Pune";
+        rows.push(["Tara", "Goa", "New"]);
+      },
+      { any: { on: "any", columns: ["Status"] } },
+    );
+    expect(found).toEqual({
+      any: ["changed 2 Status", "added 4", "deleted 2 "],
+    });
+  });
+
+  test("sorting and changing rows deletes none, and emptying the tab all", async () => {
+    const { found, snapshot } = await between(() => {
+      rows.splice(1, 3, ...rows.slice(1).reverse());
+      rows[1] = ["Mina", "Goa", "New"];
+    }, gone);
+    expect(found).toEqual({});
+    rows.splice(1);
+    expect((await look(google, gone as never, snapshot)).found).toEqual({
+      gone: ["deleted 2 ", "deleted 3 ", "deleted 4 "],
+    });
+  });
+
+  test("a tab whose names are gone as well has lost none", async () => {
+    const { found } = await between(() => rows.splice(0), gone);
+    expect(found).toEqual({});
+  });
+
+  test("the row that Delete Row deletes is known by what was in it", async () => {
+    const { snapshot } = await look(google, gone as never);
+    const { changed } = await run("google-sheets-delete", google, {
+      conditions: [{ column: "Name", operator: "equals", compareTo: "Ravi" }],
+    });
+    const { changes } = await look(google, gone as never, snapshot);
+    expect(changes.map(({ place, value }) => [place, value])).toEqual(
+      Object.entries(changed),
+    );
+  });
 });

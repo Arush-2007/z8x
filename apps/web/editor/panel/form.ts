@@ -7,6 +7,9 @@ import {
   withStepNames,
 } from "@z8x/core/references";
 
+import { isDateValue } from "./fields/date-text";
+import { wordsIn } from "./fields/words";
+
 /** One line of a name-and-value field. */
 export interface Row {
   key: string;
@@ -30,7 +33,8 @@ export interface ListItem {
   form: Form;
 }
 
-export type FormValue = string | boolean | Row[] | JsonValue | ListItem[];
+export type FormValue =
+  string | boolean | string[] | Row[] | JsonValue | ListItem[];
 
 /** The settings as the panel edits them, with step names in the references. */
 export interface Form {
@@ -56,7 +60,8 @@ export interface FormProblem {
 type Translate = (text: string) => string;
 
 /** Its value is a list of items with a form each. */
-const isList = ({ kind }: Field) => kind === "list" || kind === "row-match";
+const isList = ({ kind }: Field) =>
+  kind === "list" || kind === "row-match" || kind === "colour-rules";
 
 /** Its value is a record, shown as names with a value each. */
 const isRecordOfTexts = ({ kind }: Field) =>
@@ -128,15 +133,23 @@ function startValue(
       return saved === true;
     case "choice":
       return asText(saved ?? (schema.enum as Json[] | undefined)?.[0]);
+    case "choices":
+      return Array.isArray(saved) ? saved.map(asText) : [];
     case "name-and-value":
     case "sheet-columns":
       return rowsOf(saved, toNames);
     case "json":
       return jsonValueOf(saved, toNames);
     case "list":
-    case "row-match": {
+    case "row-match":
+    case "colour-rules": {
       const items = Array.isArray(saved) ? saved : [];
-      const least = Number(schema.minItems ?? 0);
+      // One with a text for an empty list starts without items. So do columns,
+      // which are chosen from a list of their names.
+      const isFree =
+        (field.kind === "list" && field.empty !== undefined) ||
+        schema.items?.field?.kind === "sheet-column";
+      const least = isFree ? 0 : Number(schema.minItems ?? 0);
       return items.length === 0 && least > 0
         ? Array.from({ length: least }, () => newItem(schema, field))
         : items.map((item) => ({
@@ -267,14 +280,39 @@ export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
 }
 
 const isOneOf = ({ values }: ShowWhen, value: FormValue | undefined) =>
-  values.some((wanted) => String(wanted) === String(value));
-
-/** What a setting shows while it is empty, given the other answers in the form. */
-export function placeholderOf({ field }: Setting, form: Form) {
-  const special = field.placeholderWhen?.find((when) =>
-    isOneOf(when, form.values[when.setting]),
+  // Of several choices, one is enough.
+  (Array.isArray(value) ? value : [value]).some((one) =>
+    values.some((wanted) => String(wanted) === String(one)),
   );
-  return special?.placeholder ?? field.placeholder;
+
+/** Whether nothing uses this setting, given the other answers in the form. */
+export const isUnused = (
+  { field: { unusedWhen } }: Setting,
+  form: Form,
+): boolean =>
+  unusedWhen?.every((when) => isOneOf(when, form.values[when.setting])) ??
+  false;
+
+/** How a setting is asked for, given the other answers in the form. */
+export function asAsked(setting: Setting, form: Form): Setting {
+  const {
+    kindWhen = [],
+    placeholderWhen = [],
+    descriptionWhen = [],
+    ...field
+  } = setting.field;
+  const isChosen = (when: ShowWhen) => isOneOf(when, form.values[when.setting]);
+  const description =
+    descriptionWhen.find(isChosen)?.description ?? setting.schema.description;
+  const placeholder =
+    placeholderWhen.find(isChosen)?.placeholder ?? field.placeholder;
+  const kind = kindWhen.find(isChosen)?.kind;
+  return {
+    ...setting,
+    // Typed as JSON, which has no place for an undefined description.
+    schema: Object.assign({}, setting.schema, { description }),
+    field: kind ? { ...field, kind, placeholder } : { ...field, placeholder },
+  };
 }
 
 /** Where a message can be shown: the place of every field on the screen. */
@@ -314,6 +352,16 @@ export function sortProblems(
     if (!others.includes(message)) sorted.set(place, [...others, message]);
   }
   return sorted;
+}
+
+/** Whether a place is in an item of a list that nobody has touched since. */
+export function isSameItem(before: Form, after: Form, place: string): boolean {
+  const [name = "", index] = place.split(".");
+  const itemIn = ({ values }: Form) => {
+    const value = values[name];
+    return Array.isArray(value) ? value[Number(index)] : undefined;
+  };
+  return itemIn(before) !== undefined && itemIn(before) === itemIn(after);
 }
 
 // ------------------------------------------------------------------ Saving
@@ -365,6 +413,10 @@ function savedValue(
         ? Number(text)
         : text || undefined;
     }
+    case "choices":
+      return Object.keys(field.names).filter((name) =>
+        (value as string[]).includes(name),
+      );
     case "name-and-value":
       return recordOf(value as Row[], toIds);
     case "sheet-columns":
@@ -377,6 +429,7 @@ function savedValue(
       return jsonFrom(value as JsonValue, toIds);
     case "list":
     case "row-match":
+    case "colour-rules":
       return (value as ListItem[]).map(({ form }) => {
         const saved = settingsFrom(schema.items ?? {}, form, toIds);
         return schema.items?.properties ? saved : (saved[ITSELF] ?? "");
@@ -419,38 +472,43 @@ export function problemsInForm(
   form: Form,
   place = "",
 ): FormProblem[] {
-  return shownSettings(schema, form).flatMap(
-    ({ name, schema: inner, field }): FormProblem[] => {
-      const setting = placeIn(place, name);
-      const value = form.values[name];
-      if (isRecordOfTexts(field)) {
-        return problemsInRows(setting, value as Row[]);
+  return shownSettings(schema, form).flatMap((shown): FormProblem[] => {
+    const { name, schema: inner, field } = asAsked(shown, form);
+    const setting = placeIn(place, name);
+    const value = form.values[name];
+    if (field.kind === "words" && wordsIn(String(value)).length === 0) {
+      return [{ setting, message: "Add at least one option." }];
+    }
+    if (field.kind === "date" && !isDateValue(String(value))) {
+      return [{ setting, message: "Enter a valid date, such as 24/12/2026." }];
+    }
+    if (isRecordOfTexts(field)) {
+      return problemsInRows(setting, value as Row[]);
+    }
+    if (field.kind === "json") {
+      const { mode, rows, text, isData } = value as JsonValue;
+      if (mode === "fields") return problemsInRows(setting, rows);
+      if (!isData || text.trim() === "") return [];
+      if (!isJson(text)) {
+        return [{ setting, message: "This is not correct JSON." }];
       }
-      if (field.kind === "json") {
-        const { mode, rows, text, isData } = value as JsonValue;
-        if (mode === "fields") return problemsInRows(setting, rows);
-        if (!isData || text.trim() === "") return [];
-        if (!isJson(text)) {
-          return [{ setting, message: "This is not correct JSON." }];
-        }
-        const rounded = roundedIn(text);
-        return rounded
-          ? [
-              {
-                setting,
-                message: `The number ${rounded} is too long and would be rounded. Put it in quotes.`,
-              },
-            ]
-          : [];
-      }
-      if (isList(field)) {
-        return (value as ListItem[]).flatMap((item, index) =>
-          problemsInForm(inner.items ?? {}, item.form, placeIn(setting, index)),
-        );
-      }
-      return [];
-    },
-  );
+      const rounded = roundedIn(text);
+      return rounded
+        ? [
+            {
+              setting,
+              message: `The number ${rounded} is too long and would be rounded. Put it in quotes.`,
+            },
+          ]
+        : [];
+    }
+    if (isList(field)) {
+      return (value as ListItem[]).flatMap((item, index) =>
+        problemsInForm(inner.items ?? {}, item.form, placeIn(setting, index)),
+      );
+    }
+    return [];
+  });
 }
 
 function problemsInRows(setting: string, rows: Row[]): FormProblem[] {

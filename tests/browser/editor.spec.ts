@@ -66,7 +66,13 @@ async function connect(page: Page, from: string, to: string) {
 async function changeStep(
   page: Page,
   name: string,
-  change: { name?: string; text?: string },
+  change: {
+    name?: string;
+    /** Of the first version of Format text. */
+    text?: string;
+    /** For the newest one, which has a list. */
+    value?: string;
+  },
 ) {
   await box(page, name).dblclick();
   // Its name is the name of the step, which this may change.
@@ -78,6 +84,12 @@ async function changeStep(
   }
   if (change.text) {
     await panel.getByLabel("Text", { exact: true }).fill(change.text);
+  }
+  if (change.value) {
+    await panel.getByRole("button", { name: "Add value" }).click();
+    await panel.getByLabel("Name", { exact: true }).fill("GREETING");
+    await panel.getByLabel("Text", { exact: true }).fill(change.value);
+    await panel.getByRole("button", { name: "Add value" }).click();
   }
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(panel).toBeHidden();
@@ -133,7 +145,7 @@ test("a person builds, connects, runs and publishes a workflow", async ({
   await expect(page.getByText("Finish configuring")).toBeVisible();
   for (const name of ["FORMAT_TEXT_1", "FORMAT_TEXT_2"]) {
     await expect(step(page, name).getByRole("img")).toBeVisible();
-    await changeStep(page, name, { text: "hello" });
+    await changeStep(page, name, { value: "hello" });
     await expect(step(page, name).getByRole("img")).toBeHidden();
   }
 

@@ -128,23 +128,50 @@ const filled: Record<
   },
   "format-text": {
     async fill(panel) {
+      await panel.getByRole("button", { name: "Add value" }).click();
+      await panel.getByLabel("Name", { exact: true }).fill("VEHICLE NO");
       await panel
         .getByLabel("Text", { exact: true })
-        .fill("Hi @<WEBHOOK_TRIGGER_1.body.name>@,\nthank you");
-      await expect(panel.getByLabel("Find")).toBeHidden();
-      await choose(panel, "Change", "Find and replace");
-      await panel.getByLabel("Find").fill("thank you");
-      await panel.getByLabel("Replace with").fill("thanks");
+        .fill("RJ-@<WEBHOOK_TRIGGER_1.body.number>@");
+      await expect(panel.getByLabel("Date format")).toBeHidden();
+      await choose(panel, "Keep only", "A date");
+      await expect(panel.getByLabel("Date format")).toBeVisible();
+      await choose(panel, "Keep only", "Everything");
+      await choose(panel, "Letters", "UPPER CASE");
+      await panel.getByRole("button", { name: "Underscores" }).click();
+      await expect(panel.getByLabel("Other characters")).toBeHidden();
+      await panel.getByRole("button", { name: "Other…" }).click();
+      await panel.getByLabel("Other characters").fill("()");
+      await expect(panel.getByLabel("If it does not fit")).toBeDisabled();
+      await choose(panel, "Must be", "Only letters and digits");
+      await choose(panel, "If it does not fit", "Leave it empty");
       await panel.getByRole("button", { name: "More options" }).click();
-      await panel.getByLabel("If the result is empty").fill("Hi");
+      await panel.getByLabel("Find").fill("a");
+      await panel.getByLabel("Replace with").fill("b");
+      await panel.getByLabel("Text if the result is empty").fill("none");
+      await panel.getByRole("button", { name: "Add value" }).click();
+      await expect(
+        panel.getByRole("button", { name: "Edit VEHICLE NO" }),
+      ).toBeVisible();
     },
     settings: {
-      text: "Hi @<hook.body.name>@,\nthank you",
-      change: "replace",
-      find: "thank you",
-      replaceWith: "thanks",
-      ifEmpty: "Hi",
-    },
+      values: [
+        {
+          id: expect.stringMatching(/\S/),
+          name: "VEHICLE NO",
+          text: "RJ-@<hook.body.number>@",
+          keep: "everything",
+          letters: "upper",
+          leaveOut: ["underscores", "other"],
+          otherCharacters: "()",
+          mustBe: "letters-digits",
+          ifUnfit: "empty",
+          find: "a",
+          replaceWith: "b",
+          ifEmpty: "none",
+        },
+      ],
+    } as unknown as JsonObject,
   },
   "gmail-send": {
     async fill(panel) {
@@ -175,6 +202,10 @@ const filled: Record<
       await choose(panel, "Column", "Status");
       await panel.getByLabel("Value", { exact: true }).fill("New");
       await fillColumn(panel, "Phone no.", "@<WEBHOOK_TRIGGER_1.body.phone>@");
+      await panel.getByRole("button", { name: "Add column" }).click();
+      const numbering = panel.getByRole("group", { name: "Number the row" });
+      await choose(numbering, "Column", "Name");
+      await numbering.getByLabel("First number").fill("1800");
     },
     settings: {
       spreadsheetId: LEADS,
@@ -183,6 +214,22 @@ const filled: Record<
       conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
       emptyRowAbove: false,
       values: { "Phone no.": "@<hook.body.phone>@" },
+      numbering: [{ column: "Name", first: "1800" }],
+    },
+  },
+  "google-sheets-delete": {
+    async fill(panel) {
+      await fillTab(panel);
+      await choose(panel, "Column", "Status");
+      await panel.getByLabel("Value", { exact: true }).fill("Lost");
+      await choose(panel, "When several rows fit", "Delete all of them");
+    },
+    settings: {
+      spreadsheetId: LEADS,
+      sheetId: "0",
+      conditions: [{ column: "Status", operator: "equals", compareTo: "Lost" }],
+      ifSeveral: "all",
+      closeGap: false,
     },
   },
   "google-sheets-find": {
@@ -190,13 +237,47 @@ const filled: Record<
       await fillTab(panel);
       await choose(panel, "Column", "Status");
       await panel.getByLabel("Value", { exact: true }).fill("New");
-      await choose(panel, "When several rows fit", "Take the first one");
+      await choose(
+        panel,
+        "When several rows fit",
+        "Take the one with the highest number",
+      );
+      await choose(panel, "Highest number in", "Phone no.");
     },
     settings: {
       spreadsheetId: LEADS,
       sheetId: "0",
       conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
-      take: "first",
+      take: "highest",
+      highestIn: "Phone no.",
+    },
+  },
+  "google-sheets-format": {
+    async fill(panel) {
+      await fillTab(panel);
+      await panel.getByRole("button", { name: "Add rule" }).click();
+      await panel.getByLabel("Rule name (optional)").fill("Is new");
+      await choose(panel, "Which rows", "Every row");
+      await panel.getByRole("button", { name: "Italic" }).click();
+      await panel.getByRole("button", { name: "Add rule" }).click();
+      await expect(
+        panel.getByRole("button", { name: "Edit Is new" }),
+      ).toBeVisible();
+      await panel.getByRole("button", { name: "Add format" }).click();
+      await panel.getByRole("button", { name: /^Columns/ }).click();
+      const list = panel.page().getByRole("dialog", { name: "Columns" });
+      await list.getByRole("checkbox", { name: "Status" }).click();
+      await list.getByRole("button", { name: "Done" }).click();
+      await expect(list).toBeHidden();
+      await expect(panel.getByLabel("Unit")).toBeHidden();
+      await choose(panel, "Show as", "Number with a unit");
+      await panel.getByLabel("Unit").fill("km");
+    },
+    settings: {
+      spreadsheetId: LEADS,
+      sheetId: "0",
+      rules: [{ name: "Is new", rows: "every", italic: true }],
+      numberFormats: [{ columns: ["Status"], showAs: "unit", unit: "km" }],
     },
   },
   "google-sheets-read": {
@@ -347,9 +428,11 @@ test("every node can be filled in, saved and opened again", async ({
   signedIn,
 }) => {
   test.slow();
-  expect(Object.keys(filled).sort()).toEqual(
-    nodes.all.map(({ type }) => type).sort(),
+  // A folder lists its newest version first.
+  const newest = new Map(
+    nodes.all.toReversed().map((node) => [node.type, node]),
   );
+  expect(Object.keys(filled).sort()).toEqual([...newest.keys()].sort());
   const page = await signedIn("farah");
   await playGoogle(page);
   await page.route("**/api/connections*app=ai*", (route) =>
@@ -360,8 +443,8 @@ test("every node can be filled in, saved and opened again", async ({
       },
     }),
   );
-  const steps = nodes.all
-    .map(({ type }) => aStep(`id-${type}`, type))
+  const steps = [...newest.values()]
+    .map(({ type, version }) => ({ ...aStep(`id-${type}`, type), version }))
     .filter(({ type }) => type !== "webhook-trigger");
   await openPage(page, {
     steps: [aStep("hook", "webhook-trigger"), ...steps],
@@ -688,17 +771,13 @@ test("of several accounts one is chosen before the settings show", async ({
 
   await choose(panel, "Account", "asha@example.com");
   await expect(panel.getByLabel("Short text")).toBeVisible();
-  await expect(panel.getByRole("listitem")).toHaveText([
-    "Read your spreadsheets",
-  ]);
+  await expect(panel.getByRole("alert")).toContainText(
+    "Allow Guideboard to read your spreadsheets.",
+  );
   await expect(panel.getByRole("button", { name: "Allow" })).toBeVisible();
   await choose(panel, "Account", "ben@example.com");
-  await expect(
-    panel.getByText("Google no longer accepts this login."),
-  ).toBeVisible();
-  await expect(
-    panel.getByRole("button", { name: "Connect again" }),
-  ).toBeVisible();
+  await expect(panel.getByText("Google refused this connection")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Reconnect" })).toBeVisible();
   await choose(panel, "Account", "carla@example.com");
   await expect(panel.getByRole("button", { name: "Allow" })).toBeHidden();
   await save(panel);
@@ -775,7 +854,7 @@ test("an app with keys takes one in the panel, and a new one for an old one", as
   await panel.getByRole("button", { name: "Replace the key" }).click();
   await panel.getByLabel("Google key").fill("newer");
   await panel.getByRole("button", { name: "Replace the key" }).click();
-  await expect(panel.getByText("was not accepted")).toBeHidden();
+  await expect(panel.getByText("refused this key")).toBeHidden();
   await save(panel);
   expect((await savedStep(page, "lonely")).connectionId).toBe("new-one");
 });

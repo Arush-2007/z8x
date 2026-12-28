@@ -3,13 +3,14 @@ import { type DescribedSchema, describeNodes } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
 import {
+  asAsked,
   type Form,
   inMode,
+  isSameItem,
   type JsonValue,
   type ListItem,
   newRow,
   openForm,
-  placeholderOf,
   placesOf,
   problemsInForm,
   type Setting,
@@ -28,11 +29,13 @@ const nameOf = (id: string) => steps.find((step) => step.id === id)?.name;
 const idOf = (name: string) => steps.find((step) => step.name === name)?.id;
 
 const descriptions = describeNodes(nodes);
-function inputOf(type: string): DescribedSchema {
+/** A folder lists its newest version first. */
+function newestOf(type: string) {
   const node = descriptions.find((each) => each.type === type);
   if (!node) throw new Error(`There is no ${type}`);
-  return node.input;
+  return node;
 }
+const inputOf = (type: string): DescribedSchema => newestOf(type).input;
 
 const open = (schema: DescribedSchema, settings: JsonObject = {}) =>
   openForm(schema, settings, nameOf);
@@ -78,11 +81,23 @@ const fullSettings: Record<string, JsonObject> = {
     ignoreCharacters: "- ",
   },
   "format-text": {
-    text: "Hi @<id-2.responses.Phone no.>@",
-    change: "replace",
-    find: "Hi",
-    replaceWith: "",
-    ifEmpty: "Nobody",
+    values: [
+      {
+        id: "value-1",
+        name: "PHONE",
+        text: "Hi @<id-2.responses.Phone no.>@",
+        letters: "upper",
+        keep: "everything",
+        leaveOut: ["spaces", "underscores", "other"],
+        otherCharacters: "()",
+        mustBe: "letters-digits",
+        ifUnfit: "stop",
+        find: "Hi",
+        replaceWith: "",
+        most: 20,
+        ifEmpty: "Nobody",
+      },
+    ],
   },
   "http-request": {
     method: "POST",
@@ -130,8 +145,51 @@ const fullSettings: Record<string, JsonObject> = {
     conditions: [condition],
     emptyRowAbove: true,
     values: { "Phone no.": "@<id-1.phone>@" },
+    numbering: [{ column: "Status", first: "1800" }],
   },
-  "google-sheets-find": { ...tab, conditions: [condition], take: "first" },
+  "google-sheets-delete": {
+    ...tab,
+    conditions: [condition],
+    ifSeveral: "all",
+    closeGap: true,
+  },
+  "google-sheets-find": {
+    ...tab,
+    conditions: [condition],
+    take: "highest",
+    highestIn: "Status",
+  },
+  "google-sheets-format": {
+    ...tab,
+    rules: [
+      {
+        name: "Paid",
+        rows: "matching",
+        conditions: [{ ...condition, compareTo: "0987" }],
+        columns: ["Status"],
+        background: "#FCE8B2",
+        textColour: "",
+        bold: true,
+        italic: false,
+        strikethrough: false,
+      },
+      {
+        name: "",
+        rows: "formula",
+        formula: "[Total] - [Paid] <= 0",
+        columns: [],
+        background: "#B7E1CD",
+        textColour: "#22252B",
+        bold: false,
+        italic: false,
+        strikethrough: true,
+      },
+    ],
+    numberFormats: [
+      { columns: ["Total", "Paid"], showAs: "rupees" },
+      { columns: ["Reading"], showAs: "unit", unit: "km" },
+    ],
+  },
   "google-sheets-read": tab,
   "google-sheets-trigger": {
     ...tab,
@@ -148,7 +206,7 @@ const fullSettings: Record<string, JsonObject> = {
   "manual-trigger": {},
 };
 
-test.each(descriptions.map(({ type }) => type))(
+test.each([...new Set(descriptions.map(({ type }) => type))])(
   "%s: what was saved is found again",
   (type) => {
     const settings = fullSettings[type];
@@ -162,7 +220,8 @@ test.each(descriptions.map(({ type }) => type))(
     expect(shown).not.toMatch(/@<id-/);
     expect(problemsInForm(input, form)).toEqual([]);
     expect(save(input, form)).toEqual(settings);
-    expect(nodes.find(type, 1)?.input.safeParse(settings).success).toBe(true);
+    const node = nodes.find(type, newestOf(type).version);
+    expect(node?.input.safeParse(settings).success).toBe(true);
   },
 );
 
@@ -190,6 +249,20 @@ describe("a new step", () => {
     expect(first?.form.hidden.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(cases?.field.kind).toBe("list");
   });
+});
+
+test("a message stays while its item of a list is the same", () => {
+  const input = inputOf("gmail-send");
+  const before = open(input, { to: ["a@", "b@"], subject: "s", body: "b" });
+  const [first, second] = before.values.to as ListItem[];
+  const withTo = (to: (ListItem | undefined)[]) =>
+    ({ ...before, values: { ...before.values, to } }) as Form;
+  const after = withTo([first && { ...first }, second]);
+  expect(isSameItem(before, after, "to.0")).toBe(false);
+  expect(isSameItem(before, after, "to.1")).toBe(true);
+  expect(isSameItem(before, withTo([second]), "to.0")).toBe(false);
+  expect(isSameItem(before, before, "to.2")).toBe(false);
+  expect(isSameItem(before, before, "subject")).toBe(false);
 });
 
 describe("settings that are not shown", () => {
@@ -222,18 +295,50 @@ describe("settings that are not shown", () => {
     expect(shown({ a: "2", b: "1" })).toEqual(["a"]);
   });
 
-  test("give the example that fits the other answers", () => {
+  test("are asked for as the other answers need it", () => {
     const { compareTo } = inputOf("condition").properties ?? {};
     const value = {
       name: "compareTo",
       schema: compareTo,
       field: compareTo?.field,
-    };
-    const example = (operator: string) =>
-      placeholderOf(value as Setting, { values: { operator }, hidden: {} });
-    expect(example("equals")).toBe("A value or a field");
-    expect(example("has_word")).toBe("intern, internship");
-    expect(example("after")).toBe("31 Jan 2027 or 7 days ago");
+    } as Setting;
+    const asked = (operator: string) =>
+      asAsked(value, { values: { operator }, hidden: {} }).field;
+    expect(asked("equals")).toMatchObject({
+      kind: "text",
+      placeholder: "A value or a field",
+    });
+    expect(asked("has_word")).toMatchObject({
+      kind: "words",
+      placeholder: "Type an option",
+    });
+    expect(asked("after")).toMatchObject({
+      kind: "date",
+      placeholder: "DD/MM/YYYY",
+    });
+  });
+
+  test("need at least one option, or a date that can be read", () => {
+    const input = inputOf("condition");
+    const problemsOf = (operator: string, compareTo: string) =>
+      problemsInForm(input, open(input, { value: "a", operator, compareTo }));
+    expect(problemsOf("has_word", " , ")).toEqual([
+      { setting: "compareTo", message: "Add at least one option." },
+    ]);
+    expect(problemsOf("before", "soon")).toEqual([
+      {
+        setting: "compareTo",
+        message: "Enter a valid date, such as 24/12/2026.",
+      },
+    ]);
+    for (const [operator, compareTo] of [
+      ["has_word", "intern"],
+      ["before", "in 3 days"],
+      ["after", "@<step.day>@"],
+      ["equals", ""],
+    ] as const) {
+      expect(problemsOf(operator, compareTo)).toEqual([]);
+    }
   });
 
   test("a setting that has no field at all is kept", () => {

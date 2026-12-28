@@ -4,7 +4,7 @@ import {
   PermanentError,
 } from "@z8x/core/node-format";
 import { describe, expect, test } from "vitest";
-import formatText from "./index";
+import formatText from "./version-1";
 
 async function format(...settings: object[]) {
   const result = await formatText.run?.({
@@ -15,7 +15,7 @@ async function format(...settings: object[]) {
       })),
     ),
     connection: null,
-    tools: {} as NodeTools,
+    tools: { timeZone: "Asia/Kolkata" } as NodeTools,
     resumed: null,
   });
   return result && "items" in result ? result.items : [];
@@ -107,6 +107,98 @@ describe("find and replace", () => {
   });
 });
 
+describe("characters to leave out", () => {
+  const all = {
+    noSpaces: true,
+    noHyphens: true,
+    noDots: true,
+    noSlashes: true,
+  };
+
+  test("go together with another change", async () => {
+    expect(await make("lower", " RJ-14 AB 1234 ", all)).toBe("rj14ab1234");
+    expect(await make("none", "a – b‑c.d/e\\f\n(g)", all)).toBe("abcdef(g)");
+    expect(
+      await make("none", "+91 (98) 7]\\^", { noCharacters: "()+]^" }),
+    ).toBe("91 98 7\\");
+  });
+
+  test("are still there for the change itself", async () => {
+    expect(await make("words", "asha rao", all)).toBe("AshaRao");
+    expect(await make("email", "to asha.k@example.com now", all)).toBe(
+      "ashak@examplecom",
+    );
+    const how = { find: "a b", replaceWith: "c d", ...all };
+    expect(await make("replace", "a b", how)).toBe("cd");
+  });
+
+  test("do not count for the longest length", async () => {
+    expect(await make("shorten", "a b c d", { ...all, most: 4 })).toBe("abcd");
+  });
+
+  test("an empty rest gets the other text", async () => {
+    expect(await make("none", " - ", { ...all, ifEmpty: "x" })).toBe("x");
+  });
+});
+
+describe("the format of a date", () => {
+  test.each([
+    ["d/m/yyyy", "31/1/2026"],
+    ["dd/mm/yyyy", "31/01/2026"],
+    ["dd-mm-yyyy", "31-01-2026"],
+    ["yyyy-mm-dd", "2026-01-31"],
+    ["d month yyyy", "31 January 2026"],
+    ["d mon yyyy", "31 Jan 2026"],
+    ["mm/dd/yyyy", "01/31/2026"],
+  ])("%s", async (dateFormat, result) => {
+    expect(await make("date", "31 January 2026", { dateFormat })).toBe(result);
+  });
+
+  test.each([
+    "31 January 2026",
+    " 31  JANUARY  2026 ",
+    "31january2026",
+    "31st Jan, 2026",
+    "Jan 31, 2026",
+    "31-Jan-2026",
+    "2026-01-31",
+    "2026/1/31",
+    "31/1/2026",
+    "31.01.2026",
+    "31 - 01 - 2026",
+    "31 01 2026",
+    "31/01/2026 14:30",
+    // Already the next day in Kolkata.
+    "2026-01-30T20:00:00Z",
+  ])("reads %j", async (text) => {
+    expect(await make("date", text)).toBe("31/1/2026");
+  });
+
+  test("takes the day or the month first, as the person says", async () => {
+    const dateFormat = "d mon yyyy";
+    expect(await make("date", "02/03/2026", { dateFormat })).toBe("2 Mar 2026");
+    const how = { dateFormat, dateOrder: "month-first" };
+    expect(await make("date", "02/03/2026", how)).toBe("3 Feb 2026");
+    // Nobody can take the two apart in this one.
+    expect(await make("date", "2026-03-02", how)).toBe("2 Mar 2026");
+  });
+
+  test.each(["soon", "31/02/2026", "13/31/2026", "1/2/26", "31/1-2026", "5"])(
+    "says that %j is no date",
+    async (text) => {
+      await expect(make("date", text)).rejects.toThrow(
+        `“${text}” is not a date that can be read`,
+      );
+    },
+  );
+
+  test("leaves nothing out, and an empty one gets the other text", async () => {
+    const how = { noSlashes: true, ifEmpty: "no date" };
+    expect(await make("date", "31 Jan 2026", how)).toBe("31/1/2026");
+    expect(await make("date", " ", how)).toBe("no date");
+  });
+});
+
 test("shortens to characters as people count them", async () => {
   expect(await make("shorten", "Hello", { most: "5" })).toBe("Hello");
   expect(await make("shorten", "Hello you", { most: 7 })).toBe("Hello…");
@@ -147,9 +239,11 @@ test("a long text from a stranger does not hold up the worker", async () => {
       "number",
       "digits",
       "shorten",
+      "none",
     ]) {
-      await make(change, text);
+      await make(change, text, { noSpaces: true, noCharacters: "a" });
     }
+    await make("date", text).catch(() => null);
   }
   expect(performance.now() - startedAt).toBeLessThan(10_000);
 });

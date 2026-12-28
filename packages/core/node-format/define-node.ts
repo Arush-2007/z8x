@@ -57,6 +57,12 @@ export interface NodeTools {
     /** Returns the keys that this step has remembered before. */
     seen(keys: string[]): Promise<Set<string>>;
   };
+  /**
+   * The same in every run and after every change of the step, and another one for
+   * every other step, also in a copy of the workflow. For what a step leaves in an
+   * app and has to find again.
+   */
+  stepId: string;
   /** The workspace's own, for a time that names no other. Such as `Asia/Kolkata`. */
   timeZone: string;
 }
@@ -369,6 +375,13 @@ export interface Dashboard<Input, Output> {
   shownOnce?: { kept: keyof Output & string; title: string };
 }
 
+/** What one item of a list makes of an example that a person typed. */
+export interface Tried {
+  text: string;
+  /** Such as that the example does not fit. */
+  note?: string;
+}
+
 interface Common<Input, Output, Need extends Needed> {
   /** The name of the node's folder. */
   type: string;
@@ -416,6 +429,20 @@ interface Common<Input, Output, Need extends Needed> {
    * Publishing refuses them. Take the values in separate settings instead.
    */
   neverFilled?: NoInfer<keyof Input & string>[];
+  /**
+   * For each list whose field has `tryIt`. It gets the item as the panel has it, so
+   * something may be missing or wrong. Null when that makes it impossible to say.
+   * The web app calls it while a person types, so it must be quick, and it must be
+   * the same code that runs.
+   */
+  tryIt?: {
+    [Name in NoInfer<keyof Input & string>]?: (args: {
+      item: JsonObject;
+      example: string;
+      /** The workspace's own. */
+      timeZone: string;
+    }) => Tried | null;
+  };
   /** What people see of it on the dashboards. */
   dashboard?: Dashboard<NoInfer<Input>, NoInfer<Output>>;
 }

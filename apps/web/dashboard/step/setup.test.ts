@@ -86,6 +86,21 @@ test("a separator of blanks is still seen", () => {
   expect(between(", ")).toBe(", ");
 });
 
+test("the rules of a sheet are said in words, one line each", () => {
+  const conditions = [
+    { column: "Total", operator: "greater_than", compareTo: "0" },
+  ];
+  const { "Colour rules": rules } = setup("google-sheets-format", {
+    rules: [
+      { name: "Due", conditions, background: "#fdeab2", bold: true },
+      { rows: "heading", italic: true },
+    ],
+  });
+  expect(rules).toBe(
+    "1. Due · Total > 0 · background #FDEAB2, bold\n2. Heading row · italic",
+  );
+});
+
 test("a schedule is said in words", () => {
   expect(scheduleInWords("0 9 * * *")).toBe("Every day at 09:00");
   expect(scheduleInWords("30 8 * * 1")).toBe("Every Monday at 08:30");
