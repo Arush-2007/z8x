@@ -503,7 +503,7 @@ test("only the step's own account can choose, and each way of failing says why",
       { ...aStep("read", "google-sheets-read", chosen), connectionId: "asha" },
     ],
   });
-  const panel = await openPanel(page, "GOOGLE_SHEETS_READ_1");
+  const panel = await openAndRead(page, "GOOGLE_SHEETS_READ_1");
   const alert = panel.getByRole("alert");
 
   google.person = "carla@example.com";
