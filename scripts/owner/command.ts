@@ -171,8 +171,12 @@ export async function warnAboutPlan(
   );
 }
 
-/** Goes on only after a clear yes. */
-export const confirm = ({ ask }: Terminal): Promise<void> =>
-  ask("Save this? Type yes:", (answer) => {
-    if (answer.toLowerCase() !== "yes") throw new Cancelled();
+/** Goes on only after a clear yes, or another word that the question asks for. */
+export const confirm = (
+  { ask }: Terminal,
+  question = "Save this? Type yes:",
+  word = "yes",
+): Promise<void> =>
+  ask(question, (answer) => {
+    if (answer.toLowerCase() !== word.toLowerCase()) throw new Cancelled();
   });

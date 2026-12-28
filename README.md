@@ -111,6 +111,15 @@ Two commands change the plan of a customer. Both ask one question after another,
 
 Workspaces from before there were plans are on Basic without an end, so they never stop, and they cannot publish a workflow with an AI step. `npm run plan:set` changes that too.
 
+## Deleting a customer
+
+`npm run customer:delete`, or `./manage.sh customer:delete` on the server, deletes a customer who asks for it: the workspace with everything in it, its files, and the sign-ins of its people. It shows what will go, also the payments, so that you can copy them into your own books first. It deletes only after you have typed the whole email address, and nobody can undo it.
+
+If a step is working at that moment, the command waits until it has ended. If something fails on the way, run it again and search for the id or the name of the workspace, because its people are gone by then.
+
+- The backups still hold the customer until they are deleted as well.
+- Connected accounts are deleted here. The customer can also take the permission back at Google, under https://myaccount.google.com/connections.
+
 ## Emails
 
 The worker sends every email through [Resend](https://resend.com). The free plan sends 100 a day and 3,000 a month. To set it up, once, before going live:

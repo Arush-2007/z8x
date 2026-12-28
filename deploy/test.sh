@@ -363,6 +363,14 @@ says "Then: Basic, until 1 February 2099" "$(cat log)"
 printf '%s\n' one@ 1 basic 2000 1 UPI-1 "" yes | ./manage.sh payment:add >log 2>&1 || wrong "$(cat log)"
 same "Both are saved" "$(query z8x "SELECT plan, paid_until > '2099-02-01', (SELECT count(*) FROM payments) FROM workspaces WHERE name = 'Workshop'")" "basic|t|1"
 
+echo "Deleting a customer"
+query z8x "INSERT INTO users (id, name, email, updated_at) VALUES ('two', 'Two', 'two@example.com', now())" >/dev/null
+query z8x "WITH bakery AS (INSERT INTO workspaces (name) VALUES ('Bakery') RETURNING id)
+  INSERT INTO members (workspace_id, user_id) SELECT id, 'two' FROM bakery" >/dev/null
+printf '%s\n' two@ 1 two@example.com | ./manage.sh customer:delete >log 2>&1 || wrong "$(cat log)"
+says "Its id was" "$(cat log)"
+same "Only the others are left" "$(query z8x "SELECT (SELECT string_agg(name, ',' ORDER BY name) FROM workspaces), (SELECT string_agg(id, ',') FROM users)")" "Test,Workshop|one"
+
 echo "Backups"
 fill BACKUP_BUCKET backups
 says "There is no backup yet" "$(./manage.sh status)"

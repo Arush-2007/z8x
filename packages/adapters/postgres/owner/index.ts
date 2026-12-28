@@ -5,6 +5,8 @@ import { Prisma } from "../generated/client";
 import { hasStepOf } from "../has-step";
 import { GRACE } from "../payments";
 
+export * from "./delete-customer";
+
 /**
  * What the owner's commands in `scripts` read and change. These queries see every
  * workspace, so no program that customers reach may use them.
