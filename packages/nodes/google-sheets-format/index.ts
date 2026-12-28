@@ -17,6 +17,7 @@ import {
   tabSettings,
 } from "../shared/google-sheets/settings";
 import {
+  type ColourRule,
   GoogleRefusal,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
@@ -30,7 +31,7 @@ import {
   SHOW_AS,
   type ShowAs,
 } from "./number-formats";
-import { areSame, isOurs, type Rule, ruleFor } from "./rules";
+import { areSame, hasMark, markOf, type Rule, ruleFor } from "./rules";
 
 const colour = (title: string) =>
   z
@@ -324,7 +325,7 @@ const input = z
   );
 
 /**
- * Keeps the rules and the number formats of a tab as the settings say. When they
+ * Keeps its own rules and the number formats of a tab as the settings say. When they
  * are already there, it only looks, so it may stand in a workflow that runs often.
  */
 export default defineNode({
@@ -394,7 +395,11 @@ export default defineNode({
           tools.http,
           connection,
         );
-        const result = await format(spreadsheet, sheetId, rules, numberFormats);
+        const result = await format(spreadsheet, sheetId, {
+          rules,
+          numberFormats,
+          mark: await markOf(tools.stepId),
+        });
         const count = rules.length + numberFormats.length;
         return {
           items: group.map((item) => item.output({ rules: count, result })),
@@ -408,8 +413,11 @@ export default defineNode({
 async function format(
   spreadsheet: Spreadsheet,
   sheetId: number,
-  rules: Rule[],
-  numberFormats: NumberFormatSettings[],
+  {
+    rules,
+    numberFormats,
+    mark,
+  }: { rules: Rule[]; numberFormats: NumberFormatSettings[]; mark: string },
 ): Promise<"changed" | "already there"> {
   const [tab, [heading]] = await Promise.all([
     spreadsheet.colourRules(sheetId),
@@ -426,11 +434,11 @@ async function format(
   if (columns.length === 0 && rules.length + numberFormats.length > 0) {
     throw new PermanentError("The first row of the tab must name the columns");
   }
-  const wanted = rules.map((rule) =>
-    ruleFor(rule, { sheetId, columns, rowCount: tab.rowCount }),
-  );
+  const wanted = rules.map((rule) => ruleFor(rule, { sheetId, columns }, mark));
+  const isOurs = (rule: ColourRule) => hasMark(rule, mark);
   const ours = tab.rules.flatMap((rule, place) => (isOurs(rule) ? place : []));
-  const hasRules = areSame(tab.rules.filter(isOurs), wanted);
+  const now = tab.rules.filter(isOurs);
+  const hasRules = areSame(now, wanted, tab.rowCount);
   const numbers = numberFormatsFor(numberFormats, {
     sheetId,
     columns,
@@ -441,14 +449,14 @@ async function format(
 
   const removed = await spreadsheet.format(sheetId, {
     remove: hasRules ? [] : ours,
-    // Above those that people made, unless somebody has moved ours.
+    // Above those of people and of other steps, unless somebody has moved ours.
     at: ours[0] ?? 0,
     add: hasRules ? [] : wanted,
     numbers: hasNumbers ? [] : numbers,
   });
   if (!removed.every(isOurs)) {
     throw new PermanentError(
-      "Somebody changed the rules of this tab at the same moment, and one of theirs may be gone. Look under “Conditional formatting” in Google Sheets",
+      "Somebody, or another step, changed the rules of this tab at the same moment, and one of theirs may be gone. Look under “Conditional formatting” in Google Sheets",
     );
   }
   return "changed";

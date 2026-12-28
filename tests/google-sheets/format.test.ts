@@ -7,7 +7,7 @@ import {
 import { checkSettings } from "@z8x/core/references";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FakeGoogle } from "./fake-google";
-import { nodeOf, run, SHEET } from "./setup";
+import { nodeOf, run, runAs, SHEET } from "./setup";
 
 const COLUMNS = ["JOB NO.", "NAME", "TOTAL AMOUNT", "PAID AMOUNT", "DISCOUNT"];
 const GREEN = "#B7E1CD";
@@ -53,6 +53,9 @@ const byHand = (background = 1): Json => ({
 
 const format = (...settings: object[]) =>
   run("google-sheets-format", google, ...settings);
+/** The same by another step. */
+const formatAs = (stepId: string, ...settings: object[]) =>
+  runAs(stepId, "google-sheets-format", google, ...settings);
 interface Kept {
   ranges: Record<string, number>[];
   booleanRule: {
@@ -87,15 +90,19 @@ describe("the rules of a tab", () => {
     await format({ rules: [fullyPaid] });
     expect(rulesOf()).toMatchObject([
       {
-        ranges: [{ startRowIndex: 1, endRowIndex: 1000, endColumnIndex: 5 }],
+        ranges: [{ startRowIndex: 1, endColumnIndex: 5 }],
         booleanRule: { condition: { type: "CUSTOM_FORMULA" } },
       },
     ]);
+    // A row that is added below the last one belongs to it at once.
+    expect(rulesOf()[0]?.ranges[0]).not.toHaveProperty("endRowIndex");
     expect(rulesOf()[0]?.booleanRule.format).toHaveProperty("textFormat", {
       bold: true,
     });
     expect(formulas()).toEqual([
-      '=AND(N("Set by Guideboard")=0,COUNTA($A2:$E2)>0,(AND($C2 > 0, $C2 - $D2 <= 0, "[NAME]" <> "")))',
+      expect.stringMatching(
+        /^=AND\(N\("Set by Guideboard, step [0-9a-f]{8}"\)=0,/,
+      ),
     ]);
   });
 
@@ -120,10 +127,9 @@ describe("the rules of a tab", () => {
     expect(rulesOf().map(({ ranges }) => ranges)).toEqual([
       [{ endRowIndex: 1, endColumnIndex: 5 }],
       [
-        { startRowIndex: 1, endRowIndex: 1000, endColumnIndex: 1 },
+        { startRowIndex: 1, endColumnIndex: 1 },
         {
           startRowIndex: 1,
-          endRowIndex: 1000,
           startColumnIndex: 3,
           endColumnIndex: 5,
         },
@@ -177,15 +183,58 @@ describe("the rules of a tab", () => {
     google.tab(SHEET).rows[0] = ["S.NO.", ...COLUMNS];
     expect(await result()).toBe("changed");
     expect(formulas()[0]).toContain("$E2");
-    // The tab has grown below the end of the rule.
+    // The tab has grown, and the rule with it.
     google.tab(SHEET).rowCount = 1200;
+    expect(await result()).toBe("already there");
+    // An end at the last row is as good as none, until the tab grows below it.
+    const [range = {}] = rulesOf()[0]?.ranges ?? [];
+    range.endRowIndex = 1200;
+    expect(await result()).toBe("already there");
+    google.tab(SHEET).rowCount = 1300;
     expect(await result()).toBe("changed");
-    expect(rulesOf()[0]?.ranges[0]?.endRowIndex).toBe(1200);
+    expect(rulesOf()[0]?.ranges[0]).not.toHaveProperty("endRowIndex");
     // Two runs at the same moment have both written them.
     google.tab(SHEET).colourRules.push(...google.tab(SHEET).colourRules);
     expect(await result()).toBe("changed");
     expect(rulesOf()).toHaveLength(1);
     expect(await result()).toBe("already there");
+  });
+
+  test("stay when another step sets its own", async () => {
+    // Copies of a workflow have steps with the same id at the end.
+    const [a, b] = ["workflow-1:step-1", "workflow-2:step-1"];
+    const byStep = { [a]: [fullyPaid], [b]: [paidInPart, fullyPaid] };
+    const result = async (stepId: string, rules = byStep[stepId]) =>
+      (await formatAs(stepId, { rules })).data[0]?.result;
+    google.tab(SHEET).colourRules = [byHand()];
+    expect([await result(a), await result(b)]).toEqual(["changed", "changed"]);
+    const kept = structuredClone(rulesOf());
+    expect(kept).toHaveLength(4);
+    for (const stepId of [a, b, a]) {
+      expect(await result(stepId)).toBe("already there");
+    }
+    expect(rulesOf()).toEqual(kept);
+
+    // One changes, and one takes its rules out. The others stay where they are.
+    expect(await result(b, [paidInPart])).toBe("changed");
+    expect(rulesOf()).toEqual([kept[0], kept[2], kept[3]]);
+    expect(await result(a, [])).toBe("changed");
+    expect(rulesOf()).toEqual([kept[0], kept[3]]);
+  });
+
+  test("from before they named their step belong to the first that finds them", async () => {
+    await format({ rules: [fullyPaid] });
+    const [old] = structuredClone(rulesOf());
+    const value = old?.booleanRule.condition.values?.[0];
+    if (!old || !value) throw new Error("There is no rule");
+    value.userEnteredValue = value.userEnteredValue.replace(/, step \w+/, "");
+    expect(value.userEnteredValue).toContain('"Set by Guideboard"');
+    google.tab(SHEET).colourRules = [old, byHand()] as Json[];
+
+    await format({ rules: [paidInPart] });
+    expect(formulas()).toEqual([expect.stringContaining(", step "), "by hand"]);
+    await formatAs("workflow-1:step-2", { rules: [fullyPaid] });
+    expect(rulesOf()).toHaveLength(3);
   });
 
   test("say so when somebody moved them at the same moment", async () => {
@@ -252,6 +301,24 @@ describe("the number formats of a tab", () => {
     // One that is no longer wanted stays, because a person may want it.
     await format({ rules: [paidInPart] });
     expect(formatsOf(1)).toEqual([null, null, RUPEES, RUPEES]);
+  });
+
+  test("of one step leave the colours of another step in the same tab", async () => {
+    await formatAs("workflow-1:step-1", { rules: [fullyPaid, paidInPart] });
+    const kept = structuredClone(rulesOf());
+    const numbers = { numberFormats: [rupees] };
+    await formatAs("workflow-1:step-2", numbers);
+    expect(rulesOf()).toEqual(kept);
+    expect(formatsOf(1)).toEqual([null, null, RUPEES, RUPEES]);
+    // Neither finds anything to do in the next run.
+    const again = [
+      await formatAs("workflow-1:step-1", { rules: [fullyPaid, paidInPart] }),
+      await formatAs("workflow-1:step-2", numbers),
+    ];
+    expect(again.map(({ data }) => data[0]?.result)).toEqual([
+      "already there",
+      "already there",
+    ]);
   });
 
   test("are written without a look when there is too much to read", async () => {

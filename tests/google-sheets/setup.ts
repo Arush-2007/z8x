@@ -27,7 +27,12 @@ type Done = NodeResult<Record<string, unknown>> & {
 };
 
 /** Runs a Sheets node on some items, as the engine does. */
-export async function run(
+export const run = (type: string, google: FakeGoogle, ...settings: object[]) =>
+  runAs("workflow-1:step-1", type, google, ...settings);
+
+/** The same for one of several steps. */
+export async function runAs(
+  stepId: string,
   type: string,
   google: FakeGoogle,
   ...settings: object[]
@@ -42,7 +47,11 @@ export async function run(
       })),
     ),
     connection,
-    tools: { http: google, timeZone: "Asia/Kolkata" } as unknown as NodeTools,
+    tools: {
+      http: google,
+      stepId,
+      timeZone: "Asia/Kolkata",
+    } as unknown as NodeTools,
     resumed: null,
   })) as Done;
   if (result.outcome) throw new Error("It stopped");

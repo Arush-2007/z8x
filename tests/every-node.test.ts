@@ -259,6 +259,7 @@ async function run(
       code,
       files: { read: notHere, save: notHere },
       memory: { seen: async () => new Set() },
+      stepId: "workflow-1:step-1",
       timeZone: "Asia/Kolkata",
     },
     resumed,
