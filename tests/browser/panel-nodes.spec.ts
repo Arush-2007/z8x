@@ -387,10 +387,8 @@ test("every node can be filled in, saved and opened again", async ({
       expect(saved.settings).toMatchObject(settings);
 
       await openPanel(page, name);
-      // The accounts are read again, and a text in a field may come later.
-      await expect(async () => {
-        expect(await filledIn(panel)).toEqual(seen);
-      }).toPass({ timeout: 5_000 });
+      // The account comes a moment later than the rest.
+      await expect.poll(() => filledIn(panel)).toEqual(seen);
       await save(panel);
       expect(await savedStep(page, id)).toEqual(saved);
     });
