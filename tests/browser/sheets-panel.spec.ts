@@ -1,8 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 import {
   BILLS,
+  clickInPicker,
   FILES,
   googleChoice,
+  inPicker,
   LEADS,
   type PlayedGoogle,
   playGoogle,
@@ -29,16 +31,26 @@ const seen = {
 };
 const chosen = { spreadsheetId: LEADS, sheetId: "0", seen };
 
-const inPicker = (page: Page) =>
-  page.frameLocator('iframe[title="Google Picker"]');
 const spreadsheet = (panel: Locator) =>
   panel.getByRole("button", { name: /^Spreadsheet: / });
 const hasSpreadsheet = (panel: Locator, name: string) =>
   expect(spreadsheet(panel)).toHaveAccessibleName(`Spreadsheet: ${name}`);
 
+/**
+ * Opens a step whose tab was read before. What was saved is on the screen a moment
+ * before the tab is read again, so this waits for that.
+ */
+async function openAndRead(page: Page, name: string): Promise<Locator> {
+  const read = page.waitForResponse("**/api/tables");
+  const panel = await openPanel(page, name);
+  await read;
+  await expect(panel.getByText("3 columns")).toBeVisible();
+  return panel;
+}
+
 async function pickFile(page: Page, panel: Locator, name: string) {
   await spreadsheet(panel).click();
-  await inPicker(page).getByRole("button", { name }).click();
+  await clickInPicker(page, name);
   await hasSpreadsheet(panel, name);
 }
 
@@ -85,7 +97,7 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   await expect(panel).toBeVisible();
   // Google also tells of things that are no answer.
   await search.evaluate('parent.postMessage({ action: "viewUpdated" }, "*")');
-  await inPicker(page).getByRole("button", { name: "Leads 2026" }).click();
+  await clickInPicker(page, "Leads 2026");
   await hasSpreadsheet(panel, "Leads 2026");
   await expect(page.locator(".picker-dialog")).toHaveCount(0);
   await expect(panel.getByText("Choose a spreadsheet")).toBeHidden();
@@ -322,13 +334,10 @@ test("reading the tab takes away only the messages that it mends", async ({
       message: gone,
     })),
   });
-  const read = page.waitForResponse("**/api/tables");
-  const panel = await openPanel(page, "GOOGLE_SHEETS_UPDATE_1");
+  const panel = await openAndRead(page, "GOOGLE_SHEETS_UPDATE_1");
   const under = (message: string) =>
     panel.locator("[data-slot=form-message]").filter({ hasText: message });
-  await read;
   const reload = panel.getByRole("button", { name: "Reload columns" });
-  await expect(reload).toBeEnabled();
   await expect(under(gone)).toHaveCount(2);
 
   // What saving says stays as well, but for the column that is there now.
@@ -519,7 +528,7 @@ test("only the step's own account can choose, and each way of failing says why",
 
   google.person = "asha@example.com";
   await spreadsheet(panel).click();
-  await inPicker(page).getByRole("button", { name: "Cancel" }).click();
+  await clickInPicker(page, "Cancel");
   await expect(spreadsheet(panel)).toBeEnabled();
   await hasSpreadsheet(panel, "Leads 2026");
   // Reading the same again is no change, so nothing asks about saving it.
@@ -592,10 +601,7 @@ test("a tab that could not be read takes no values, and nobody's account", async
   });
   await openPage(page, { steps: [{ ...step, connectionId: "asha" }] });
   // Until then the panel shows what was saved, and does not know the other tabs.
-  const read = page.waitForResponse("**/api/tables");
-  const panel = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
-  await read;
-  await expect(panel.getByText("3 columns")).toBeVisible();
+  const panel = await openAndRead(page, "GOOGLE_SHEETS_ADD_1");
 
   google.files = {};
   google.person = "ben@example.com";
@@ -637,8 +643,7 @@ test("the settings stay when the connection drops while columns are read", async
   const page = await signedIn("offline");
   // It was never saved, so it uses the only account without naming it.
   await setUp(page, aStep("read", "google-sheets-read", chosen));
-  const panel = await openPanel(page, "GOOGLE_SHEETS_READ_1");
-  await expect(panel.getByText("3 columns")).toBeVisible();
+  const panel = await openAndRead(page, "GOOGLE_SHEETS_READ_1");
   const reload = panel.getByRole("button", { name: "Reload columns" });
 
   await page.route("**/api/tables", (route) => route.abort());
@@ -675,14 +680,13 @@ test("closing Google's window reads the columns that it cut off", async ({
 }) => {
   const page = await signedIn("cut-off");
   await setUp(page, aStep("read", "google-sheets-read", chosen));
-  const panel = await openPanel(page, "GOOGLE_SHEETS_READ_1");
-  await expect(panel.getByText("3 columns")).toBeVisible();
+  const panel = await openAndRead(page, "GOOGLE_SHEETS_READ_1");
 
   const letGo = await holdNextRead(page);
   await choose(panel, "Tab", "Old");
   await expect(panel.getByText("Loading columns…")).toBeVisible();
   await spreadsheet(panel).click();
-  await inPicker(page).getByRole("button", { name: "Cancel" }).click();
+  await clickInPicker(page, "Cancel");
   await expect(panel.getByText("3 columns")).toBeVisible();
   letGo();
   await save(panel);
@@ -705,11 +709,7 @@ test("saving waits for the columns of a tab that was just chosen", async ({
   );
   const old = { tab: "Old", columns: ["Name", "Column B", "Name (2)"] };
   const saveAtOnce = async (name: string) => {
-    // What was saved is on the screen before the tab is read for the first time.
-    const firstRead = page.waitForResponse("**/api/tables");
-    const panel = await openPanel(page, name);
-    await firstRead;
-    await expect(panel.getByText("3 columns")).toBeVisible();
+    const panel = await openAndRead(page, name);
     const letGo = await holdNextRead(page);
     await choose(panel, "Tab", "Old");
     await panel.getByRole("button", { name: "Save", exact: true }).click();
