@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { withWords, wordsAsText, wordsIn } from "./words";
+import { isUnfinished, withWords, wordsAsText, wordsIn } from "./words";
 
 test("a text with commas holds several words", () => {
   expect(wordsIn("intern, data science ,,internship, ")).toEqual([
@@ -18,6 +18,15 @@ test("a comma inside a reference ends no word", () => {
     "a",
     "@<FORM_1.responses.Name, fi",
   ]);
+});
+
+test("a reference without its end would take in the words after it", () => {
+  for (const text of ["@<", "at @<FORM_1.na", "@<A.b>@ @<"]) {
+    expect(isUnfinished(text), text).toBe(true);
+  }
+  for (const text of ["", "intern", "a@b", "@<A.b>@", "@<A.b>@, x"]) {
+    expect(isUnfinished(text), text).toBe(false);
+  }
 });
 
 test("no word is added twice", () => {

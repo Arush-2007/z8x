@@ -461,6 +461,24 @@ test("several options are added one by one, and a date gets another format", asy
     "junior",
     "graduate",
   ]);
+  // One that becomes a field takes in none of those after it.
+  await panel.getByRole("button", { name: "junior", exact: true }).click();
+  await value.fill("");
+  await value.pressSequentially("@<");
+  await expect(value).toHaveValue("@<");
+  await expect(words).toHaveCount(4);
+  await value.pressSequentially("web");
+  await value.press("Enter");
+  await panel.getByRole("button", { name: "Update the option" }).click();
+  await expect(words).toHaveText([
+    "intern",
+    "data science",
+    /^@<WEBHOOK_TRIGGER_1/,
+    "graduate",
+  ]);
+  await panel.getByRole("button", { name: /^@<WEBHOOK/ }).click();
+  await value.fill("junior");
+  await panel.getByRole("button", { name: "Update the option" }).click();
   // A field from the picker is one as well, and what is typed is not lost.
   await value.pressSequentially("@<web");
   await value.press("Enter");

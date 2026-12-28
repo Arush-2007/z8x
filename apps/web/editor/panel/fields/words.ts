@@ -5,6 +5,10 @@ const WORD = /(?:@<(?:(?!>@)[\s\S])*(?:>@|$)|[^,])+/g;
 export const wordsIn = (text: string): string[] =>
   (text.match(WORD) ?? []).map((word) => word.trim()).filter(Boolean);
 
+/** Whether a reference in it has no end yet. It would take in every word after it. */
+export const isUnfinished = (text: string): boolean =>
+  wordsIn(`${text},x`).at(-1) !== "x";
+
 export const wordsAsText = (words: string[]): string =>
   words.filter((word) => word.trim() !== "").join(", ");
 

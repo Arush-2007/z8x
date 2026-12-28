@@ -7,7 +7,13 @@ import { cn } from "../../../lib/utils";
 import { ProblemLine } from "../message";
 import { VariableInput } from "../picker/variable-input";
 import type { FieldProps } from "./field-props";
-import { hasWord, withWords, wordsAsText, wordsIn } from "./words";
+import {
+  hasWord,
+  isUnfinished,
+  withWords,
+  wordsAsText,
+  wordsIn,
+} from "./words";
 
 /** With more options than `most`, only the first `few` are shown. */
 const SHOWN = { most: 7, few: 5 };
@@ -21,18 +27,19 @@ export function WordsField({
 }: FieldProps<string>) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [typed, setTyped] = useState("");
-  /** The option that is being changed, and what it was. */
-  const [editing, setEditing] = useState<{ at: number; was: string } | null>(
-    null,
-  );
+  /** The option that is being changed, what it was, and what is saved of it now. */
+  const [editing, setEditing] = useState<{
+    at: number;
+    was: string;
+    saved: string;
+  } | null>(null);
   const [isRepeated, setIsRepeated] = useState(false);
   const [showsAll, setShowsAll] = useState(false);
 
   const all = wordsIn(value);
   const last = typed.trim();
   // Not any more after something else has changed the text.
-  const edited =
-    editing && all[editing.at] === (last || editing.was) ? editing : null;
+  const edited = editing && all[editing.at] === editing.saved ? editing : null;
   // What somebody still types is saved as well, so it is the last of them.
   const isAdding = !edited && last !== "" && all.at(-1) === last;
   const words = isAdding ? all.slice(0, -1) : all;
@@ -54,8 +61,12 @@ export function WordsField({
     if (edited) {
       setIsRepeated(false);
       setTyped(text);
+      // It is saved once it has its end, or it would take in the options after it.
+      if (isUnfinished(text)) return;
       if (parts.length < 2 && !isEnded) {
-        return onChange(wordsAsText(replace(edited, [parts[0] ?? edited.was])));
+        const saved = parts[0] ?? edited.was;
+        setEditing({ ...edited, saved });
+        return onChange(wordsAsText(replace(edited, [saved])));
       }
       setEditing(null);
       return save(withWords([], replace(edited, parts)));
@@ -71,7 +82,7 @@ export function WordsField({
     const parts = wordsIn(draft);
     const others = edited ? replace(edited, []) : words;
     const [only = ""] = parts;
-    if (parts.length === 0) return;
+    if (parts.length === 0 || isUnfinished(draft)) return;
     if (parts.length === 1 && hasWord(others, only)) return setIsRepeated(true);
     setEditing(null);
     setShowsAll(true);
@@ -81,7 +92,7 @@ export function WordsField({
   const edit = (at: number) => {
     const was = words[at] ?? "";
     // Something typed before stays, because it is one of them already.
-    setEditing({ at, was });
+    setEditing({ at, was, saved: was });
     setTyped(was);
     setIsRepeated(false);
     boxRef.current?.querySelector("input")?.focus();
