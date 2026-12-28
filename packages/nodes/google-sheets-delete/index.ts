@@ -3,6 +3,7 @@ import {
   BusyError,
   defineNode,
   type InputItem,
+  NoAnswerError,
   NodeError,
   PermanentError,
   shown,
@@ -220,14 +221,25 @@ async function deleteRows(
       tab.gaps = gapsAround(tab.table, new Set(tab.rows.keys()));
   }
 
-  await spreadsheet.deleteRows(
-    [...tabs.values()].map(({ tab, table, rows, gaps }) => ({
-      sheetId: tab.sheetId,
-      rows: [...rows.keys(), ...gaps].map((index) => index + FIRST_ROW - 1),
-      isAll: rows.size + gaps.length === table.rows.length,
-    })),
-  );
+  const lost = await spreadsheet
+    .deleteRows(
+      [...tabs.values()].map(({ tab, table, rows, gaps }) => ({
+        sheetId: tab.sheetId,
+        rows: [...rows.keys(), ...gaps].map((index) => index + FIRST_ROW - 1),
+        isAll: rows.size + gaps.length === table.rows.length,
+      })),
+    )
+    .then(
+      () => null,
+      (error) => {
+        if (error instanceof NoAnswerError) return error;
+        throw error;
+      },
+    );
   const moved = await movedMeanwhile([...tabs.values()], read);
+  // Without an answer, rows that are gone were deleted. A second try would not find
+  // them, and go on by Not found. It is needed only while they are still there.
+  if (lost && moved.size > 0) throw lost;
 
   const result: Written<Output> = { items: others, changed: [] };
   for (const { tab, table, rows } of tabs.values()) {

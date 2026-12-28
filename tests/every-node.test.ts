@@ -555,7 +555,9 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       });
 
       test("errors keep the kind that tells the engine what to do", async () => {
-        const { settings, answer, fails } = await exampleOf(node);
+        const { settings, answer, fails, lookAfter } = await exampleOf(node);
+        // A node that looks again finds everything as it was before.
+        const [asBefore] = [answer].flat();
         const kindOf = async (running: ReturnType<typeof run>) =>
           failureOf(await errorOf(running), node.sideEffect).kind;
 
@@ -569,10 +571,14 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           run(
             node,
             settings,
-            answering(answer, () => {
-              calls++;
-              throw error;
-            }),
+            answering(
+              answer,
+              () => {
+                calls++;
+                throw error;
+              },
+              lookAfter && asBefore,
+            ),
           );
         const busy = await kindOf(throwing(new BusyError("busy", 1000)));
         if (calls === 0) return; // It calls no app.

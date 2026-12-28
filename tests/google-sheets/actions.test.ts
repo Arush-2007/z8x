@@ -280,6 +280,21 @@ describe("adding rows", () => {
     expect(google.taken()).toEqual(["table", "read"]);
   });
 
+  test("a numbered row goes below the last one, also when the first column is empty", async () => {
+    google.tab(SHEET).rows = [
+      ["", "Name", "No"],
+      ["", "Asha", "1"],
+      ["", "Ravi", "2"],
+    ];
+    const { data } = await add({
+      values: { Name: "Tara" },
+      numbering: [{ column: "No" }],
+    });
+    expect(data[0]?.rowNumber).toBe(4);
+    expect(google.tab(SHEET).rows[0]).toEqual(["", "Name", "No"]);
+    expect(google.tab(SHEET).rows[3]).toEqual(["", "Tara", "3"]);
+  });
+
   test("a tab renamed at the wrong moment is tried again", async () => {
     google.afterwards = ({ what }) => {
       if (what === "read") google.tab(SHEET).title = "Renamed";
@@ -422,8 +437,24 @@ describe("adding rows", () => {
         "Tara",
         "Udo",
       ]);
-      // The tab is read once, although two ways need it.
-      expect(google.taken()).toEqual(["table", "read", "insert", "update"]);
+      // First its names and the end of the table, and then the whole tab.
+      expect(google.taken()).toEqual([
+        "table",
+        "read",
+        "read",
+        "insert",
+        "update",
+      ]);
+    });
+
+    test("one that is too large to read gets its row all the same", async () => {
+      const text = "text ".repeat(1_000);
+      tab().rows = [["Name"], ...Array.from({ length: 2_000 }, () => [text])];
+      tab().rowCount = 2_001;
+      tab().tableRows = 2_001;
+      const { data } = await add({ values: { Name: "Tara" } });
+      expect(data[0]?.rowNumber).toBe(2_002);
+      expect(google.taken()).toEqual(["table", "read", "append"]);
     });
 
     test("one whose rows were all emptied begins again below the names", async () => {
@@ -1255,11 +1286,13 @@ describe("what Google says", () => {
     for (const [type, settings] of [
       ["google-sheets-add", { values }],
       ["google-sheets-update", { conditions, values: { Status: "Called" } }],
-      ["google-sheets-delete", { conditions }],
     ] as const) {
       const { failed } = await run(type, google, settings);
       expect(failed[0]?.error, type).toBeInstanceOf(NoAnswerError);
     }
+    // This one looks again by itself.
+    const { given } = await run("google-sheets-delete", google, { conditions });
+    expect(given[0]?.branch).toBe("deleted");
     expect(google.tab(SHEET).rows).toHaveLength(5);
   });
 
@@ -1467,12 +1500,44 @@ describe("deleting rows", () => {
     expect(google.taken()).toEqual(["read", "delete", "read", "read"]);
   });
 
-  test("a second try finds the row gone, and deletes no other", async () => {
+  test("a lost answer is looked up, and a row that is gone was deleted", async () => {
     google.afterwards = ({ what }) => {
       if (what === "delete") throw new NoAnswerError("No answer");
     };
+    const { given, changed } = await remove(name("Ravi"));
+    expect(given).toMatchObject([
+      {
+        branch: "deleted",
+        data: { rowNumber: 3, row: { Name: "Ravi", Status: "Called" } },
+      },
+    ]);
+    expect(Object.keys(changed)).toHaveLength(1);
+    expect(google.taken()).toEqual(["read", "delete", "read"]);
+    expect(names()).toEqual(["Name", "Asha", "", "Mina"]);
+  });
+
+  test("a request that never arrived is sent again", async () => {
+    google.intercept = ({ what }) => {
+      if (what === "delete") throw new NoAnswerError("No answer");
+      return undefined;
+    };
     const { failed } = await remove(name("Ravi"));
     expect(failed[0]?.error).toBeInstanceOf(NoAnswerError);
+    google.intercept = () => undefined;
+    const { given } = await remove(name("Ravi"));
+    expect(given[0]?.branch).toBe("deleted");
+  });
+
+  test("when nobody can look either, a second try deletes no other row", async () => {
+    google.afterwards = ({ what }) => {
+      if (what !== "delete") return;
+      google.intercept = ({ what }) =>
+        what === "read" ? refusal(403, "No access") : undefined;
+      throw new NoAnswerError("No answer");
+    };
+    const { failed } = await remove(name("Ravi"));
+    expect(failed[0]?.error).toBeInstanceOf(NoAnswerError);
+    google.intercept = () => undefined;
     const { given } = await remove(name("Ravi"));
     expect(given[0]?.branch).toBe("not-found");
     expect(names()).toEqual(["Name", "Asha", "", "Mina"]);

@@ -23,7 +23,7 @@ import {
   GoogleRefusal,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import { asRecord, textOf } from "../shared/google-sheets/table";
+import { asRecord, isBlank, textOf } from "../shared/google-sheets/table";
 import { asShown, placeIn } from "./place";
 import { type Item, input, type Output, output, rowOf } from "./row";
 
@@ -91,21 +91,27 @@ async function addTo(
   if (!found) throw noSuchTab();
   const { tableRows } = found;
   const isNumbered = items.some(({ input }) => input.numbering.length > 0);
-  // Otherwise Google finds the bottom by itself, so nobody has to read the tab.
-  // No wait comes between this reading and the writing, or another run could take
-  // the same number.
-  const table =
-    tableRows !== null || isNumbered
-      ? (await tablesOf([tab], connection, tools.http))(tab)
-      : null;
-  // Google would put the rows below the empty ones that the table ends with,
-  // where nobody looks for them.
-  if (table && tableRows && table.rows.length + 1 < tableRows) {
+  const readAll = async () =>
+    (await tablesOf([tab], connection, tools.http))(tab);
+  // Otherwise Google finds the bottom by itself, so nobody has to read the tab,
+  // which may hold more than a step can read. No wait comes between this reading
+  // and the writing, or another run could take the same number.
+  let table = isNumbered ? await readAll() : null;
+  const names = table ? null : await readNames(spreadsheet, sheetId, tableRows);
+  if (names?.endsEmpty) table = await readAll();
+  if (
+    table &&
+    // Google would put the rows below the empty ones that the table ends with,
+    // where nobody looks for them.
+    (table.rows.length + 1 < (tableRows ?? 0) ||
+      // It looks for the bottom in the first column, which may hold nothing when it
+      // has no name. For a column that is really called so, both ways are right.
+      table.columns[0] === `Column ${letterOf(0)}`)
+  ) {
     return placeIn(tab, items, connection, tools, table);
   }
-  const { title, columns } = table
-    ? { title: found.title, columns: table.columns }
-    : await readNames(spreadsheet, sheetId);
+  const title = names?.title ?? found.title;
+  const columns = table?.columns ?? names?.columns ?? [];
   const failed: FailedItem[] = [];
   const ready: { item: Item; row: (string | null)[] }[] = [];
   const rows = [...(table?.rows ?? [])];
@@ -170,10 +176,23 @@ async function addTo(
   };
 }
 
-/** The names of the columns, and the name that the tab has at this moment. */
-async function readNames(spreadsheet: Spreadsheet, sheetId: number) {
-  const [names] = await spreadsheet
-    .read([{ sheetId, startRowIndex: 0, endRowIndex: 1 }])
+/**
+ * The names of the columns, the name that the tab has at this moment, and whether
+ * its table ends with an empty row.
+ */
+async function readNames(
+  spreadsheet: Spreadsheet,
+  sheetId: number,
+  tableRows: number | null,
+) {
+  const hasRows = tableRows !== null && tableRows > 1;
+  const [names, last] = await spreadsheet
+    .read([
+      { sheetId, startRowIndex: 0, endRowIndex: 1 },
+      ...(hasRows
+        ? [{ sheetId, startRowIndex: tableRows - 1, endRowIndex: tableRows }]
+        : []),
+    ])
     .catch((error) => {
       throw error instanceof GoogleRefusal && error.status === 400
         ? noSuchTab()
@@ -188,5 +207,9 @@ async function readNames(spreadsheet: Spreadsheet, sheetId: number) {
       `Cell A1 of the tab “${title}” is empty. The first row must name the columns, beginning in column A`,
     );
   }
-  return { title, columns: columnsOf(firstRow) };
+  const columns = columnsOf(firstRow);
+  const [lastRow = []] = last?.values ?? [];
+  const endsEmpty =
+    hasRows && isBlank(columns.map((_, index) => textOf(lastRow[index])));
+  return { title, columns, endsEmpty };
 }
