@@ -379,7 +379,8 @@ test("every node can be filled in, saved and opened again", async ({
       expect(saved.settings).toMatchObject(settings);
 
       await openPanel(page, name);
-      expect(await filledIn(panel)).toEqual(seen);
+      // The account comes a moment later than the rest.
+      await expect.poll(() => filledIn(panel)).toEqual(seen);
       await save(panel);
       expect(await savedStep(page, id)).toEqual(saved);
     });
