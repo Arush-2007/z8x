@@ -4,12 +4,13 @@ import {
   BusyError,
   NoAnswerError,
   PermanentError,
+  SignInExpiredError,
   TemporaryError,
 } from "@z8x/core/node-format";
 import { checkSettings } from "@z8x/core/references";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { FakeGoogle, refusal } from "./fake-google";
-import { nodeOf, run, SHEET } from "./setup";
+import { halfway, nodeOf, run, runWith, SHEET } from "./setup";
 
 let google: FakeGoogle;
 beforeEach(() => {
@@ -276,6 +277,530 @@ describe("adding rows", () => {
     const { failed, changed } = await add({ values: { Name: "Tara" } });
     expect(failed[0]?.error.message).toContain("put the row at X9");
     expect(changed).toEqual({ "0:9:23": "Tara" });
+  });
+});
+
+describe("adding rows under a group", () => {
+  const add = (...settings: object[]) =>
+    run("google-sheets-add", google, ...settings);
+  const visit = (vehicle: string, job: string, more: object = {}) => ({
+    position: "under-group",
+    conditions: [where("Vehicle", "equals", vehicle)],
+    emptyRowAbove: true,
+    values: { Job: job, Vehicle: vehicle },
+    ...more,
+  });
+  const shown = () =>
+    google.tab(SHEET).rows.map((row) => row.join(" ").trimEnd());
+  beforeEach(() => {
+    google.put(SHEET, {
+      title: "Private",
+      rows: [
+        ["Job", "Vehicle", "Paid"],
+        ["1", "RJ01", "50"],
+        ["3", "RJ01", "20"],
+        ["", "TOTAL - RJ01", "70"],
+        [],
+        ["2", "RJ02", ""],
+        ["", "TOTAL - RJ02", ""],
+      ],
+    });
+  });
+
+  test("a row goes directly below the last one that fits", async () => {
+    const { data, changed } = await add(visit("RJ01", "4"));
+    expect(google.taken()).toEqual(["read", "insert", "update"]);
+    expect(data).toEqual([
+      { rowNumber: 4, row: { Job: "4", Vehicle: "RJ01", Paid: "" } },
+    ]);
+    expect(changed).toEqual({ "0:4:0": "4", "0:4:1": "RJ01" });
+    expect(shown()).toEqual([
+      "Job Vehicle Paid",
+      "1 RJ01 50",
+      "3 RJ01 20",
+      "4 RJ01",
+      " TOTAL - RJ01 70",
+      "",
+      "2 RJ02",
+      " TOTAL - RJ02",
+    ]);
+  });
+
+  test("it goes to the bottom when none fits, also when the value is missing", async () => {
+    const { data } = await add(
+      visit("RJ03", "4"),
+      visit("", "5"),
+      visit("", "6", { emptyRowAbove: false }),
+    );
+    expect(data.map(({ rowNumber }) => rowNumber)).toEqual([9, 11, 12]);
+    expect(shown().slice(6)).toEqual([
+      " TOTAL - RJ02",
+      "",
+      "4 RJ03",
+      "",
+      "5",
+      "6",
+    ]);
+  });
+
+  test("rows of one step can join each other, and stay in their order", async () => {
+    const { given } = await add(
+      visit("RJ03", "4"),
+      visit("RJ01", "5"),
+      visit("RJ03", "6"),
+      visit("RJ02", "7"),
+      visit("RJ01", "8"),
+    );
+    expect(google.taken()).toEqual(["read", "insert", "update"]);
+    expect(
+      Object.fromEntries(
+        given.map(({ from, data }) => [from[0], data.rowNumber]),
+      ),
+    ).toEqual({ 0: 12, 1: 4, 2: 13, 3: 9, 4: 5 });
+    expect(shown().slice(1)).toEqual([
+      "1 RJ01 50",
+      "3 RJ01 20",
+      "5 RJ01",
+      "8 RJ01",
+      " TOTAL - RJ01 70",
+      "",
+      "2 RJ02",
+      "7 RJ02",
+      " TOTAL - RJ02",
+      "",
+      "4 RJ03",
+      "6 RJ03",
+    ]);
+  });
+
+  test("a group takes the look of the row above, and a new one does not", async () => {
+    await add(visit("RJ01", "4"), visit("RJ03", "5"));
+    const { body } = google.calls[1]?.request ?? {};
+    const { requests } = body as {
+      requests: { insertDimension?: { inheritFromBefore: boolean } }[];
+    };
+    expect(
+      requests.flatMap(({ insertDimension }) =>
+        insertDimension ? [insertDimension.inheritFromBefore] : [],
+      ),
+    ).toEqual([true, false, false]);
+  });
+
+  test("the bottom can have an empty row above too, but not below the names", async () => {
+    const values = { Job: "4" };
+    const { data } = await add({ emptyRowAbove: true, values });
+    expect(data[0]?.rowNumber).toBe(9);
+    google.tab(SHEET).rows.splice(1);
+    const { data: first } = await add({ emptyRowAbove: true, values });
+    expect(first[0]?.rowNumber).toBe(2);
+  });
+
+  test("a tab without any row left gets one more", async () => {
+    google.tab(SHEET).rowCount = 7;
+    await add(visit("RJ03", "4"));
+    expect(shown().slice(7)).toEqual(["", "4 RJ03"]);
+  });
+
+  test("a group needs a condition, and the bottom none", () => {
+    const problems = (settings: object) =>
+      checkSettings(nodeOf("google-sheets-add"), {
+        spreadsheetId: SHEET,
+        sheetId: "0",
+        values: { Job: "1" },
+        ...settings,
+      } as JsonObject).map(({ setting }) => setting);
+    expect(problems({})).toEqual([]);
+    expect(problems({ position: "under-group" })).toEqual(["conditions"]);
+    expect(problems({ position: "under-group", conditions: [] })).toEqual([
+      "conditions",
+    ]);
+  });
+
+  test("an item that cannot be added harms no other", async () => {
+    const { data, failed } = await add(
+      visit("RJ01", "4"),
+      visit("RJ01", "5", { conditions: [where("City", "is_empty")] }),
+      visit("RJ01", "6", { values: { Job: " " } }),
+    );
+    expect(data).toHaveLength(1);
+    expect(failed.map(({ from }) => from[0])).toEqual([1, 2]);
+  });
+
+  test("a formula stays a text, also in a new row", async () => {
+    const { data } = await add(visit("RJ01", "=1+1"));
+    expect(data[0]?.row).toMatchObject({ Job: "=1+1" });
+  });
+
+  test("rows that move while the step writes are reported", async () => {
+    const { rows } = google.tab(SHEET);
+    const before = structuredClone(rows);
+    const moves: Record<string, () => unknown> = {
+      "a new row at the top": () => rows.splice(1, 0, ["9", "RJ09", "5"]),
+      "a new row just above": () => rows.splice(2, 0, ["9", "RJ09", "5"]),
+      "a row that was deleted": () => rows.splice(1, 1),
+    };
+    for (const [move, happen] of Object.entries(moves)) {
+      rows.splice(0, rows.length, ...structuredClone(before));
+      google.afterwards = ({ what }) => {
+        if (what === "insert") happen();
+      };
+      const { failed } = await add(visit("RJ01", "4"));
+      expect(failed[0]?.error.message, move).toContain(
+        "Rows seem to have moved",
+      );
+    }
+  });
+
+  test("a formula that changes in the row above is no sign of a row that moved", async () => {
+    google.afterwards = ({ what }) => {
+      const row = google.tab(SHEET).rows[2];
+      if (what === "insert" && row) row[2] = "21";
+    };
+    const { data } = await add(visit("RJ01", "4"));
+    expect(data[0]?.rowNumber).toBe(4);
+    expect(google.taken()).toEqual(["read", "insert", "update", "read"]);
+  });
+
+  describe("when the second request has to wait", () => {
+    /** Refuses it so many times, as our own limit does. */
+    const refuse = (times: number, meanwhile = () => {}) => {
+      let left = times;
+      google.intercept = ({ what }) => {
+        if (what !== "update" || left === 0) return undefined;
+        left -= 1;
+        meanwhile();
+        throw new BusyError("60 writes a minute", 1);
+      };
+    };
+
+    test("the step waits and fills the same rows", async () => {
+      refuse(2);
+      const { data, failed } = await add(
+        visit("RJ01", "4"),
+        visit("RJ03", "5"),
+      );
+      expect(failed).toEqual([]);
+      expect(data.map(({ rowNumber }) => rowNumber)).toEqual([4, 10]);
+      expect(google.taken()).toEqual([
+        ...["read", "insert", "update"],
+        ...["read", "update"],
+        ...["read", "update"],
+      ]);
+      expect(shown().slice(1)).toEqual([
+        "1 RJ01 50",
+        "3 RJ01 20",
+        "4 RJ01",
+        " TOTAL - RJ01 70",
+        "",
+        "2 RJ02",
+        " TOTAL - RJ02",
+        "",
+        "5 RJ03",
+      ]);
+    });
+
+    test("it waits as long as Google asks", async () => {
+      vi.useFakeTimers();
+      try {
+        let isBusy = true;
+        google.intercept = ({ what }) =>
+          what === "update" && isBusy
+            ? refusal(403, "Slow down", "rateLimitExceeded")
+            : undefined;
+        const adding = add(visit("RJ01", "4"));
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(google.taken()).toEqual(["read", "insert", "update"]);
+        isBusy = false;
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect((await adding).data[0]?.rowNumber).toBe(4);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("it tries the same rows again when Google could not be reached", async () => {
+      vi.useFakeTimers();
+      try {
+        // First the writing, and then the look whether the rows have moved.
+        const lost = ["update", "read"];
+        google.intercept = ({ what }) => {
+          if (google.calls.length < 3 || what !== lost[0]) return undefined;
+          lost.shift();
+          throw new TemporaryError("Google could not be reached");
+        };
+        const adding = add(visit("RJ01", "4"));
+        await vi.advanceTimersByTimeAsync(2_000 + 4_000);
+        const { data, failed } = await adding;
+        expect(failed).toEqual([]);
+        expect(data[0]?.rowNumber).toBe(4);
+        expect(google.taken()).toEqual([
+          ...["read", "insert", "update"],
+          "read",
+          ...["read", "update"],
+        ]);
+        expect(shown().filter((row) => row === "")).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("after some tries it fails, and says which rows are empty", async () => {
+      refuse(Number.POSITIVE_INFINITY);
+      const { failed } = await add(visit("RJ01", "4"));
+      // Not a failure that is tried again, or the row would go in twice.
+      expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+      expect(failed[0]?.error.message).toContain(
+        "already put in row 4, and it is still empty. Delete it",
+      );
+      const asked = google.taken();
+      expect(asked.filter((what) => what === "insert")).toHaveLength(1);
+      expect(asked.filter((what) => what === "update")).toHaveLength(5);
+    });
+
+    test("it writes over no row that moved there while it waited", async () => {
+      const { rows } = google.tab(SHEET);
+      const before = structuredClone(rows);
+      const moves: Record<string, () => unknown> = {
+        "a new row at the top": () => rows.splice(1, 0, ["9", "RJ09", "5"]),
+        "a new row just above": () => rows.splice(3, 0, ["9", "RJ09", "5"]),
+        "a row that was deleted": () => rows.splice(1, 1),
+        "somebody filled it": () => rows.splice(3, 1, ["9", "RJ09", "5"]),
+        "a new column": () => {
+          for (const row of rows) row.unshift("");
+          rows[0]?.splice(0, 1, "Date");
+        },
+      };
+      for (const [move, happen] of Object.entries(moves)) {
+        rows.splice(0, rows.length, ...structuredClone(before));
+        refuse(1, happen);
+        const { failed } = await add(visit("RJ01", "4"));
+        expect(failed[0]?.error, move).toBeInstanceOf(PermanentError);
+        expect(failed[0]?.error.message, move).toContain("Rows moved while");
+        expect(google.taken(), move).not.toContain("append");
+        expect(shown().join(), move).not.toContain("4 RJ01");
+      }
+    });
+  });
+
+  describe("when the login ends before the rows are filled", () => {
+    /** Ends the login as soon as this is asked for, once the rows are there. */
+    const endAt = (...asked: string[]) => {
+      google.intercept = ({ what }) => {
+        const isHalfway = google.calls.some(({ what }) => what === "insert");
+        if (!isHalfway || what !== asked[0]) return undefined;
+        asked.shift();
+        google.token = `token after ${asked.length} more`;
+        return undefined;
+      };
+    };
+    const newToken = () => google.token ?? "";
+    const renewing = (
+      renewLogin: (tries: number) => string | Promise<string>,
+    ) => {
+      let tries = 0;
+      return {
+        tries: () => tries,
+        add: (...settings: object[]) =>
+          runWith(
+            {
+              halfway: {
+                ...halfway(google),
+                renewLogin: async () => {
+                  tries += 1;
+                  const access_token = await renewLogin(tries);
+                  return { id: "1", app: "google", secrets: { access_token } };
+                },
+              },
+            },
+            "google-sheets-add",
+            google,
+            ...settings,
+          ),
+      };
+    };
+
+    test("the step renews it and fills the same rows", async () => {
+      const { add, tries } = renewing(newToken);
+      endAt("update");
+      const { data, failed } = await add(
+        visit("RJ01", "4"),
+        visit("RJ03", "5"),
+      );
+      expect(failed).toEqual([]);
+      expect(data.map(({ rowNumber }) => rowNumber)).toEqual([4, 10]);
+      expect(tries()).toBe(1);
+      expect(google.taken()).toEqual([
+        ...["read", "insert", "update"],
+        ...["read", "update"],
+      ]);
+      expect(shown().slice(1)).toEqual([
+        "1 RJ01 50",
+        "3 RJ01 20",
+        "4 RJ01",
+        " TOTAL - RJ01 70",
+        "",
+        "2 RJ02",
+        " TOTAL - RJ02",
+        "",
+        "5 RJ03",
+      ]);
+    });
+
+    test("two tabs of one step are both filled", async () => {
+      const [first, second] = [0, 77].map((sheetId) => ({
+        sheetId,
+        title: `Tab ${sheetId}`,
+        rows: structuredClone(google.tab(SHEET).rows),
+      }));
+      google.put(SHEET, first ?? {}, second ?? {});
+      const { add } = renewing(newToken);
+      let inserted = 0;
+      google.afterwards = ({ what }) => {
+        if (what === "insert") inserted += 1;
+        if (inserted === 2) google.token = "new token";
+      };
+      const { data, failed } = await add(
+        visit("RJ01", "4"),
+        visit("RJ01", "5", { sheetId: 77 }),
+      );
+      expect(failed).toEqual([]);
+      expect(data.map(({ rowNumber }) => rowNumber)).toEqual([4, 4]);
+      expect(inserted).toBe(2);
+      for (const [sheetId, job] of [
+        [0, "4"],
+        [77, "5"],
+      ] as const) {
+        const { rows } = google.tab(SHEET, sheetId);
+        expect(rows).toHaveLength(8);
+        expect(rows[3]?.slice(0, 2)).toEqual([job, "RJ01"]);
+      }
+    });
+
+    test("it can also end while the step waits and looks again", async () => {
+      const { add, tries } = renewing(newToken);
+      endAt("read");
+      const { intercept } = google;
+      let isBusy = true;
+      google.intercept = (call) => {
+        if (call.what !== "update" || !isBusy) return intercept(call);
+        isBusy = false;
+        throw new BusyError("60 writes a minute", 1);
+      };
+      const { data, failed } = await add(visit("RJ01", "4"));
+      expect(failed).toEqual([]);
+      expect(data[0]?.rowNumber).toBe(4);
+      expect(tries()).toBe(1);
+      expect(google.taken()).toEqual([
+        ...["read", "insert", "update"],
+        "read",
+        ...["read", "update"],
+      ]);
+    });
+
+    test("the look after the writing uses the new login too", async () => {
+      const { add } = renewing(newToken);
+      endAt("update");
+      // The formula changes in the row above, so the step looks where it is now.
+      google.afterwards = ({ what }) => {
+        const row = google.tab(SHEET).rows[2];
+        if (what === "read" && google.calls.length > 1 && row) row[2] = "21";
+      };
+      const { data, failed } = await add(visit("RJ01", "4"));
+      expect(failed).toEqual([]);
+      expect(data[0]?.rowNumber).toBe(4);
+    });
+
+    test("a row that somebody moved meanwhile is not written over", async () => {
+      const { add } = renewing(() => {
+        google.tab(SHEET).rows.splice(1, 0, ["9", "RJ09", "5"]);
+        return newToken();
+      });
+      endAt("update");
+      const { failed } = await add(visit("RJ01", "4"));
+      expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+      expect(failed[0]?.error.message).toContain("Rows moved while");
+      expect(shown().join()).not.toContain("4 RJ01");
+    });
+
+    test("it tries the renewal again when that could not be reached", async () => {
+      vi.useFakeTimers();
+      try {
+        const { add, tries } = renewing((n) => {
+          if (n === 1) throw new TemporaryError("Google answered 503");
+          return newToken();
+        });
+        endAt("update");
+        const adding = add(visit("RJ01", "4"));
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect((await adding).data[0]?.rowNumber).toBe(4);
+        expect(tries()).toBe(2);
+        expect(google.taken()).toEqual([
+          ...["read", "insert", "update"],
+          ...["read", "update"],
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("it fails for good and names the empty row when Google refuses", async () => {
+      const refusals: [string, () => string][] = [
+        [
+          "Connect it again in Credentials. This step has",
+          () => {
+            throw new SignInExpiredError(
+              "Google no longer accepts this login. Connect it again in Credentials.",
+            );
+          },
+        ],
+        // It gives a new one, and does not take it either.
+        ["did not accept the login. This step has", () => "another"],
+      ];
+      for (const [reason, renew] of refusals) {
+        google.token = null;
+        const { add, tries } = renewing(renew);
+        endAt("update");
+        const { failed } = await add(visit("RJ01", "4"));
+        // Not a login that the engine renews, or the row would go in twice.
+        expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+        expect(failed[0]?.error.message).toContain(reason);
+        expect(failed[0]?.error.message).toContain(
+          "already put in row 4, and it is still empty. Delete it",
+        );
+        expect(tries()).toBe(1);
+        const asked = google.taken();
+        expect(asked.filter((what) => what === "insert")).toHaveLength(1);
+        expect(shown().join()).not.toContain("4 RJ01");
+        google.tab(SHEET).rows.splice(3, 1);
+      }
+    });
+
+    test("one that ended before the first request is left to the engine", async () => {
+      const { add, tries } = renewing(newToken);
+      google.token = "another";
+      const { failed } = await add(visit("RJ01", "4"));
+      expect(failed[0]?.error).toBeInstanceOf(SignInExpiredError);
+      expect(tries()).toBe(0);
+      expect(google.taken()).toEqual(["read"]);
+    });
+  });
+
+  test("a refusal is not tried again, and the message names the empty row", async () => {
+    google.intercept = ({ what }) =>
+      what === "update" ? refusal(403, "Protected", "forbidden") : undefined;
+    const { failed } = await add(visit("RJ01", "4"));
+    expect(failed[0]?.error).toBeInstanceOf(PermanentError);
+    expect(failed[0]?.error.message).toContain("already put in row 4");
+    expect(google.taken()).toEqual(["read", "insert", "update"]);
+  });
+
+  test("a lost answer leaves a doubt", async () => {
+    for (const at of ["insert", "update"]) {
+      google.intercept = ({ what }) =>
+        what === at ? refusal(503, "Unavailable") : undefined;
+      const { failed } = await add(visit("RJ01", "4"));
+      expect(failed[0]?.error, at).toBeInstanceOf(NoAnswerError);
+    }
   });
 });
 
@@ -571,6 +1096,11 @@ test("a column that was gone when somebody last looked is reported by its place"
   expect(problemsOf("google-sheets-add", { values })).toEqual([
     "values.Mobile",
   ]);
+  const inGroup = { values: { Name: "Asha" }, conditions: mobile };
+  expect(
+    problemsOf("google-sheets-add", { ...inGroup, position: "under-group" }),
+  ).toEqual(["conditions.0.column"]);
+  expect(problemsOf("google-sheets-add", inGroup)).toEqual([]);
   expect(problemsOf("google-sheets-find", { conditions: mobile })).toEqual([
     "conditions.0.column",
   ]);

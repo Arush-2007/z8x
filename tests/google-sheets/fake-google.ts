@@ -1,5 +1,5 @@
 import type { HttpRequest, HttpResponse, Json } from "@z8x/core/contracts";
-import { AnswerTooLargeError } from "@z8x/core/node-format";
+import { AnswerTooLargeError, SignInExpiredError } from "@z8x/core/node-format";
 
 interface Tab {
   sheetId: number;
@@ -19,7 +19,7 @@ interface GridRange {
 }
 
 export interface Call {
-  /** Such as `read`, `tabs`, `append` or `update`. */
+  /** Such as `read`, `tabs`, `append`, `insert` or `update`. */
   what: string;
   request: HttpRequest;
 }
@@ -28,11 +28,13 @@ const MOST_BYTES = 5 * 1024 * 1024;
 
 /**
  * Stands in for the Google Sheets API, as Google's documentation describes the
- * four requests that our nodes make. What nobody could check without a real
+ * five requests that our nodes make. What nobody could check without a real
  * account: the texts of refusals, and exactly where `append` finds a table.
  */
 export class FakeGoogle {
   readonly calls: Call[] = [];
+  /** The only access token that it takes. Any one, until a test ends a login. */
+  token: string | null = null;
   /** Answers instead of Google, or takes its time. */
   intercept: (
     call: Call,
@@ -82,11 +84,16 @@ export class FakeGoogle {
           "": "tabs",
           "/values:batchGetByDataFilter": "read",
           "/values:batchUpdateByDataFilter": "update",
+          ":batchUpdate": "insert",
         }[path] ?? path);
     const call = { what, request };
     this.calls.push(call);
     const other = await this.intercept(call);
     if (other) return other;
+    const { Authorization } = request.headers ?? {};
+    if (this.token !== null && Authorization !== `Bearer ${this.token}`) {
+      throw new SignInExpiredError("Google did not accept the login");
+    }
 
     const tabs = this.spreadsheets.get(id);
     if (!tabs) return refusal(404, "Requested entity was not found.");
@@ -181,11 +188,16 @@ export class FakeGoogle {
         const { sheetId, startRowIndex = 0 } = gridRange;
         const tab = tabs.find((tab) => tab.sheetId === sheetId);
         if (!tab) return refusal(400, `No grid with id: ${sheetId}`);
-        const row = tab.rows[startRowIndex] ?? [];
-        for (const [column, cell] of (values[0] ?? []).entries()) {
-          if (cell !== null) row[column] = entered(cell);
+        if (startRowIndex + values.length > tab.rowCount) {
+          return refusal(400, "Range exceeds grid limits.");
         }
-        tab.rows[startRowIndex] = Array.from(row, (cell) => cell ?? "");
+        for (const [n, cells] of values.entries()) {
+          const row = tab.rows[startRowIndex + n] ?? [];
+          for (const [column, cell] of cells.entries()) {
+            if (cell !== null) row[column] = entered(cell);
+          }
+          tab.rows[startRowIndex + n] = Array.from(row, (cell) => cell ?? "");
+        }
         // Google does not say whether a later part shows in the answer to an
         // earlier one, so nothing may depend on that.
         responses.push({
@@ -195,6 +207,33 @@ export class FakeGoogle {
         });
       }
       return ok({ responses });
+    }
+    if (what === "insert") {
+      const requests = body.requests as {
+        appendDimension?: { sheetId: number; length: number };
+        insertDimension?: {
+          range: { sheetId: number; startIndex: number; endIndex: number };
+        };
+      }[];
+      for (const { appendDimension, insertDimension } of requests) {
+        const { sheetId } = appendDimension ?? insertDimension?.range ?? {};
+        const tab = tabs.find((tab) => tab.sheetId === sheetId);
+        if (!tab) return refusal(400, `No grid with id: ${sheetId}`);
+        if (appendDimension) tab.rowCount += appendDimension.length;
+        if (!insertDimension) continue;
+        const { startIndex, endIndex } = insertDimension.range;
+        if (startIndex >= tab.rowCount) {
+          return refusal(400, "range.startIndex must be less than the grid");
+        }
+        const count = endIndex - startIndex;
+        const empty = Array.from({ length: count }, (): string[] => []);
+        // Below the last row that is filled, it changes nothing that shows.
+        if (startIndex < tab.rows.length) {
+          tab.rows.splice(startIndex, 0, ...empty);
+        }
+        tab.rowCount += count;
+      }
+      return ok({ replies: requests.map(() => ({})) });
     }
     throw new Error(`The stand-in for Google does not know ${path}`);
   }
