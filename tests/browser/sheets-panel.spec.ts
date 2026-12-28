@@ -704,23 +704,26 @@ test("saving waits for the columns of a tab that was just chosen", async ({
     aStep("add", "google-sheets-add", { ...chosen, values: { Status: "New" } }),
   );
   const old = { tab: "Old", columns: ["Name", "Column B", "Name (2)"] };
-  const saveAtOnce = async (panel: Locator) => {
+  const saveAtOnce = async (name: string) => {
+    // What was saved is on the screen before the tab is read for the first time.
+    const firstRead = page.waitForResponse("**/api/tables");
+    const panel = await openPanel(page, name);
+    await firstRead;
     await expect(panel.getByText("3 columns")).toBeVisible();
     const letGo = await holdNextRead(page);
     await choose(panel, "Tab", "Old");
     await panel.getByRole("button", { name: "Save", exact: true }).click();
     await expect(panel.getByText("Loading columns…")).toBeVisible();
     letGo();
+    return panel;
   };
 
-  const read = await openPanel(page, "GOOGLE_SHEETS_READ_1");
-  await saveAtOnce(read);
+  const read = await saveAtOnce("GOOGLE_SHEETS_READ_1");
   await expect(read).toBeHidden();
   expect((await savedStep(page, "read")).settings).toMatchObject({ seen: old });
 
   // A step that cannot be saved has the columns too, so it can be put right.
-  const add = await openPanel(page, "GOOGLE_SHEETS_ADD_1");
-  await saveAtOnce(add);
+  const add = await saveAtOnce("GOOGLE_SHEETS_ADD_1");
   await expect(add.getByText("3 columns")).toBeVisible();
   await expect(
     add.getByText("“Status” is missing from this tab."),
