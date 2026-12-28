@@ -1,6 +1,11 @@
 import type { Json, JsonObject } from "@z8x/core/contracts";
 import type { DescribedSchema, Field, ShowWhen } from "@z8x/core/node-format";
-import { asText, withStepIds, withStepNames } from "@z8x/core/references";
+import {
+  asText,
+  type DraftProblem,
+  withStepIds,
+  withStepNames,
+} from "@z8x/core/references";
 
 import { isDateValue } from "./fields/date-text";
 import { wordsIn } from "./fields/words";
@@ -48,6 +53,8 @@ export interface Setting {
 export interface FormProblem {
   setting: string | null;
   message: string;
+  /** What it is about, where that decides how long it stays. */
+  kind?: DraftProblem["kind"] | "question";
 }
 
 type Translate = (text: string) => string;

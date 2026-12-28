@@ -15,8 +15,8 @@ import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
 import { type Form, type ListItem, newItem, placeIn } from "../form";
 import { usePanel } from "../panel-context";
-import { renamesIn, withNewNames } from "../sheet/follow-columns";
 import { useSheet } from "../sheet/sheet-context";
+import { withLaterAnswers } from "../sheet/use-renames";
 import { ItemPage } from "./item-page";
 import { AddButton, EmptyList, ListHeader } from "./list-header";
 import { capitalized } from "./summary";
@@ -39,7 +39,7 @@ interface Opened {
   key: string;
   /** Null for a new one. */
   before: Form | null;
-  seen: ReturnType<typeof useSheet>["seen"];
+  renames: ReturnType<typeof useSheet>["renames"];
 }
 
 /**
@@ -90,7 +90,7 @@ export function ItemPages({
   className?: string;
 }) {
   const { page, problems } = usePanel();
-  const { seen } = useSheet();
+  const { renames } = useSheet();
   const [opened, setOpened] = useState<Opened | null>(null);
   /** For people who do not see that an item has moved. */
   const [said, setSaid] = useState("");
@@ -159,13 +159,13 @@ export function ItemPages({
 
   const open = ({ key, form }: ListItem) => {
     setIsUnfolded(true);
-    setOpened({ key, before: form, seen });
+    setOpened({ key, before: form, renames });
   };
   const add = () => {
     const item = newItem(schema, field);
     setIsUnfolded(true);
     onChange([...value, item]);
-    setOpened({ key: item.key, before: null, seen });
+    setOpened({ key: item.key, before: null, renames });
   };
   const close = () => {
     // After a new one, people often add another.
@@ -173,15 +173,13 @@ export function ItemPages({
     setOpened(null);
   };
   const cancel = () => {
-    const { key, before, seen: seenBefore } = opened ?? {};
-    // The columns may have been read since, with new names.
-    const renames = renamesIn(seenBefore ?? null, seen);
+    const { key, before, renames: last = [] } = opened ?? {};
     onChange(
       value.flatMap((one) =>
         one.key !== key
           ? one
           : before
-            ? { ...one, form: withNewNames(items, before, renames) }
+            ? { ...one, form: withLaterAnswers(items, before, last, renames) }
             : [],
       ),
     );

@@ -14,7 +14,7 @@ import type {
   ShownLogin,
 } from "../../apps/web/credentials/shown-logins";
 import { problemsWith } from "../../apps/web/editor/panel/check";
-import { LEADS, playGoogle } from "./google-page";
+import { clickInPicker, LEADS, playGoogle } from "./google-page";
 import {
   aStep,
   choose,
@@ -28,11 +28,7 @@ import { expect, test } from "./setup";
 
 async function fillTab(panel: Locator) {
   await panel.getByRole("button", { name: "Spreadsheet: none chosen" }).click();
-  await panel
-    .page()
-    .frameLocator('iframe[title="Google Picker"]')
-    .getByRole("button", { name: "Leads 2026" })
-    .click();
+  await clickInPicker(panel.page(), "Leads 2026");
   await choose(panel, "Tab", "Asha's leads");
   await expect(panel.getByText("3 columns")).toBeVisible();
 }
@@ -468,10 +464,8 @@ test("every node can be filled in, saved and opened again", async ({
       expect(saved.settings).toMatchObject(settings);
 
       await openPanel(page, name);
-      // The settings of an app show once its accounts are known.
-      await expect(async () => {
-        expect(await filledIn(panel)).toEqual(seen);
-      }).toPass({ timeout: 5_000 });
+      // The account comes a moment later than the rest.
+      await expect.poll(() => filledIn(panel)).toEqual(seen);
       await save(panel);
       expect(await savedStep(page, id)).toEqual(saved);
     });
@@ -633,7 +627,7 @@ test("a node that nobody has seen before gets a panel that works", async ({
   });
 
   await openPanel(page, "MADE_UP_1");
-  expect(await filledIn(panel)).toEqual(seen);
+  await expect.poll(() => filledIn(panel)).toEqual(seen);
   // A hidden setting keeps nothing.
   await panel.getByRole("switch", { name: "Sure" }).click();
   await save(panel);

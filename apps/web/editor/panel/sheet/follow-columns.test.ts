@@ -7,7 +7,12 @@ import { describeNodes } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
 import { newRow, openForm } from "../form";
-import { followColumns, tableSettingsOf, withNewNames } from "./follow-columns";
+import {
+  followColumns,
+  type IsRenamed,
+  tableSettingsOf,
+  withNewNames,
+} from "./follow-columns";
 
 const descriptions = describeNodes(nodes);
 const nodeOf = ({ type }: Pick<WorkflowStep, "type">) => {
@@ -48,7 +53,14 @@ const onTab = (seen: JsonObject, more: JsonObject = {}) => ({
 /** Saves the first step with what its tab is like now. */
 function save(
   steps: WorkflowStep[],
-  { seen = now, ...draft }: Partial<WorkflowDraft> & { seen?: JsonObject } = {},
+  {
+    seen = now,
+    isRenamed = () => true,
+    ...draft
+  }: Partial<WorkflowDraft> & {
+    seen?: JsonObject;
+    isRenamed?: IsRenamed;
+  } = {},
 ) {
   const [first, ...others] = steps;
   if (!first) throw new Error("It needs a step");
@@ -57,6 +69,7 @@ function save(
     { inputs: [], lines: [], ...draft, steps: [saved, ...others] },
     first,
     nodeOf,
+    isRenamed,
   );
 }
 const settingsIn = (draft: WorkflowDraft | null, id: string) =>
@@ -204,6 +217,37 @@ describe("the rest of the workflow", () => {
       settingsIn(save([find, format], { seen: odd }), "format"),
     ).toMatchObject({
       rules: [{ columns: ["Phone [home]"] }, { rows: "formula" }],
+    });
+  });
+
+  test("a column that took the place of another gives its name to nothing", () => {
+    const update = aStep(
+      "update",
+      "google-sheets-update",
+      onTab(before, { values: { "Phone no.": "@<find.row.Phone no.>@" } }),
+    );
+    const draft = save([find, update], { isRenamed: () => false });
+    // It knows the new columns, so it says itself that one is missing.
+    expect(settingsIn(draft, "update")).toEqual({
+      ...update.settings,
+      seen: now,
+    });
+  });
+
+  test("a step stays as it is when nobody was asked about its columns", () => {
+    const read = aStep(
+      "read",
+      "google-sheets-read",
+      onTab(seenWith("Name", "Telephone", "Status")),
+    );
+    const isRenamed: IsRenamed = (was) => (was === "Phone no." ? true : null);
+    const text = aStep("text", "format-text", {
+      text: "@<find.row.Phone no.>@ @<read.row.Telephone>@",
+    });
+    const draft = save([find, read, text], { isRenamed });
+    expect(settingsIn(draft, "read")).toBe(read.settings);
+    expect(settingsIn(draft, "text")).toEqual({
+      text: "@<find.row.Mobile>@ @<read.row.Telephone>@",
     });
   });
 

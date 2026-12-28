@@ -37,14 +37,21 @@ const savedNames = async (database: Database, id: string) =>
   (await draftIn(database, id)).steps.map(({ name }) => name);
 
 async function drag(page: Page, name: string, by: { x: number; y: number }) {
-  // Waits until it stands still. The canvas moves it once after the page loads.
-  await box(page, name).hover();
-  const area = await box(page, name).boundingBox();
-  if (!area) throw new Error(`${name} is not on the canvas`);
-  const from = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-  await page.mouse.down();
-  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
-  await page.mouse.up();
+  // The canvas moves it once after the page loads. If that happens between two of
+  // these lines, nothing is under the pointer, so it takes hold of it again.
+  await expect(async () => {
+    await box(page, name).hover();
+    const area = await box(page, name).boundingBox();
+    if (!area) throw new Error(`${name} is not on the canvas`);
+    const from = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    await page.mouse.down();
+    await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
+    const isHeld = await step(page, name).evaluate((node) =>
+      node.classList.contains("dragging"),
+    );
+    await page.mouse.up();
+    expect(isHeld).toBe(true);
+  }).toPass();
 }
 
 /** Draws a line from the way out of one step to the way into another. */

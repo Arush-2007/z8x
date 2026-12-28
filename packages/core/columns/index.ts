@@ -38,9 +38,10 @@ export function findColumn(columns: readonly string[], name: string): number {
 }
 
 /**
- * The columns that somebody renamed, by their old names. Empty when that is not
- * certain: every other column must still stand where it was, so that a value
- * never goes to a column that was moved or added.
+ * The columns that seem renamed, by their old names. Empty when every other column
+ * does not still stand where it was, so that a value never goes to a column that
+ * was moved or added. One that took the place of another looks the same, so a
+ * person has to say which it is.
  */
 export function renamesBetween(
   before: readonly string[],
