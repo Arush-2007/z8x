@@ -395,7 +395,7 @@ test("a rule has several conditions, and colours only some columns", async ({
   ]);
 });
 
-test("a column that was renamed is followed while a rule is open", async ({
+test("a rule follows a column once somebody says that it was renamed", async ({
   signedIn,
 }) => {
   const page = await signedIn("rule-renamed");
@@ -419,6 +419,14 @@ test("a column that was renamed is followed while a rule is open", async ({
   const panel = await openPanel(page, NAME);
   await expect(panel.getByText("is now “Mobile”")).toBeVisible();
   await unfoldRules(panel);
+  await expect(panel.getByText("Phone no. > 0")).toBeVisible();
+  await panel.getByRole("button", { name: "Yes, it was renamed" }).click();
+  // Only the red message had kept the list open.
+  await unfoldRules(panel);
+  await expect(panel.getByText("Mobile > 0")).toBeVisible();
+  // Going back from the page of the rule keeps the new name.
+  await panel.getByRole("button", { name: /^Edit / }).click();
+  await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(panel.getByText("Mobile > 0")).toBeVisible();
   await save(panel);
   expect((await saved(page)).rules).toMatchObject([
