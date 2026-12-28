@@ -40,10 +40,14 @@ export function ContentDialog({
 }) {
   const content = useContent(address);
   const isWide = typeof content === "object" && content.kind === "rows";
+  // A sheet has many rows and columns, and a computer has the room to read them small.
+  const size = isWide && "sm:[zoom:0.8]";
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogContent className={cn(isWide && "sm:max-w-4xl")}>
-        <DialogHeader className="flex-row items-center gap-3 text-left">
+        <DialogHeader
+          className={cn("flex-row items-center gap-3 text-left", size)}
+        >
           <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-card [&_img]:size-5 [&_svg]:size-5">
             {icon}
           </span>
@@ -56,7 +60,10 @@ export function ContentDialog({
             </DialogDescription>
           </div>
         </DialogHeader>
-        <div aria-live="polite" className="min-w-0 border-y py-4 text-sm">
+        <div
+          aria-live="polite"
+          className={cn("min-w-0 border-y py-4 text-sm", size)}
+        >
           <Content content={content} />
         </div>
         <DialogFooter className="items-center text-sm sm:justify-between">
