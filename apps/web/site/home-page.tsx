@@ -80,7 +80,7 @@ const GOOGLE = [
   },
   {
     what: "Google Sheets",
-    uses: "Only the spreadsheets that you choose in Google’s own window. It reads, adds and changes rows there, as your workflow says.",
+    uses: "Only the spreadsheets that you choose in Google’s own window. It reads, adds, changes and deletes rows there, as your workflow says.",
     cannot: "Open or list any other file in your Drive.",
   },
   {

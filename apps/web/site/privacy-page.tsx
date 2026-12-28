@@ -125,8 +125,9 @@ export function PrivacyPage() {
           <p>
             We ask for the permission <code>drive.file</code>. It opens only the
             spreadsheets that you choose in Google’s own window. Workflows read,
-            add and change rows there, as you set them up. We also read the
-            email address of the account, to show you which one is connected.
+            add, change and delete rows there, as you set them up. We also read
+            the email address of the account, to show you which one is
+            connected.
           </p>
           <p>
             If a workflow starts when a sheet changes, we look at the sheet
