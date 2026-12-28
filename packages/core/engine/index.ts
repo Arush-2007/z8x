@@ -4,6 +4,7 @@ export {
   type RunTrace,
   type StepTrace,
 } from "./move";
+export { RUN_FILES } from "./outputs";
 export {
   arrivingItems,
   divideAtSplits,
