@@ -147,20 +147,17 @@ function addTo(
   item: Item,
   timeZone: string,
 ): void {
-  const { position, conditions = [], emptyRowAbove, values } = item.input;
-  const row = rowOf(columns, values);
+  const { position, conditions = [], emptyRowAbove } = item.input;
+  const now = rows.map(({ cells }) => cells);
+  const row = rowOf(columns, item.input, now);
   const group =
     position === "under-group"
-      ? rowsThatFit(
-          { columns, rows: rows.map(({ cells }) => cells) },
-          conditions,
-          timeZone,
-        ).at(-1)
+      ? rowsThatFit({ columns, rows: now }, conditions, timeZone).at(-1)
       : undefined;
   const isInGroup = group !== undefined;
   const added: Row[] = [
     {
-      cells: columns.map((_, column) => asShown(row[column] ?? "")),
+      cells: row.map(asShown),
       added: { item, values: row, isInGroup },
     },
   ];
@@ -175,7 +172,8 @@ function addTo(
 }
 
 /** Without the apostrophe that only tells Google to take it as text. */
-const asShown = (typed: string) => typed.replace(/^'/, "").trim();
+export const asShown = (typed: string | null) =>
+  (typed ?? "").replace(/^'/, "").trim();
 
 function blocksOf(rows: Row[]): Block[] {
   const blocks: Block[] = [];

@@ -145,6 +145,7 @@ const fullSettings: Record<string, JsonObject> = {
     conditions: [condition],
     emptyRowAbove: true,
     values: { "Phone no.": "@<id-1.phone>@" },
+    numbering: [{ column: "Status", first: "1800" }],
   },
   "google-sheets-delete": {
     ...tab,
@@ -152,7 +153,12 @@ const fullSettings: Record<string, JsonObject> = {
     ifSeveral: "all",
     closeGap: true,
   },
-  "google-sheets-find": { ...tab, conditions: [condition], take: "first" },
+  "google-sheets-find": {
+    ...tab,
+    conditions: [condition],
+    take: "highest",
+    highestIn: "Status",
+  },
   "google-sheets-format": {
     ...tab,
     rules: [

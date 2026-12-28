@@ -37,7 +37,7 @@ const input = z
     ...tabSettings,
     on: z
       .enum(
-        ["added-or-changed", "added", "changed", "deleted"],
+        ["added-or-changed", "added", "changed", "deleted", "any"],
         "Choose when to start",
       )
       .default("added-or-changed")
@@ -53,6 +53,7 @@ const input = z
               added: "Added",
               changed: "Changed",
               deleted: "Deleted",
+              any: "Added, changed or deleted",
             },
           },
         }),
@@ -78,7 +79,7 @@ const input = z
             placeholder: "Every column",
             showWhen: {
               setting: "on",
-              values: ["added-or-changed", "changed"],
+              values: ["added-or-changed", "changed", "any"],
             },
           },
         }),
@@ -251,11 +252,12 @@ export default defineNode({
           : { changed: [], deleted: [] };
         for (const watcher of watched.get(sheetId) ?? []) {
           found.push(
-            ...(was && watcher.input.on === "deleted"
+            ...eventsFor(watcher, table, changes.changed),
+            ...(was && ["deleted", "any"].includes(watcher.input.on)
               ? changes.deleted.map((index) =>
                   deletion(watcher, table, was, index),
                 )
-              : eventsFor(watcher, table, changes.changed)),
+              : []),
           );
           for (const name of watcher.input.columns) {
             if (findColumn(table.columns, name) !== -1) continue;
@@ -339,7 +341,7 @@ function eventsFor(
       : new Set(only.map((name) => findColumn(columns, name)));
   return changes.flatMap(({ index, columns: changed }) => {
     const change = changed === null ? "added" : "changed";
-    if (on !== "added-or-changed" && on !== change) return [];
+    if (!["added-or-changed", "any", change].includes(on)) return [];
     const matter = changed?.filter((column) => !watched || watched.has(column));
     if (matter?.length === 0) return [];
 

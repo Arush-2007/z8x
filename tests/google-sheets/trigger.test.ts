@@ -396,6 +396,21 @@ describe("rows that were deleted", () => {
     });
   });
 
+  test("one trigger can start for rows that are new, changed and deleted", async () => {
+    const { found } = await between(
+      () => {
+        rows.splice(1, 1);
+        (rows[1] as string[])[2] = "Won";
+        (rows[2] as string[])[1] = "Pune";
+        rows.push(["Tara", "Goa", "New"]);
+      },
+      { any: { on: "any", columns: ["Status"] } },
+    );
+    expect(found).toEqual({
+      any: ["changed 2 Status", "added 4", "deleted 2 "],
+    });
+  });
+
   test("sorting and changing rows deletes none, and emptying the tab all", async () => {
     const { found, snapshot } = await between(() => {
       rows.splice(1, 3, ...rows.slice(1).reverse());

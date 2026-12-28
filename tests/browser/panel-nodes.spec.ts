@@ -206,6 +206,10 @@ const filled: Record<
       await choose(panel, "Column", "Status");
       await panel.getByLabel("Value", { exact: true }).fill("New");
       await fillColumn(panel, "Phone no.", "@<WEBHOOK_TRIGGER_1.body.phone>@");
+      await panel.getByRole("button", { name: "Add column" }).click();
+      const numbering = panel.getByRole("group", { name: "Number the row" });
+      await choose(numbering, "Column", "Name");
+      await numbering.getByLabel("First number").fill("1800");
     },
     settings: {
       spreadsheetId: LEADS,
@@ -214,6 +218,7 @@ const filled: Record<
       conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
       emptyRowAbove: false,
       values: { "Phone no.": "@<hook.body.phone>@" },
+      numbering: [{ column: "Name", first: "1800" }],
     },
   },
   "google-sheets-delete": {
@@ -236,13 +241,19 @@ const filled: Record<
       await fillTab(panel);
       await choose(panel, "Column", "Status");
       await panel.getByLabel("Value", { exact: true }).fill("New");
-      await choose(panel, "When several rows fit", "Take the first one");
+      await choose(
+        panel,
+        "When several rows fit",
+        "Take the one with the highest number",
+      );
+      await choose(panel, "Highest number in", "Phone no.");
     },
     settings: {
       spreadsheetId: LEADS,
       sheetId: "0",
       conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
-      take: "first",
+      take: "highest",
+      highestIn: "Phone no.",
     },
   },
   "google-sheets-format": {

@@ -22,7 +22,7 @@ import {
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
 import { asRecord, type Table, textOf } from "../shared/google-sheets/table";
-import { placeIn } from "./place";
+import { asShown, placeIn } from "./place";
 import { type Item, input, type Output, output, rowOf } from "./row";
 
 /** Adds one row for each item. Rows for the same tab go together. */
@@ -96,8 +96,11 @@ async function addTo(
   const found = await spreadsheet.tableOf(sheetId);
   if (!found) throw noSuchTab();
   const { tableRows } = found;
+  const isNumbered = items.some(({ input }) => input.numbering.length > 0);
   // Otherwise Google finds the bottom by itself, so nobody has to read the tab.
-  const tables = tableRows === null ? null : await read();
+  // No wait comes between this reading and the writing, or another run could take
+  // the same number.
+  const tables = tableRows !== null || isNumbered ? await read() : null;
   const table = tables?.(tab);
   // Google would put the rows below the empty ones that the table ends with,
   // where nobody looks for them.
@@ -115,9 +118,12 @@ async function addTo(
     : await readNames(spreadsheet, sheetId);
   const failed: FailedItem[] = [];
   const ready: { item: Item; row: (string | null)[] }[] = [];
+  const rows = [...(table?.rows ?? [])];
   for (const item of items) {
     try {
-      ready.push({ item, row: rowOf(columns, item.input.values) });
+      const row = rowOf(columns, item.input, rows);
+      ready.push({ item, row });
+      rows.push(row.map(asShown));
     } catch (error) {
       if (!(error instanceof NodeError)) throw error;
       failed.push(item.fail(error));

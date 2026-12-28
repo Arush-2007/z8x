@@ -148,6 +148,34 @@ describe("finding rows", () => {
     ]);
   });
 
+  test("takes the row with the highest number, wherever it stands", async () => {
+    const { rows } = google.tab(SHEET);
+    rows.splice(
+      0,
+      rows.length,
+      ["Bill", "Paid"],
+      ["9", "yes"],
+      ["", "yes"],
+      ["1200", "no"],
+      ["draft", "yes"],
+      ["110", "yes"],
+      ["110", "yes"],
+    );
+    const highest = { take: "highest", highestIn: "bill" };
+    const { given } = await find(
+      { conditions: [where("Bill", "is_not_empty")], ...highest },
+      { conditions: [where("Paid", "equals", "yes")], ...highest },
+      { conditions: [where("Bill", "equals", "draft")], ...highest },
+    );
+    expect(
+      given.map(({ data, from, branch }) => [from[0], data.rowNumber, branch]),
+    ).toEqual([
+      [0, 4, "found"],
+      [1, 6, "found"],
+      [2, null, "not-found"],
+    ]);
+  });
+
   test("goes another way when nothing fits, also when the value is missing", async () => {
     const { given } = await find(
       { conditions: [where("Name", "equals", "Nobody")] },
@@ -276,6 +304,92 @@ describe("adding rows", () => {
     const { failed, changed } = await add({ values: { Name: "Tara" } });
     expect(failed[0]?.error.message).toContain("put the row at X9");
     expect(changed).toEqual({ "0:9:23": "Tara" });
+  });
+
+  describe("numbering", () => {
+    const numbered = (column: string, first?: string) => ({
+      values: { Name: "Tara" },
+      numbering: [{ column, ...(first && { first }) }],
+    });
+
+    test("each row gets one more than the highest number, wherever that is", async () => {
+      const { data } = await add(numbered("phone"), numbered("Phone", "500"));
+      expect(data).toMatchObject([
+        { row: { Phone: "988" } },
+        { row: { Phone: "989" } },
+      ]);
+      expect(google.taken()).toEqual(["table", "read", "append"]);
+    });
+
+    test("a column without numbers begins with the first one, and none is lower", async () => {
+      const { data } = await add(
+        numbered("Status"),
+        numbered("Status"),
+        numbered("Status", "1800"),
+        numbered("Status"),
+      );
+      expect(data).toMatchObject(
+        ["1", "2", "1800", "1801"].map((Status) => ({ row: { Status } })),
+      );
+    });
+
+    test("under a group, and at the end of a table", async () => {
+      google.tab(SHEET).tableRows = 700;
+      const { data } = await add(numbered("Phone"), {
+        ...numbered("Phone"),
+        position: "under-group",
+        conditions: [where("Name", "equals", "Asha")],
+      });
+      const rows = google.tab(SHEET).rows.map(([name, phone]) => [name, phone]);
+      expect(data).toHaveLength(2);
+      expect(rows.slice(1)).toEqual([
+        ["Asha", "0987"],
+        ["Tara", "989"],
+        ["Ravi", "123"],
+        [undefined, undefined],
+        ["Mina", ""],
+        ["Tara", "988"],
+      ]);
+    });
+
+    test("two runs at the same moment get different numbers", async () => {
+      const both = await Promise.all([
+        add(numbered("Phone")),
+        add(numbered("Phone")),
+      ]);
+      expect(both.map(({ data }) => data[0])).toMatchObject([
+        { rowNumber: 6, row: { Phone: "988" } },
+        { rowNumber: 7, row: { Phone: "989" } },
+      ]);
+    });
+
+    test("a row that has only its number is not added", async () => {
+      const { failed } = await add({
+        ...numbered("Phone"),
+        values: { Name: "" },
+      });
+      expect(failed[0]?.error.message).toContain("no row to add");
+    });
+
+    test("a column is numbered or written, and not both", () => {
+      const problems = checkSettings(nodeOf("google-sheets-add"), {
+        spreadsheetId: SHEET,
+        sheetId: "0",
+        values: { Name: "Tara", Phone: "1" },
+        numbering: [{ column: "phone", first: "one" }, { column: "Status" }],
+      });
+      expect(JSON.stringify(problems)).toContain("must be a whole number");
+      expect(
+        JSON.stringify(
+          checkSettings(nodeOf("google-sheets-add"), {
+            spreadsheetId: SHEET,
+            sheetId: "0",
+            values: { Name: "Tara", Phone: "1" },
+            numbering: [{ column: "phone" }],
+          }),
+        ),
+      ).toContain("This step numbers “phone”");
+    });
   });
 
   describe("in a table that Google made of the tab", () => {
@@ -830,6 +944,25 @@ describe("updating rows", () => {
     });
     expect(failed[0]?.error).toBeInstanceOf(PermanentError);
   });
+});
+
+test("steps that write to one spreadsheet take turns, also after one that fails", async () => {
+  const settings = { conditions: [where("Name", "equals", "Mina")] };
+  const [broken, , updated] = await Promise.all([
+    run("google-sheets-add", google, { values: { City: "Pune" } }),
+    // Mina moves up by a row while the next one waits for its turn.
+    run("google-sheets-delete", google, {
+      conditions: [where("Name", "equals", "Asha")],
+    }),
+    run("google-sheets-update", google, {
+      ...settings,
+      values: { Status: "Won" },
+    }),
+  ]);
+  expect(broken.failed).toHaveLength(1);
+  expect(updated.data).toMatchObject([
+    { rowNumber: 4, row: { Name: "Mina", Status: "Won" } },
+  ]);
 });
 
 describe("what Google says", () => {

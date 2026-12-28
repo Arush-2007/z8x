@@ -147,6 +147,7 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
     seen,
     position: "bottom",
     emptyRowAbove: false,
+    numbering: [],
     // The one without a value is left out.
     values: { Name: "@<find.row.Name>@", Status: "New" },
   });
