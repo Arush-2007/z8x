@@ -550,7 +550,7 @@ test("a node that nobody has seen before gets a panel that works", async ({
   });
 
   await openPanel(page, "MADE_UP_1");
-  expect(await filledIn(panel)).toEqual(seen);
+  await expect.poll(() => filledIn(panel)).toEqual(seen);
   // A hidden setting keeps nothing.
   await panel.getByRole("switch", { name: "Sure" }).click();
   await save(panel);
