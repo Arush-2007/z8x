@@ -13,6 +13,11 @@ interface Tab {
   rows: string[][];
   /** How many rows the grid has, also empty ones. */
   rowCount: number;
+  /**
+   * How many rows its table has with the names, also empty ones, if somebody
+   * chose “Convert to table”.
+   */
+  tableRows?: number;
   /** Such as `OBJECT` for a tab with only a chart. */
   sheetType: string;
   /** What stands under “Conditional formatting”, as Google keeps it. */
@@ -30,7 +35,7 @@ interface GridRange {
 }
 
 export interface Call {
-  /** Such as `read`, `tabs`, `append`, `insert`, `update`, `rules`, `numbers` or `format`. */
+  /** Such as `read`, `tabs`, `table`, `append`, `insert`, `delete`, `update`, `rules`, `numbers` or `format`. */
   what: string;
   request: HttpRequest;
 }
@@ -69,6 +74,7 @@ export class FakeGoogle {
         title,
         rows,
         rowCount: tab.rowCount ?? Math.max(1000, rows.length),
+        tableRows: tab.tableRows,
         sheetType: tab.sheetType ?? "GRID",
         colourRules: tab.colourRules ?? [],
         numberFormats: tab.numberFormats ?? [],
@@ -97,13 +103,19 @@ export class FakeGoogle {
     const what = path.endsWith(":append")
       ? "append"
       : ({
-          "": holds(request.query, "conditionalFormats") ? "rules" : "tabs",
+          "": holds(request.query, "conditionalFormats")
+            ? "rules"
+            : holds(request.query, "tables")
+              ? "table"
+              : "tabs",
           "/values:batchGetByDataFilter": "read",
           "/values:batchUpdateByDataFilter": "update",
           ":getByDataFilter": "numbers",
           ":batchUpdate": holds(request.body, "insertDimension")
             ? "insert"
-            : "format",
+            : holds(request.body, "deleteDimension")
+              ? "delete"
+              : "format",
         }[path] ?? path);
     const call = { what, request };
     this.calls.push(call);
@@ -149,6 +161,16 @@ export class FakeGoogle {
             sheetType,
             gridProperties: { rowCount },
           },
+        })),
+      });
+    }
+    if (what === "table") {
+      return ok({
+        sheets: tabs.map(({ sheetId, title, tableRows }) => ({
+          properties: { ...(sheetId !== 0 && { sheetId }), title },
+          ...(tableRows && {
+            tables: [{ range: { sheetId, endRowIndex: tableRows } }],
+          }),
         })),
       });
     }
@@ -292,7 +314,11 @@ export class FakeGoogle {
         return refusal(400, `Unable to parse range: ${name}!A:A`);
       }
       const values = body.values as (string | null)[][];
-      const at = tab.rows.findLastIndex((row) => row[0]) + 1;
+      // As one that was seen: below the last row of a table, also an empty one.
+      const filled = tab.rows.findLastIndex((row) => row[0]) + 1;
+      const at = Math.max(filled, tab.tableRows ?? 0);
+      while (tab.rows.length < at) tab.rows.push([]);
+      if (tab.tableRows) tab.tableRows = at + values.length;
       tab.rows.splice(
         at,
         0,
@@ -369,7 +395,32 @@ export class FakeGoogle {
         if (startIndex < tab.rows.length) {
           tab.rows.splice(startIndex, 0, ...empty);
         }
+        if (tab.tableRows && startIndex < tab.tableRows) tab.tableRows += count;
         tab.rowCount += count;
+      }
+      return ok({ replies: requests.map(() => ({})) });
+    }
+    if (what === "delete") {
+      const requests = body.requests as {
+        appendDimension?: { sheetId: number; length: number };
+        deleteDimension?: {
+          range: { sheetId: number; startIndex: number; endIndex: number };
+        };
+      }[];
+      for (const { appendDimension, deleteDimension } of requests) {
+        const { sheetId } = appendDimension ?? deleteDimension?.range ?? {};
+        const tab = tabs.find((tab) => tab.sheetId === sheetId);
+        if (!tab) return refusal(400, `No grid with id: ${sheetId}`);
+        if (appendDimension) tab.rowCount += appendDimension.length;
+        if (!deleteDimension) continue;
+        const { startIndex, endIndex } = deleteDimension.range;
+        const count = endIndex - startIndex;
+        if (tab.rowCount - count < 2) {
+          return refusal(400, "It is not possible to delete all rows");
+        }
+        tab.rows.splice(startIndex, count);
+        tab.rowCount -= count;
+        if (tab.tableRows && startIndex < tab.tableRows) tab.tableRows -= count;
       }
       return ok({ replies: requests.map(() => ({})) });
     }

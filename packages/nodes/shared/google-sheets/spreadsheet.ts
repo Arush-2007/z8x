@@ -164,9 +164,43 @@ export class Spreadsheet {
   }
 
   /**
+   * What a tab is called now, and how many rows its table has with the names, also
+   * empty ones. A table is what Google makes with “Convert to table”. Without one
+   * that begins in A1, that is null. The answer is null when there is no such tab.
+   */
+  async tableOf(
+    sheetId: number,
+  ): Promise<{ title: string; tableRows: number | null } | null> {
+    const { sheets = [] } = (await this.send({
+      method: "GET",
+      path: "",
+      query: { fields: "sheets(properties(sheetId,title),tables.range)" },
+    })) as {
+      sheets?: {
+        properties?: { sheetId?: number; title?: string };
+        tables?: { range?: Partial<GridRange> }[];
+      }[];
+    };
+    const tab = sheets.find(
+      ({ properties }) => (properties?.sheetId ?? 0) === sheetId,
+    );
+    if (!tab) return null;
+    const table = (tab.tables ?? []).find(
+      ({ range = {} }) => !range.startRowIndex && !range.startColumnIndex,
+    );
+    return {
+      title: tab.properties?.title ?? "",
+      tableRows: table?.range?.endRowIndex ?? null,
+    };
+  }
+
+  /**
    * Adds rows below the last one that is filled in the first column, and returns
    * what Google made of them. It inserts them, so nothing below is overwritten,
    * and two workflows that add at the same moment do not write over each other.
+   *
+   * In a table that was made with “Convert to table”, they go below its last row,
+   * also when that one is empty.
    */
   async append(title: string, rows: (string | null)[][]): Promise<Values> {
     const { updates } = (await this.send({
@@ -256,6 +290,42 @@ export class Spreadsheet {
               },
             })),
         ],
+      },
+    });
+  }
+
+  /**
+   * Deletes rows for good, all or none. The rows below them move up.
+   *
+   * @param rows by tab. Each one is counted from 0, as it stands before
+   * @param isAll whether nothing but the names is left on a tab. Google keeps no
+   *   tab without a row below frozen ones, so it then gets an empty one.
+   */
+  async deleteRows(
+    tabs: { sheetId: number; rows: number[]; isAll: boolean }[],
+  ): Promise<void> {
+    await this.send({
+      method: "POST",
+      path: ":batchUpdate",
+      body: {
+        requests: tabs.flatMap(({ sheetId, rows, isAll }) => [
+          ...(isAll
+            ? [{ appendDimension: { sheetId, dimension: "ROWS", length: 1 } }]
+            : []),
+          // From the bottom, so that the others keep their places.
+          ...blocksIn(rows)
+            .reverse()
+            .map(([first, last]) => ({
+              deleteDimension: {
+                range: {
+                  sheetId,
+                  dimension: "ROWS",
+                  startIndex: first,
+                  endIndex: last + 1,
+                },
+              },
+            })),
+        ]),
       },
     });
   }
@@ -423,6 +493,17 @@ export class Spreadsheet {
     }
     throw errorFor(answer, onlyReads);
   }
+}
+
+/** The first and the last of numbers that follow each other, from the lowest. */
+function blocksIn(rows: number[]): [first: number, last: number][] {
+  const blocks: [number, number][] = [];
+  for (const row of rows.toSorted((a, b) => a - b)) {
+    const block = blocks.at(-1);
+    if (block && block[1] === row - 1) block[1] = row;
+    else blocks.push([row, row]);
+  }
+  return blocks;
 }
 
 interface GoogleCells {

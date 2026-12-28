@@ -173,3 +173,29 @@ test("the rows that several items add are known as well", async () => {
   await look();
   await finished(scope, 1);
 });
+
+test("a workflow that deletes rows from the tab that starts it runs once for each that a person deletes", async () => {
+  const { on, publish, look, rows } = await start();
+  rows.push(["Tara", "New"], ["Udo", "Old"], ["Mina", "Old"]);
+  const scope = await publish({
+    gone: on("trigger", { on: "deleted" }),
+    tidy: on("delete", {
+      conditions: [{ column: "Status", operator: "equals", compareTo: "Old" }],
+      ifSeveral: "all",
+    }),
+  });
+  await look();
+  rows.splice(1, 1);
+  await look();
+  await finished(scope, 1);
+  expect(rows).toEqual([
+    ["Name", "Status"],
+    ["Tara", "New"],
+  ]);
+  // It deleted these two itself.
+  await look();
+  await finished(scope, 1);
+  rows.splice(1, 1);
+  await look();
+  await finished(scope, 2);
+}, 30_000);

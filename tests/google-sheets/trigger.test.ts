@@ -2,7 +2,7 @@ import { limits } from "@z8x/core/limits";
 import { PermanentError, TemporaryError } from "@z8x/core/node-format";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FakeGoogle, refusal } from "./fake-google";
-import { look, RESOURCE, SHEET } from "./setup";
+import { look, RESOURCE, run, SHEET } from "./setup";
 
 let google: FakeGoogle;
 let rows: string[][];
@@ -370,4 +370,57 @@ test("rows that move while a large tab is read are looked at again later", async
     if (what === "read" && ++reads === 1) google.tab(SHEET).rows.splice(5, 1);
   };
   await expect(look(google, one, snapshot)).rejects.toThrow(TemporaryError);
+});
+
+describe("rows that were deleted", () => {
+  const gone = { gone: { on: "deleted" } };
+
+  test("each one is found, and nothing of it is known but its place", async () => {
+    const { found, items } = await between(
+      () => {
+        rows.splice(1, 1);
+        rows[1] = ["", "", ""];
+        rows.push(["Tara", "Goa", "New"]);
+      },
+      { ...gone, all: {} },
+    );
+    expect(found).toEqual({
+      gone: ["deleted 2 ", "deleted 3 "],
+      all: ["added 4"],
+    });
+    expect(items[0]).toEqual({
+      rowNumber: 2,
+      row: { Name: "", City: "", Status: "" },
+      change: "deleted",
+      changedColumns: [],
+    });
+  });
+
+  test("sorting and changing rows deletes none, and emptying the tab all", async () => {
+    const { found, snapshot } = await between(() => {
+      rows.splice(1, 3, ...rows.slice(1).reverse());
+      rows[1] = ["Mina", "Goa", "New"];
+    }, gone);
+    expect(found).toEqual({});
+    rows.splice(1);
+    expect((await look(google, gone as never, snapshot)).found).toEqual({
+      gone: ["deleted 2 ", "deleted 3 ", "deleted 4 "],
+    });
+  });
+
+  test("a tab whose names are gone as well has lost none", async () => {
+    const { found } = await between(() => rows.splice(0), gone);
+    expect(found).toEqual({});
+  });
+
+  test("the row that Delete Row deletes is known by what was in it", async () => {
+    const { snapshot } = await look(google, gone as never);
+    const { changed } = await run("google-sheets-delete", google, {
+      conditions: [{ column: "Name", operator: "equals", compareTo: "Ravi" }],
+    });
+    const { changes } = await look(google, gone as never, snapshot);
+    expect(changes.map(({ place, value }) => [place, value])).toEqual(
+      Object.entries(changed),
+    );
+  });
 });

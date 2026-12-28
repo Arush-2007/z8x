@@ -9,7 +9,11 @@ import {
   z,
 } from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
-import { cellChange, resourceOf } from "../shared/google-sheets/places";
+import {
+  cellChange,
+  resourceOf,
+  rowGone,
+} from "../shared/google-sheets/places";
 import { readTable } from "../shared/google-sheets/read-table";
 import { readTabs } from "../shared/google-sheets/read-tabs";
 import {
@@ -26,23 +30,29 @@ import {
   tableOf,
 } from "../shared/google-sheets/table";
 import { changesBetween, type RowChange } from "./changes";
-import { fromText, type SavedTab, seenIn, toText } from "./seen";
+import { fromText, type SavedTab, type Seen, seenIn, toText } from "./seen";
 
 const input = z
   .object({
     ...tabSettings,
     on: z
-      .enum(["added-or-changed", "added", "changed"], "Choose when to start")
+      .enum(
+        ["added-or-changed", "added", "changed", "deleted"],
+        "Choose when to start",
+      )
       .default("added-or-changed")
       .meta(
         shown({
           title: "Start when a row is",
+          description:
+            "For a deleted row, only its number is known, and not what was in it. A row whose cells are all emptied counts as deleted.",
           field: {
             kind: "choice",
             names: {
               "added-or-changed": "Added or changed",
               added: "Added",
               changed: "Changed",
+              deleted: "Deleted",
             },
           },
         }),
@@ -75,7 +85,7 @@ const input = z
       ),
   })
   .superRefine(({ seen, on, columns }, problems) => {
-    if (on === "added") return;
+    if (on === "added" || on === "deleted") return;
     const named = columns.map((name, index) => ({
       name,
       path: ["columns", index],
@@ -83,19 +93,22 @@ const input = z
     reportMissing(seen, named, problems);
   })
   .describe(
-    "Looks at the tab every few minutes, and starts with every row that is new or changed since. Rows that are there now do not start the workflow. The first row of the tab must name the columns.",
+    "Looks at the tab every few minutes, and starts with every row that is new, changed or deleted since, as you choose. Rows that are there now do not start the workflow. The first row of the tab must name the columns.",
   );
 const output = z.object({
   ...rowFields,
-  change: z.enum(["added", "changed"]).meta(shown({ title: "What happened" })),
-  /** Empty for a row that was added. */
+  /** For a deleted row, `rowNumber` is where it stood, and its cells are empty. */
+  change: z
+    .enum(["added", "changed", "deleted"])
+    .meta(shown({ title: "What happened" })),
+  /** Only for a row that was changed. */
   changedColumns: z.array(z.string()).meta(shown({ title: "Changed columns" })),
 });
 
 type Watcher = { id: string; input: z.infer<typeof input> };
 type Found = CheckResult<z.infer<typeof output>>["found"];
 
-/** Starts a workflow for rows that were added or changed in Google Sheets. */
+/** Starts a workflow for rows that were added, changed or deleted in Google Sheets. */
 export default defineNode({
   type: "google-sheets-trigger",
   // What was last seen is kept for each version of this node. So a new version
@@ -103,7 +116,7 @@ export default defineNode({
   // of `SavedTab` that old snapshots do not fit needs a new version all the same.
   version: 1,
   name: "Google Sheets Trigger",
-  description: "Runs the flow when a row is added or changed",
+  description: "Runs the flow when a row is added, changed or deleted",
   icon: "google-sheets.svg",
   connection,
   readTable,
@@ -116,6 +129,11 @@ export default defineNode({
         label: "Added",
         text: "Row {rowNumber} added to {setting.seen.tab}",
         when: { kept: "change", is: "added" },
+      },
+      {
+        label: "Deleted",
+        text: "Row {rowNumber} deleted from {setting.seen.tab}",
+        when: { kept: "change", is: "deleted" },
       },
       {
         label: "Changed",
@@ -146,6 +164,13 @@ export default defineNode({
         many: "rows changed",
         short: "changed",
         when: { kept: "change", is: "changed" },
+      },
+      {
+        count: "items",
+        one: "row deleted",
+        many: "rows deleted",
+        short: "deleted",
+        when: { kept: "change", is: "deleted" },
       },
     ],
   },
@@ -220,11 +245,18 @@ export default defineNode({
           bytes: read.bytes,
           cells: toText(now.cells),
         });
-        const changes = before
-          ? changesBetween({ ...before, cells: fromText(before.cells) }, now)
-          : [];
+        const was = before && { ...before, cells: fromText(before.cells) };
+        const changes = was
+          ? changesBetween(was, now)
+          : { changed: [], deleted: [] };
         for (const watcher of watched.get(sheetId) ?? []) {
-          found.push(...eventsFor(watcher, table, changes));
+          found.push(
+            ...(was && watcher.input.on === "deleted"
+              ? changes.deleted.map((index) =>
+                  deletion(watcher, table, was, index),
+                )
+              : eventsFor(watcher, table, changes.changed)),
+          );
           for (const name of watcher.input.columns) {
             if (findColumn(table.columns, name) !== -1) continue;
             problems.push(`${tab} has no column “${name}”.`);
@@ -268,6 +300,31 @@ function tooMuch(tab: string, size: number, tabs: number): string {
   if (size === 0) return `${tab} holds too much text to watch.`;
   const together = tabs > 1 ? " in all watched tabs of a spreadsheet" : "";
   return `${tab} has ${size.toLocaleString("en")} cells, and a trigger can watch at most ${most}${together}. Move old rows to another tab.`;
+}
+
+/** What a trigger starts with for a row that is gone. */
+function deletion(
+  { id, input: { spreadsheetId, sheetId } }: Watcher,
+  { columns }: Table,
+  before: Seen,
+  index: number,
+): Found[number] {
+  const rowNumber = index + FIRST_ROW;
+  const width = before.columns.length;
+  const cells = [...before.cells.slice(index * width, (index + 1) * width)];
+  return {
+    watcherId: id,
+    key: JSON.stringify([sheetId, rowNumber, "deleted", cells]),
+    items: [
+      {
+        rowNumber,
+        row: asRecord(columns, []),
+        change: "deleted",
+        changedColumns: [],
+      },
+    ],
+    changes: [rowGone(spreadsheetId, sheetId, cells)],
+  };
 }
 
 /** What one trigger starts with. */

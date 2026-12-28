@@ -11,6 +11,7 @@ import { connection } from "../shared/google-sheets/connection";
 import {
   eachGroup,
   noSuchTab,
+  type Tab,
   tablesOf,
   type Written,
 } from "../shared/google-sheets/items";
@@ -20,7 +21,7 @@ import {
   GoogleRefusal,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import { asRecord, textOf } from "../shared/google-sheets/table";
+import { asRecord, type Table, textOf } from "../shared/google-sheets/table";
 import { placeIn } from "./place";
 import { type Item, input, type Output, output, rowOf } from "./row";
 
@@ -72,28 +73,46 @@ export default defineNode({
           tools.http,
           connection,
         );
-        // Google finds the bottom by itself, so nobody has to read the tab.
-        return group.every(
+        const read = () => tablesOf([tab], connection, tools.http);
+        const isAtBottom = group.every(
           ({ input }) => input.position === "bottom" && !input.emptyRowAbove,
-        )
-          ? addTo(spreadsheet, tab.sheetId, group)
-          : placeIn(
-              spreadsheet,
-              () => tablesOf([tab], connection, tools.http),
-              tab,
-              group,
-              tools.timeZone,
-            );
+        );
+        return isAtBottom
+          ? addTo(spreadsheet, tab, group, read, tools.timeZone)
+          : placeIn(spreadsheet, read, tab, group, tools.timeZone);
       },
     ),
 });
 
+/** Adds rows below the last one that is filled. */
 async function addTo(
   spreadsheet: Spreadsheet,
-  sheetId: number,
+  tab: Tab,
   items: Item[],
+  read: () => Promise<(tab: Tab) => Table>,
+  timeZone: string,
 ): Promise<Written<Output>> {
-  const { title, columns } = await readNames(spreadsheet, sheetId);
+  const { sheetId } = tab;
+  const found = await spreadsheet.tableOf(sheetId);
+  if (!found) throw noSuchTab();
+  const { tableRows } = found;
+  // Otherwise Google finds the bottom by itself, so nobody has to read the tab.
+  const tables = tableRows === null ? null : await read();
+  const table = tables?.(tab);
+  // Google would put the rows below the empty ones that the table ends with,
+  // where nobody looks for them.
+  if (tables && table && tableRows && table.rows.length + 1 < tableRows) {
+    let isFirst = true;
+    const readAgain = async () => {
+      if (!isFirst) return read();
+      isFirst = false;
+      return tables;
+    };
+    return placeIn(spreadsheet, readAgain, tab, items, timeZone);
+  }
+  const { title, columns } = table
+    ? { title: found.title, columns: table.columns }
+    : await readNames(spreadsheet, sheetId);
   const failed: FailedItem[] = [];
   const ready: { item: Item; row: (string | null)[] }[] = [];
   for (const item of items) {

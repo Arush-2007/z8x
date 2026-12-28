@@ -216,6 +216,21 @@ const filled: Record<
       values: { "Phone no.": "@<hook.body.phone>@" },
     },
   },
+  "google-sheets-delete": {
+    async fill(panel) {
+      await fillTab(panel);
+      await choose(panel, "Column", "Status");
+      await panel.getByLabel("Value", { exact: true }).fill("Lost");
+      await choose(panel, "When several rows fit", "Delete all of them");
+    },
+    settings: {
+      spreadsheetId: LEADS,
+      sheetId: "0",
+      conditions: [{ column: "Status", operator: "equals", compareTo: "Lost" }],
+      ifSeveral: "all",
+      closeGap: false,
+    },
+  },
   "google-sheets-find": {
     async fill(panel) {
       await fillTab(panel);

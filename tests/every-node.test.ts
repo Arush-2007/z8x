@@ -62,6 +62,11 @@ const example = z.strictObject({
     .or(z.array(answer).min(1))
     .default({ status: 200, headers: {}, body: {} }),
   /**
+   * What the app answers after that, for a node that looks once more whether the
+   * right thing has happened.
+   */
+  lookAfter: answer.optional(),
+  /**
    * For a trigger that looks: what the app answers the first time, and once the
    * thing has happened that gives `output`.
    */
@@ -213,9 +218,16 @@ type Answer = z.infer<typeof answer>;
 function answering(
   answers: Answer | Answer[],
   last: (answer: Answer) => Answer = (answer) => answer,
+  lookAfter?: Answer,
 ): Send {
   const left = [answers].flat();
+  let after = lookAfter;
   return async () => {
+    if (left.length === 0 && after) {
+      const looked = after;
+      after = undefined;
+      return looked;
+    }
     const next = left.shift();
     if (!next) throw new Error("It sent more requests than `answer` has");
     return left.length > 0 ? next : last(next);
@@ -506,9 +518,13 @@ describe.each(newest.map((node) => [node.type, node] as const))(
 
     if (node.run) {
       test("the example gives the item it promises", async () => {
-        const { settings, output, answer, outcome, resumed } =
+        const { settings, output, answer, lookAfter, outcome, resumed } =
           await exampleOf(node);
-        let result = await run(node, settings, answering(answer));
+        let result = await run(
+          node,
+          settings,
+          answering(answer, undefined, lookAfter),
+        );
         expect(result.outcome, "add `outcome` to example.ts").toBe(outcome);
         expect(node.splits === true).toBe(outcome === "split");
         if (result.outcome === "stop") return;

@@ -6,6 +6,11 @@ export default {
     {
       status: 200,
       headers: {},
+      body: { sheets: [{ properties: { title: "Leads" } }] },
+    },
+    {
+      status: 200,
+      headers: {},
       body: {
         valueRanges: [
           {
