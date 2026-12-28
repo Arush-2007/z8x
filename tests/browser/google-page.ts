@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { AskedTable, TableAnswer } from "@z8x/core/contracts";
 import { nodes } from "@z8x/nodes";
 import type { LoginChoice } from "../../apps/web/credentials/shown-logins";
@@ -142,4 +142,22 @@ export async function playGoogle(
     return route.fulfill({ json: answer satisfies TableAnswer | undefined });
   });
   return google;
+}
+
+export const inPicker = (page: Page) =>
+  page.frameLocator('iframe[title="Google Picker"]');
+
+/**
+ * Clicks a file or “Cancel” in the played window, which then closes. Chromium can
+ * lose a click on a frame that it has only just drawn, so it clicks again, as a
+ * person would.
+ */
+export async function clickInPicker(page: Page, name: string): Promise<void> {
+  const button = inPicker(page).getByRole("button", { name });
+  await button.waitFor();
+  const dialog = page.locator(".picker-dialog");
+  await expect(async () => {
+    if ((await dialog.count()) > 0) await button.click({ timeout: 1_000 });
+    await expect(dialog).toHaveCount(0, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
 }

@@ -14,7 +14,7 @@ import type {
   ShownLogin,
 } from "../../apps/web/credentials/shown-logins";
 import { problemsWith } from "../../apps/web/editor/panel/check";
-import { LEADS, playGoogle } from "./google-page";
+import { clickInPicker, LEADS, playGoogle } from "./google-page";
 import {
   aStep,
   choose,
@@ -28,11 +28,7 @@ import { expect, test } from "./setup";
 
 async function fillTab(panel: Locator) {
   await panel.getByRole("button", { name: "Spreadsheet: none chosen" }).click();
-  await panel
-    .page()
-    .frameLocator('iframe[title="Google Picker"]')
-    .getByRole("button", { name: "Leads 2026" })
-    .click();
+  await clickInPicker(panel.page(), "Leads 2026");
   await choose(panel, "Tab", "Asha's leads");
   await expect(panel.getByText("3 columns")).toBeVisible();
 }
