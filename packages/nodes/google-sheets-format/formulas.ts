@@ -30,15 +30,17 @@ export function formulaOf(
   columns: readonly string[],
 ): string {
   const cell = cellOf(columns, condition.column);
-  // What the cell shows, as every other step sees it.
-  const text = `TO_TEXT(${cell})`;
+  const shown = `TO_TEXT(${cell})`;
+  // What every other step reads: 500 for a cell that shows `₹ 500`, but a date as
+  // it is shown.
+  const text = `IF(AND(ISNUMBER(${cell}),NOT(ISDATE(${cell}))),TO_TEXT(TO_PURE_NUMBER(${cell})),${shown})`;
   const { operator, compareTo, ignoreCase, ignoreCharacters } = condition;
   const [left, right] = [text, literal(compareTo)].map((side) => {
     const kept = without(side, ignoreCharacters);
     return ignoreCase ? `LOWER(${kept})` : kept;
   });
   // A value that cannot be read as a number makes an error, and so a no.
-  const number = numberIn(cell, text, ignoreCharacters);
+  const number = numberIn(cell, shown, ignoreCharacters);
   const comparesNumber = (sign: string) =>
     `IFERROR(${number}${sign}${numberOf(condition)},FALSE)`;
   const equals = () => {
@@ -50,7 +52,7 @@ export function formulaOf(
   const contains = `ISNUMBER(FIND(${right},${left}))`;
   const isEmpty = `REGEXMATCH(TRIM(${text}),${literal(String.raw`^(\[\])?$`)})`;
   const comparesDate = (sign: string) =>
-    `IFERROR(IF(ISDATE(${cell}),INT(${cell}),DATEVALUE(${text}))${sign}${dayIn(compareTo)},FALSE)`;
+    `IFERROR(IF(ISDATE(${cell}),INT(${cell}),DATEVALUE(${shown}))${sign}${dayIn(compareTo)},FALSE)`;
 
   switch (operator) {
     case "equals":
