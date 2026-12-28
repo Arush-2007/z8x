@@ -1,12 +1,13 @@
 "use client";
 
 import { useReactFlow, useStoreApi } from "@xyflow/react";
+import type { WorkflowDraft } from "@z8x/core/contracts";
 import { useMemo } from "react";
 import { toast } from "../components/toast";
 import { useEditor } from "./editor-context";
 import { autoLayoutNodes, layoutChanged } from "./lib/auto-layout";
 import { MAX_ZOOM, NODE_SIZE } from "./lib/canvas-metrics";
-import { fromDraft, type StepData, type StepNode } from "./lib/draft";
+import { fromDraft, type StepData, type StepNode, toDraft } from "./lib/draft";
 import { duplicateSelectedNodes, selectAllNodes } from "./lib/node-shortcuts";
 import type { Branch } from "./lib/shown-check";
 
@@ -58,15 +59,23 @@ export function useCanvasActions() {
       add: (node: StepNode) => setNodes([...shown().nodes, node]),
 
       /** Changes a step's settings and saves at once. */
-      change(id: string, change: Partial<StepData>) {
+      change(
+        id: string,
+        change: Partial<StepData>,
+        follow?: (draft: WorkflowDraft) => WorkflowDraft | null,
+      ) {
         session.saveNextAtOnce();
-        setNodes(
-          shown().nodes.map((node) =>
-            node.id === id
-              ? { ...node, data: { ...node.data, ...change } }
-              : node,
-          ),
+        const { nodes, edges } = shown();
+        const changed = nodes.map((node) =>
+          node.id === id
+            ? { ...node, data: { ...node.data, ...change } }
+            : node,
         );
+        const next = follow?.(toDraft(changed, edges, session.draft));
+        if (!next) return setNodes(changed);
+        // One change, so undoing takes back all of it.
+        session.commit(next);
+        setNodes(fromDraft(next, { nodes: changed, edges }).nodes);
       },
 
       duplicate() {

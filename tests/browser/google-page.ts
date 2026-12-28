@@ -1,10 +1,16 @@
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import type { AskedTable, TableAnswer } from "@z8x/core/contracts";
+import { nodes } from "@z8x/nodes";
 import type { LoginChoice } from "../../apps/web/credentials/shown-logins";
+import { FakeGoogle } from "../google-sheets/fake-google";
+import { connection } from "../google-sheets/setup";
 
 export const FILES = "https://www.googleapis.com/auth/drive.file";
 export const LEADS = "1LeadsLeadsLeadsLeadsLeadsLeadsLeads";
 export const BILLS = "1BillsBillsBillsBillsBillsBillsBills";
+
+type WantedTable = Omit<AskedTable, "id" | "workspaceId">;
 
 interface PlayedTab {
   sheetId: number;
@@ -23,8 +29,8 @@ export interface PlayedGoogle {
   asked: {
     logins: { login_hint: string; prompt: string; scope: string }[];
     pickers: Record<string, unknown>[];
-    /** The addresses that were read, without what is before the id. */
-    reads: string[];
+    /** What the page asked the worker to read with the saved login. */
+    tables: WantedTable[];
   };
 }
 
@@ -53,7 +59,7 @@ export const googleChoice = (...emails: string[]): LoginChoice => ({
 
 /**
  * Plays Google's two scripts, its file picker in a frame of another website, and
- * the two APIs that the page reads, as Google's documentation describes them.
+ * the API that says whose window it was, as Google's documentation describes them.
  */
 export async function playGoogle(
   page: Page,
@@ -79,7 +85,7 @@ export async function playGoogle(
         tabs: [{ sheetId: 0, title: "All", names: ["No.", "Amount"] }],
       },
     },
-    asked: { logins: [], pickers: [], reads: [] },
+    asked: { logins: [], pickers: [], tables: [] },
   };
   await page.route("**/api/connections*app=google*", (route) =>
     route.fulfill({ json: choice }),
@@ -115,44 +121,43 @@ export async function playGoogle(
     const emailAddress = token.replace("Bearer token-of-", "");
     return route.fulfill({ headers: cors, json: { user: { emailAddress } } });
   });
-  await page.route(
-    "https://sheets.googleapis.com/v4/spreadsheets/**",
-    (route) => {
-      const { pathname } = new URL(route.request().url());
-      const asked = decodeURIComponent(pathname).replace(
-        "/v4/spreadsheets/",
-        "",
+  // The web app asks the worker, which reads with the saved login. Here the step's
+  // own code reads, from the files above.
+  await page.route("**/api/tables", async (route) => {
+    const asked = route.request().postDataJSON() as WantedTable;
+    google.asked.tables.push(asked);
+    const sheets = new FakeGoogle();
+    for (const [id, { name, tabs }] of Object.entries(google.files)) {
+      sheets.names.set(id, name);
+      sheets.put(
+        id,
+        ...tabs.map(({ names, ...tab }) => ({ ...tab, rows: [names] })),
       );
-      if (route.request().method() !== "OPTIONS")
-        google.asked.reads.push(asked);
-      const [id = "", , range] = asked.split("/");
-      const file = google.files[id];
-      const refuse = (status: number) =>
-        route.fulfill({
-          status,
-          headers: cors,
-          json: { error: { code: status } },
-        });
-      if (!file) return refuse(404);
-      if (!range) {
-        return route.fulfill({
-          headers: cors,
-          json: {
-            properties: { title: file.name },
-            sheets: file.tabs.map(({ names: _, ...properties }) => ({
-              properties,
-            })),
-          },
-        });
-      }
-      const title = /^'(.*)'!1:1$/.exec(range)?.[1]?.replaceAll("''", "'");
-      const tab = file.tabs.find((tab) => tab.title === title);
-      if (!tab) return refuse(400);
-      return route.fulfill({
-        headers: cors,
-        json: { range, ...(tab.names.length > 0 && { values: [tab.names] }) },
-      });
-    },
-  );
+    }
+    const { type, version, file, tab } = asked;
+    const answer = await nodes
+      .find(type, version)
+      ?.readTable?.({ file, tab, connection, tools: { http: sheets } })
+      .catch(({ message }: Error) => ({ problem: message }));
+    return route.fulfill({ json: answer satisfies TableAnswer | undefined });
+  });
   return google;
+}
+
+export const inPicker = (page: Page) =>
+  page.frameLocator('iframe[title="Google Picker"]');
+
+/**
+ * Clicks a file or “Cancel” in the played window, which then closes. Chromium can
+ * lose a click on a frame that it has only just drawn, so it clicks again, as a
+ * person would.
+ */
+export async function clickInPicker(page: Page, name: string): Promise<void> {
+  const button = inPicker(page).getByRole("button", { name });
+  await button.waitFor();
+  const dialog = page.locator(".picker-dialog");
+  await expect(async () => {
+    if ((await dialog.count()) > 0) await button.click({ timeout: 1_000 });
+    await expect(dialog).toHaveCount(0, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
 }

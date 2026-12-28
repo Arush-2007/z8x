@@ -7,10 +7,6 @@ const restraint = (...values: string[]) => ({
   showWhen: { setting: "operator", values },
 });
 
-/** For the panel, below what a value is compared with. */
-export const COMPARE_TO_HELP =
-  "Several words are written as intern, internship. A date is written as 2027-01-31 or 31 Jan 2027, or as today, 7 days ago or in 3 days.";
-
 /**
  * One question about a value. References in it are already filled in. Every node
  * that compares uses this, so they all give the same answer.
@@ -69,10 +65,9 @@ export const comparison = z.object({
     .meta(
       shown({
         title: "Value",
-        description: COMPARE_TO_HELP,
         field: {
           kind: "text",
-          placeholder: "A fixed value, or @<HTTP_REQUEST_1.body>@",
+          placeholder: "A value or a field",
           showWhen: {
             setting: "operator",
             values: [
@@ -87,6 +82,23 @@ export const comparison = z.object({
               "after",
             ],
           },
+          placeholderWhen: [
+            {
+              setting: "operator",
+              values: ["has_word"],
+              placeholder: "intern, internship",
+            },
+            {
+              setting: "operator",
+              values: ["before"],
+              placeholder: "31 Jan 2027 or in 3 days",
+            },
+            {
+              setting: "operator",
+              values: ["after"],
+              placeholder: "31 Jan 2027 or 7 days ago",
+            },
+          ],
         },
       }),
     ),

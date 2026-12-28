@@ -14,7 +14,7 @@ import type {
   ShownLogin,
 } from "../../apps/web/credentials/shown-logins";
 import { problemsWith } from "../../apps/web/editor/panel/check";
-import { LEADS, playGoogle } from "./google-page";
+import { clickInPicker, LEADS, playGoogle } from "./google-page";
 import {
   aStep,
   choose,
@@ -28,11 +28,7 @@ import { expect, test } from "./setup";
 
 async function fillTab(panel: Locator) {
   await panel.getByRole("button", { name: "Spreadsheet: none chosen" }).click();
-  await panel
-    .page()
-    .frameLocator('iframe[title="Google Picker"]')
-    .getByRole("button", { name: "Leads 2026" })
-    .click();
+  await clickInPicker(panel.page(), "Leads 2026");
   await choose(panel, "Tab", "Asha's leads");
   await expect(panel.getByText("3 columns")).toBeVisible();
 }
@@ -211,8 +207,13 @@ const filled: Record<
     async fill(panel) {
       await fillTab(panel);
       await choose(panel, "Start when a row is", "Changed");
-      await panel.getByRole("button", { name: "Add column" }).click();
-      await choose(panel, "Column 1", "Status");
+      await panel
+        .getByRole("button", { name: "Only changes in these columns: Every" })
+        .click();
+      const list = panel.page().getByRole("dialog", { name: /^Only changes/ });
+      await list.getByRole("checkbox", { name: "Status" }).click();
+      await list.getByRole("button", { name: "Done" }).click();
+      await expect(list).toBeHidden();
     },
     settings: {
       spreadsheetId: LEADS,
@@ -380,7 +381,8 @@ test("every node can be filled in, saved and opened again", async ({
       expect(saved.settings).toMatchObject(settings);
 
       await openPanel(page, name);
-      expect(await filledIn(panel)).toEqual(seen);
+      // The account comes a moment later than the rest.
+      await expect.poll(() => filledIn(panel)).toEqual(seen);
       await save(panel);
       expect(await savedStep(page, id)).toEqual(saved);
     });
@@ -542,7 +544,7 @@ test("a node that nobody has seen before gets a panel that works", async ({
   });
 
   await openPanel(page, "MADE_UP_1");
-  expect(await filledIn(panel)).toEqual(seen);
+  await expect.poll(() => filledIn(panel)).toEqual(seen);
   // A hidden setting keeps nothing.
   await panel.getByRole("switch", { name: "Sure" }).click();
   await save(panel);

@@ -30,7 +30,7 @@ A workflow automation platform. Read the rules before changing anything.
 
 ```
 apps/web                      Next.js: the website, the editor and incoming webhooks
-apps/worker                   Starts startRunLoop, startTriggerLoop, startEmailLoop, startHistoryLoop and startSpreadsheetLoop
+apps/worker                   Starts startRunLoop, startTriggerLoop, startEmailLoop, startHistoryLoop, startSpreadsheetLoop and startTableLoop
 apps/web/account              The Settings and Profile pages
 apps/web/approvals            The page where a person answers what a run asks
 apps/web/components/long-text.tsx  Text that may not fit. No page cuts text in another way
@@ -46,6 +46,7 @@ packages/core/triggers        The trigger loop, the webhook intake and schedule 
 packages/core/emails          The email loop: what the owner is told, and sending every email that waits
 packages/core/history         The history loop: writes what the dashboards show, from saved rows
 packages/core/spreadsheets    The spreadsheet loop: writes an Excel file with the runs of a month
+packages/core/tables          The table loop: reads the tabs and columns of a sheet for the settings panel
 packages/core/limits          Every limit, one entry each
 packages/core/columns         The names of a table's columns, for steps and for the panel
 packages/core/compare         The question that Condition, Switch and other nodes ask about a value
@@ -59,6 +60,7 @@ packages/adapters/postgres/runs         The queue and the step results, in singl
 packages/adapters/postgres/memory       What a workflow has seen before
 packages/adapters/postgres/history      The lines of the dashboards. They stay when their run is deleted
 packages/adapters/postgres/spreadsheets  What goes into the spreadsheet of a month, and its file in parts
+packages/adapters/postgres/tables       What the settings panel asks the worker to read
 packages/adapters/postgres/connections  Saved logins. The web app's part never returns a secret
 packages/adapters/postgres/owner        What only the owner's commands read and change, in every workspace
 packages/adapters/keys        Seals logins with our own pair of keys. The half that opens them is only for the worker
@@ -67,7 +69,7 @@ packages/adapters/http        The web client that every node uses
 packages/adapters/sandbox     Runs customer code on threads of its own
 packages/adapters/aws         Files in S3 or a host like it, and a key for logins in KMS, which we do not use
 packages/adapters/resend      Sends the emails
-packages/adapters/google      Empty until its adapter is built. What the browser asks Google is in apps/web/editor/panel/google
+packages/adapters/google      Empty until its adapter is built. Google's window for choosing a file is in apps/web/editor/panel/google
 packages/nodes/<type>         One node. The folder's name is the node's type
 packages/nodes/shared/<app>   Code that several nodes of one app use. No node
 deploy                        The server: its programs, settings, deploys and backups
@@ -109,4 +111,5 @@ Add one entry to `packages/core/connections/logins.ts`. The Credentials page, th
 4. If it asks an AI, set `usesAi`, because not every plan has such steps.
 5. Say what the dashboards show in `dashboard`. `about` is the first word of the titles on the page of the step, such as “Email”. A value that must be seen for a year, such as the address of an email, is named in `output` or `settings`. `numbers` is what people count of it, such as emails sent, `lines` is the sentence for each thing it did, and `content` is what a click on that opens. The pages show those without code of their own.
 6. Add an `example.ts` with `settings` that work, the `output` they give, and `badSettings` that are refused. `tests/every-node.test.ts` runs it, and lists what else a node may need there, such as the `answer` of an app, what a trigger that watches something sees when it `looks`, or the `outcome` of a node that waits.
-7. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.
+7. If its settings name a table in an app, such as a tab of a spreadsheet, add `readTable`. The panel shows with it what the table is like now. The worker calls it, with the saved login.
+8. When the output changes, export a list with the new version and the old one: `export default [v2, v1]`.

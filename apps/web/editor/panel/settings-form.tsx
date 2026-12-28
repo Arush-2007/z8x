@@ -1,5 +1,6 @@
 "use client";
 
+import { findColumn } from "@z8x/core/columns";
 import type { DescribedSchema } from "@z8x/core/node-format";
 import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { type ComponentType, type ReactNode, useId, useState } from "react";
@@ -35,6 +36,7 @@ import {
   ITSELF,
   type ListItem,
   newItem,
+  placeholderOf,
   placeIn,
   type Row,
   type Setting,
@@ -43,7 +45,10 @@ import {
 } from "./form";
 import { Messages } from "./message";
 import { usePanel, useProblems } from "./panel-context";
+import { ColumnListField } from "./sheet/column-list-field";
+import { MissingNote } from "./sheet/notice";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
+import { useSheet } from "./sheet/sheet-context";
 import {
   GoogleSheetField,
   SheetColumnField,
@@ -95,17 +100,20 @@ export function SettingsForm({
   form,
   onChange,
   place = "",
-  isQuestion = false,
+  question,
 }: {
   schema: DescribedSchema;
   form: Form;
   onChange: (form: Form, changed: string) => void;
   /** Where these settings are, such as `cases.0`. */
   place?: string;
-  /** Shows them beside each other and without labels, as one question. */
-  isQuestion?: boolean;
+  /**
+   * Shows them beside each other and without labels, as one question. The note is
+   * below them, and the button beside what is folded.
+   */
+  question?: { note: ReactNode; button: ReactNode };
 }) {
-  const shown = shownSettings(schema, form);
+  const shown = untilTab(shownSettings(schema, form), form);
   const program = shown.find(({ field }) => isProgram(field.kind));
   // Shown together with the formula or code that uses them.
   const valuesSetting =
@@ -124,12 +132,15 @@ export function SettingsForm({
   const show = (setting: Setting, isSmall: boolean) => (
     <SettingField
       key={setting.name}
-      setting={setting}
+      setting={{
+        ...setting,
+        field: { ...setting.field, placeholder: placeholderOf(setting, form) },
+      }}
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
       isSmall={isSmall}
-      isLabelHidden={isQuestion && !isSmall}
+      isLabelHidden={question !== undefined && !isSmall}
       values={
         setting === program && valuesSetting
           ? {
@@ -169,24 +180,37 @@ export function SettingsForm({
       </Group>
     );
   });
-  if (!isQuestion) return parts;
+  if (!question) return parts;
   const isInGroup = (index: number) => shown[index]?.field.group !== undefined;
-  const question = parts.filter((_, index) => !isInGroup(index));
+  const fields = parts.filter((_, index) => !isInGroup(index));
   return (
     <>
       <div
         className={cn(
-          "grid items-start gap-2",
-          question.length > 2
-            ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
-            : "grid-cols-2",
+          "grid grid-cols-[minmax(0,1fr)] items-start gap-2",
+          fields.length > 2
+            ? "sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
+            : "sm:grid-cols-2",
         )}
       >
-        {question}
+        {fields}
       </div>
-      {parts.filter((_, index) => isInGroup(index))}
+      {question.note}
+      <div className="flex items-start justify-end gap-2">
+        <div className="min-w-0 flex-1">
+          {parts.filter((_, index) => isInGroup(index))}
+        </div>
+        {question.button}
+      </div>
     </>
   );
+}
+
+/** What comes after a tab is about its columns, so the tab is chosen first. */
+function untilTab(shown: Setting[], form: Form): Setting[] {
+  const at = shown.findIndex(({ field }) => field.kind === "sheet-tab");
+  const tab = shown[at];
+  return tab && form.values[tab.name] === "" ? shown.slice(0, at + 1) : shown;
 }
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
@@ -305,9 +329,21 @@ function SettingField({
       className={cn(
         "grid grid-cols-[minmax(0,1fr)] gap-2",
         isProgram(kind) && "gap-4",
+        kind === "sheet-tab" &&
+          value !== "" &&
+          "not-last:border-b not-last:pb-4",
       )}
     >
-      {label}
+      {kind === "row-match" ? (
+        <div className="flex items-baseline justify-between gap-3">
+          {label}
+          <span className="shrink-0 text-muted-foreground text-xs">
+            All conditions must match
+          </span>
+        </div>
+      ) : (
+        label
+      )}
       {field}
       {texts}
     </div>
@@ -379,12 +415,14 @@ function Group({
 
 /** Repeats the fields of one item, such as a case of Switch. */
 function ListField({
-  setting: { schema, field },
+  setting,
   value,
   onChange,
   place,
+  isSmall,
   control,
 }: FieldProps<ListItem[]>) {
+  const { schema, field } = setting;
   const items = schema.items ?? {};
   const itemName = field.kind === "list" ? field.itemName : "";
   const least = Number(schema.minItems ?? 0);
@@ -406,6 +444,21 @@ function ListField({
       value.map((other) => (other === item ? { ...item, form } : other)),
     );
   const isGroups = items.properties !== undefined;
+  const columns = useSheet().seen?.columns ?? [];
+  // Without the names, a person can still type them.
+  if (items.field?.kind === "sheet-column" && columns.length > 0) {
+    return (
+      <ColumnListField
+        setting={setting}
+        columns={columns}
+        value={value}
+        onChange={onChange}
+        place={place}
+        isSmall={isSmall}
+        control={control}
+      />
+    );
+  }
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
@@ -466,58 +519,82 @@ function RowMatchField({
   place,
   control,
 }: FieldProps<ListItem[]>) {
+  const items = schema.items ?? {};
+  const columns = useSheet().seen?.columns ?? [];
+  const { problems } = usePanel();
+  const about = settingsOf(items).find(
+    ({ field }) => field.kind === "sheet-column",
+  );
+  /** The name of a column that the tab no longer has. */
+  const missingIn = (item: ListItem, index: number) => {
+    if (!about || columns.length === 0) return null;
+    // Saving has said it already, in the same place.
+    if (problems.has(placeIn(placeIn(place, index), about.name))) return null;
+    const name = String(item.form.values[about.name] ?? "").trim();
+    return name === "" || findColumn(columns, name) !== -1 ? null : name;
+  };
+
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
     <div
       role="group"
       {...control}
       aria-label={schema.title}
-      className="space-y-3"
+      className="space-y-2.5"
     >
-      {value.map((item, index) => (
-        // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
-        <div
-          key={item.key}
-          role="group"
-          aria-label={`Condition ${index + 1}`}
-          className="space-y-3 rounded-lg border p-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground text-xs">
-              Condition {index + 1}
-            </span>
-            {value.length > Number(schema.minItems ?? 0) ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onChange(value.filter((one) => one !== item))}
-                aria-label={`Remove condition ${index + 1}`}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            ) : null}
+      {value.map((item, index) => {
+        const missing = missingIn(item, index);
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
+          <div
+            key={item.key}
+            role="group"
+            aria-label={`Condition ${index + 1}`}
+            className="space-y-2 rounded-lg border p-3 pb-1.5"
+          >
+            <SettingsForm
+              schema={items}
+              form={item.form}
+              onChange={(form) =>
+                onChange(
+                  value.map((one) => (one === item ? { ...item, form } : one)),
+                )
+              }
+              place={placeIn(place, index)}
+              question={{
+                note: missing ? (
+                  <MissingNote>
+                    “{missing}” is missing from this tab. Choose its
+                    replacement.
+                  </MissingNote>
+                ) : null,
+                button:
+                  value.length > Number(schema.minItems ?? 0) ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="-mt-0.5 text-muted-foreground"
+                      onClick={() =>
+                        onChange(value.filter((one) => one !== item))
+                      }
+                      aria-label={`Remove condition ${index + 1}`}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  ) : null,
+              }}
+            />
           </div>
-          <SettingsForm
-            schema={schema.items ?? {}}
-            form={item.form}
-            onChange={(form) =>
-              onChange(
-                value.map((one) => (one === item ? { ...item, form } : one)),
-              )
-            }
-            place={placeIn(place, index)}
-            isQuestion
-          />
-        </div>
-      ))}
+        );
+      })}
       <Button
         type="button"
         variant="outline"
         size="sm"
         onClick={() => onChange([...value, newItem(schema, field)])}
       >
-        <Plus className="mr-1.5 size-3.5" />
+        <Plus className="size-3.5" />
         Add condition
       </Button>
     </div>

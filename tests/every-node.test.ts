@@ -120,14 +120,16 @@ function checkSettings(
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
       expect(properties, setting).toHaveProperty(seenSetting);
     }
-    const { showWhen } = schema.field ?? {};
-    if (!showWhen) continue;
-    const other = properties[showWhen.setting];
-    expect(other, `${setting}: no setting ${showWhen.setting}`).toBeDefined();
-    if (other?.enum) {
-      expect(other.enum, setting).toEqual(
-        expect.arrayContaining(showWhen.values),
-      );
+    const { showWhen, placeholderWhen = [] } = schema.field ?? {};
+    for (const when of [showWhen, ...placeholderWhen]) {
+      if (!when) continue;
+      const other = properties[when.setting];
+      expect(other, `${setting}: no setting ${when.setting}`).toBeDefined();
+      if (other?.enum) {
+        expect(other.enum, setting).toEqual(
+          expect.arrayContaining(when.values),
+        );
+      }
     }
   }
 }
@@ -363,6 +365,15 @@ describe.each(newest.map((node) => [node.type, node] as const))(
         expect(node.branches, "`failedWay` needs a branch").toBeDefined();
       });
     }
+
+    test("the panel can read the table that its settings name", () => {
+      const [described] = describeNodes({ all: [node], find: () => node });
+      const { properties = {} } = described?.input ?? {};
+      const needsIt = Object.values(properties).some(
+        ({ field }) => field?.kind === "google-sheet",
+      );
+      expect(node.readTable !== undefined, "add `readTable`").toBe(needsIt);
+    });
 
     if (node.connection) {
       const { app, scopes = [] } = node.connection;

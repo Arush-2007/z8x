@@ -15,6 +15,7 @@ import {
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange } from "../shared/google-sheets/places";
+import { readTable } from "../shared/google-sheets/read-table";
 import {
   type Conditions,
   rowsThatFit,
@@ -63,7 +64,7 @@ const input = z
       shown({
         title: "Match the row where…",
         description:
-          "The row must fit all of them, such as “Phone equals” the number from an earlier step. A row number needs one too: rows move when somebody adds or sorts some, and the number then belongs to another row.",
+          "Such as “Phone equals” the number from an earlier step. A row number needs one too: rows move when somebody adds or sorts some, and the number then belongs to another row.",
         field: { kind: "row-match" },
       }),
     ),
@@ -104,7 +105,7 @@ const input = z
     }
   })
   .describe(
-    "Writes new values into one row, and leaves its other columns as they are. Continues by Updated, or by Not found when no row fits.",
+    "Writes new values into one row, and leaves its other columns as they are. Continues by Updated, or by Not found when no row fits. The first row of the tab must name the columns.",
   );
 const output = z.object(maybeRowFields);
 type Input = z.infer<typeof input>;
@@ -121,6 +122,7 @@ export default defineNode({
   description: "Changes a row of a Google Sheets tab",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input,
   output,
   dashboard: {

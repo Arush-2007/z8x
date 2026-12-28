@@ -141,6 +141,7 @@ model Workspace {
   payments        Payment[]
   emails          Email[]
   spreadsheets    Spreadsheet[]
+  askedTables     AskedTable[]
 
   @@map("workspaces")
 }
@@ -640,6 +641,29 @@ model SpreadsheetPart {
   @@map("spreadsheet_parts")
 }
 
+/// What the settings panel wants to know about a table in somebody's app, such as
+/// the columns of a tab. The worker answers, and reading the answer deletes it.
+model AskedTable {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  connectionId String    @map("connection_id") @db.Uuid
+  /// The node that knows how to read it.
+  nodeType     String    @map("node_type")
+  nodeVersion  Int       @map("node_version")
+  /// The app's own ids.
+  file         String
+  tab          String?
+  takenAt      DateTime? @map("taken_at") @db.Timestamptz(3)
+  answer       Json?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  workspace  Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@map("asked_tables")
+}
+
 // ------------------------------------------------- Files, sign-ins, usage
 
 enum FileOwner {
@@ -695,6 +719,7 @@ model Connection {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   checks    Check[]
+  tables    AskedTable[]
 
   /// One account is saved once per workspace. Connecting it again renews it.
   @@unique([workspaceId, app, accountId])

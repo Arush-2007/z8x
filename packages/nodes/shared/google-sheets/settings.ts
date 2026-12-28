@@ -30,8 +30,7 @@ export const tabSettings = {
     .meta(
       shown({
         title: "Tab",
-        description:
-          "The first row of the tab must name the columns. The step still finds the tab when somebody renames it.",
+        description: "The step still finds the tab when somebody renames it.",
         field: { kind: "sheet-tab" },
       }),
     ),
@@ -104,7 +103,6 @@ export const conditions = z
   .meta(
     shown({
       title: "Match rows where…",
-      description: "A row must fit all of them.",
       field: { kind: "row-match" },
     }),
   );

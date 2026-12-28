@@ -49,7 +49,7 @@ export function withStepNames(
   nameOf: (stepId: string) => string | undefined,
 ): string {
   return replaceReferences(text, ({ stepId, path }) =>
-    write({ stepId: nameOf(stepId) ?? stepId, path }),
+    writeReference({ stepId: nameOf(stepId) ?? stepId, path }),
   );
 }
 
@@ -63,11 +63,12 @@ export function withStepIds(
 ): string {
   return replaceReferences(text, ({ stepId: name, path }, written) => {
     const stepId = name === INPUTS ? undefined : idOf(name);
-    return stepId === undefined ? written : write({ stepId, path });
+    return stepId === undefined ? written : writeReference({ stepId, path });
   });
 }
 
-const write = ({ stepId, path }: Reference) =>
+/** The reference as it stands in a text. */
+export const writeReference = ({ stepId, path }: Reference): string =>
   path === "" ? `@<${stepId}>@` : `@<${stepId}.${path}>@`;
 
 function parse(inside: string): Reference {

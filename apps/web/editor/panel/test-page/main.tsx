@@ -43,12 +43,16 @@ const {
 const nodes = [...window.nodes, ...(test.nodes ?? [])];
 
 /** The panel uses nothing else of the editor. */
-const editor = { iconOf } as EditorContextValue;
+const editor = { iconOf, nodeOf } as unknown as EditorContextValue;
 
-function iconOf(step: { type: string; version: number }): ReactNode {
-  const node = nodes.find(
+function nodeOf(step: { type: string; version: number }) {
+  return nodes.find(
     ({ type, version }) => type === step.type && version === step.version,
   );
+}
+
+function iconOf(step: { type: string; version: number }): ReactNode {
+  const node = nodeOf(step);
   if (!node) return null;
   return node.icon.endsWith(".svg") ? (
     // biome-ignore lint/performance/noImgElement: only for tests
@@ -101,12 +105,14 @@ function Page() {
           usedNames={steps.map(({ name }) => name)}
           problems={problems}
           workflowId={workflowId}
-          onSave={(change) =>
-            setSteps((now) =>
-              now.map((step) =>
+          onSave={(change, follow) =>
+            setSteps((now) => {
+              const steps = now.map((step) =>
                 step.id === openId ? { ...step, ...change } : step,
-              ),
-            )
+              );
+              const draft = { inputs: [], lines: [], steps };
+              return follow?.(draft)?.steps ?? steps;
+            })
           }
           onClose={() => setOpenId(null)}
           saveDraft={async () => true}

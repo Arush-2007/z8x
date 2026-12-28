@@ -18,6 +18,8 @@ export interface AccountState {
   choose: (connectionId: string | null) => void;
   /** After a new login was saved in the panel itself. */
   added: (connectionId: string) => void;
+  /** After the app has refused something, which may have been the login. */
+  readAgain: () => void;
 }
 
 /**
@@ -39,7 +41,12 @@ export function useAccount(
     if (app === undefined) return;
     let isOpen = true;
     readLoginChoice(app).then((next) => {
-      if (isOpen) setAnswer(next);
+      if (!isOpen) return;
+      // The last list is still good when another look at it fails, such as without
+      // a connection. Without it, the settings would leave the screen.
+      setAnswer((last) =>
+        last && "saved" in last && "problem" in next ? last : next,
+      );
     });
     return () => {
       isOpen = false;
@@ -47,6 +54,7 @@ export function useAccount(
   }, [app, reading]);
 
   if (!need) return null;
+  const readAgain = () => setReading((count) => count + 1);
   const saved = answer && "saved" in answer ? answer.saved : [];
   const only = !need.optional && saved.length === 1 ? saved[0]?.id : undefined;
   const usedId = connectionId ?? only ?? null;
@@ -62,8 +70,9 @@ export function useAccount(
     choose,
     added(id) {
       choose(id);
-      setReading((count) => count + 1);
+      readAgain();
     },
+    readAgain,
   };
 }
 

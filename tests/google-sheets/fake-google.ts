@@ -8,6 +8,8 @@ interface Tab {
   rows: string[][];
   /** How many rows the grid has, also empty ones. */
   rowCount: number;
+  /** Such as `OBJECT` for a tab with only a chart. */
+  sheetType: string;
 }
 
 interface GridRange {
@@ -42,6 +44,8 @@ export class FakeGoogle {
     undefined;
   /** Runs once Google has done what was asked, and before it answers. */
   afterwards: (call: Call) => Promise<void> | void = () => {};
+  /** What people call a spreadsheet, by its id. */
+  readonly names = new Map<string, string>();
   private readonly spreadsheets = new Map<string, Tab[]>();
 
   constructor(spreadsheets: Record<string, Partial<Tab>[]> = {}) {
@@ -53,11 +57,12 @@ export class FakeGoogle {
   put(id: string, ...tabs: Partial<Tab>[]) {
     this.spreadsheets.set(
       id,
-      tabs.map(({ sheetId = 0, title = "Leads", rows = [], rowCount }) => ({
+      tabs.map(({ sheetId = 0, title = "Leads", rows = [], ...tab }) => ({
         sheetId,
         title,
         rows,
-        rowCount: rowCount ?? Math.max(1000, rows.length),
+        rowCount: tab.rowCount ?? Math.max(1000, rows.length),
+        sheetType: tab.sheetType ?? "GRID",
       })),
     );
   }
@@ -99,7 +104,7 @@ export class FakeGoogle {
     if (!tabs) return refusal(404, "Requested entity was not found.");
     // As it travels, without anything that JSON cannot hold.
     const body = structuredClone(request.body ?? {}) as Record<string, unknown>;
-    const answer = this.answer(tabs, what, path, body);
+    const answer = this.answer(id, tabs, what, path, body);
     await this.afterwards(call);
     if (JSON.stringify(answer.body).length > MOST_BYTES) {
       throw new AnswerTooLargeError(
@@ -110,6 +115,7 @@ export class FakeGoogle {
   };
 
   private answer(
+    id: string,
     tabs: Tab[],
     what: string,
     path: string,
@@ -117,8 +123,14 @@ export class FakeGoogle {
   ): HttpResponse {
     if (what === "tabs") {
       return ok({
-        sheets: tabs.map(({ sheetId, title, rowCount }) => ({
-          properties: { sheetId, title, gridProperties: { rowCount } },
+        properties: { title: this.names.get(id) ?? "Our leads" },
+        sheets: tabs.map(({ sheetId, title, sheetType, rowCount }) => ({
+          properties: {
+            sheetId,
+            title,
+            sheetType,
+            gridProperties: { rowCount },
+          },
         })),
       });
     }
