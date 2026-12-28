@@ -149,6 +149,15 @@ async function customer(email: string) {
       masterKeyVersion: "test",
     },
   });
+  await db().askedTable.create({
+    data: {
+      workspaceId,
+      connectionId: connection.id,
+      nodeType: "google-sheets-read",
+      nodeVersion: 1,
+      file: "sheet",
+    },
+  });
   const check = await db().check.create({
     data: { workspaceId, connectionId: connection.id, resource: "sheet" },
   });

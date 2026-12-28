@@ -1,9 +1,11 @@
 import { columnsOf, letterOf } from "@z8x/core/columns";
 import {
+  type Connection,
   defineNode,
   type FailedItem,
   NoAnswerError,
   NodeError,
+  type NodeTools,
   PermanentError,
   TemporaryError,
 } from "@z8x/core/node-format";
@@ -21,7 +23,7 @@ import {
   GoogleRefusal,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import { asRecord, type Table, textOf } from "../shared/google-sheets/table";
+import { asRecord, textOf } from "../shared/google-sheets/table";
 import { asShown, placeIn } from "./place";
 import { type Item, input, type Output, output, rowOf } from "./row";
 
@@ -67,32 +69,24 @@ export default defineNode({
     eachGroup(
       items,
       ({ spreadsheetId, sheetId }) => `${spreadsheetId}:${sheetId}`,
-      (group, tab) => {
-        const spreadsheet = new Spreadsheet(
-          tab.spreadsheetId,
-          tools.http,
-          connection,
-        );
-        const read = () => tablesOf([tab], connection, tools.http);
-        const isAtBottom = group.every(
+      (group, tab) =>
+        group.every(
           ({ input }) => input.position === "bottom" && !input.emptyRowAbove,
-        );
-        return isAtBottom
-          ? addTo(spreadsheet, tab, group, read, tools.timeZone)
-          : placeIn(spreadsheet, read, tab, group, tools.timeZone);
-      },
+        )
+          ? addTo(tab, group, connection, tools)
+          : placeIn(tab, group, connection, tools),
     ),
 });
 
 /** Adds rows below the last one that is filled. */
 async function addTo(
-  spreadsheet: Spreadsheet,
   tab: Tab,
   items: Item[],
-  read: () => Promise<(tab: Tab) => Table>,
-  timeZone: string,
+  connection: Connection,
+  tools: NodeTools,
 ): Promise<Written<Output>> {
-  const { sheetId } = tab;
+  const { spreadsheetId, sheetId } = tab;
+  const spreadsheet = new Spreadsheet(spreadsheetId, tools.http, connection);
   const found = await spreadsheet.tableOf(sheetId);
   if (!found) throw noSuchTab();
   const { tableRows } = found;
@@ -100,18 +94,14 @@ async function addTo(
   // Otherwise Google finds the bottom by itself, so nobody has to read the tab.
   // No wait comes between this reading and the writing, or another run could take
   // the same number.
-  const tables = tableRows !== null || isNumbered ? await read() : null;
-  const table = tables?.(tab);
+  const table =
+    tableRows !== null || isNumbered
+      ? (await tablesOf([tab], connection, tools.http))(tab)
+      : null;
   // Google would put the rows below the empty ones that the table ends with,
   // where nobody looks for them.
-  if (tables && table && tableRows && table.rows.length + 1 < tableRows) {
-    let isFirst = true;
-    const readAgain = async () => {
-      if (!isFirst) return read();
-      isFirst = false;
-      return tables;
-    };
-    return placeIn(spreadsheet, readAgain, tab, items, timeZone);
+  if (table && tableRows && table.rows.length + 1 < tableRows) {
+    return placeIn(tab, items, connection, tools, table);
   }
   const { title, columns } = table
     ? { title: found.title, columns: table.columns }

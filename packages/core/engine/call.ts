@@ -27,7 +27,7 @@ import { type Extras, type Journal, noExtras } from "./journal";
 import type { PlannedStep } from "./plan";
 import { question } from "./question";
 import { isRefusal, sendRequests } from "./request";
-import { orAborted } from "./time";
+import { orAborted, sleep } from "./time";
 
 /** A step that is ready to run, with the items that arrived at it. */
 export interface ReadyStep extends PlannedStep {
@@ -71,6 +71,8 @@ export interface CallContext {
   timeZone: string;
   /** Aborted when the run must let go of a node that is still busy. */
   cut: AbortSignal;
+  /** Aborted when the worker shuts down. */
+  stopping: AbortSignal;
 }
 
 /**
@@ -191,7 +193,7 @@ async function callOnce(
         })),
       ),
       connection,
-      tools: toolsFor(step.id, connection, requests, context),
+      tools: toolsFor(step, node, connection, requests, context),
       resumed,
     };
     // An async function, so that a node that throws at once is caught here too.
@@ -323,13 +325,17 @@ class CallRequests {
     this.isClosed = true;
   }
 
+  refuseIfClosed() {
+    if (this.isClosed) {
+      throw new PermanentError("This step is over, so it cannot send any more");
+    }
+  }
+
   async send(
     request: HttpRequest,
     work: () => Promise<HttpResponse>,
   ): Promise<HttpResponse> {
-    if (this.isClosed) {
-      throw new PermanentError("This step is over, so it cannot send any more");
-    }
+    this.refuseIfClosed();
     const answer = work();
     if (request.method !== "GET") {
       this.sent.push(answer.then(outcomeOf, outcomeOfError));
@@ -364,15 +370,41 @@ const outcomeOfError = (error: unknown) =>
     : "accepted";
 
 function toolsFor(
-  stepId: string,
-  connection: Connection | null,
+  { id: stepId, connectionId }: ReadyStep["step"],
+  node: AnyNode,
+  opened: Connection | null,
   requests: CallRequests,
-  { adapters, claim, journal, timeZone, cut }: CallContext,
+  context: CallContext,
 ): NodeTools {
+  const { adapters, claim, connections, journal, timeZone } = context;
+  const { cut, stopping } = context;
+  let connection = opened;
+  let renewal: Promise<Connection> | null = null;
   /** A node that the run has let go of must not reach the outside any more. */
   const allowed = async () => {
     cut.throwIfAborted();
     await journal.ensureHeld();
+  };
+  /** Only the login that was chosen for this step: the node cannot name one. */
+  const renewLogin = async (): Promise<Connection> => {
+    await allowed();
+    requests.refuseIfClosed();
+    if (!connection || !connectionId) {
+      throw new PermanentError("This step has no login that could be renewed");
+    }
+    try {
+      const renewed = await beforeSending(async () => {
+        await connections.renew(connectionId);
+        return connections.open(node, connectionId);
+      });
+      connection = renewed ?? connection;
+      return connection;
+    } catch (error) {
+      // About the renewal. A node would take it for a doubt about what it sent.
+      throw error instanceof NoAnswerError
+        ? new TemporaryError(error.message)
+        : error;
+    }
   };
   const notBuilt = async () => {
     throw new PermanentError("Files in steps are not built yet");
@@ -391,6 +423,21 @@ function toolsFor(
       run: async (request) => {
         await allowed();
         return adapters.code.run(request);
+      },
+    },
+    halfway: {
+      renewLogin: () => {
+        renewal ??= renewLogin().catch((error) => {
+          // The next one who asks may have more luck.
+          renewal = null;
+          throw error;
+        });
+        return renewal;
+      },
+      wait: async (ms) => {
+        await sleep(ms, AbortSignal.any([stopping, cut]));
+        cut.throwIfAborted();
+        return !stopping.aborted;
       },
     },
     memory: {

@@ -22,6 +22,15 @@ export function nodeOf(type: string): AnyNode {
   return node;
 }
 
+/** What the engine gives to a step that is halfway. Tests replace it. */
+export const halfway = (google: FakeGoogle): NodeTools["halfway"] => ({
+  renewLogin: async () => ({
+    ...connection,
+    secrets: { access_token: google.token ?? "token" },
+  }),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms, true)),
+});
+
 type Done = NodeResult<Record<string, unknown>> & {
   changed?: { place: string; value: unknown }[];
 };
@@ -31,8 +40,16 @@ export const run = (type: string, google: FakeGoogle, ...settings: object[]) =>
   runAs("workflow-1:step-1", type, google, ...settings);
 
 /** The same for one of several steps. */
-export async function runAs(
+export const runAs = (
   stepId: string,
+  type: string,
+  google: FakeGoogle,
+  ...settings: object[]
+) => runWith({ stepId }, type, google, ...settings);
+
+/** The same with other tools. */
+export async function runWith(
+  tools: Partial<NodeTools>,
   type: string,
   google: FakeGoogle,
   ...settings: object[]
@@ -49,8 +66,10 @@ export async function runAs(
     connection,
     tools: {
       http: google,
-      stepId,
+      halfway: halfway(google),
+      stepId: "workflow-1:step-1",
       timeZone: "Asia/Kolkata",
+      ...tools,
     } as unknown as NodeTools,
     resumed: null,
   })) as Done;

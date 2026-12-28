@@ -31,6 +31,28 @@ export interface NodeTools {
     }): Promise<{ id: string }>;
   };
   code: CodeRunner;
+  /**
+   * For a `write` that is halfway, such as one that has put in a row and not yet
+   * filled it. The engine could only call it again from the start, which would
+   * repeat the first half. So it goes on by itself, or fails for good and says
+   * what is unfinished.
+   */
+  halfway: {
+    /**
+     * Renews the login of this step and returns it. `http` uses it from then on.
+     * All who ask during one call share one renewal, so a login that is refused
+     * after it stays refused.
+     *
+     * Throws a `SignInExpiredError` when the person must log in again, and a
+     * `TemporaryError` or `BusyError` when asking later may help.
+     */
+    renewLogin(): Promise<Connection>;
+    /**
+     * Waits, and returns true. Returns false as soon as the worker is stopping:
+     * then there is no time left to try again.
+     */
+    wait(ms: number): Promise<boolean>;
+  };
   memory: {
     /** Returns the keys that this step has remembered before. */
     seen(keys: string[]): Promise<Set<string>>;

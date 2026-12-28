@@ -2,6 +2,8 @@ import type { JsonObject } from "@z8x/core/contracts";
 import {
   defineNode,
   merge,
+  NodeError,
+  type NodeTools,
   nodeList,
   PermanentError,
   z,
@@ -12,6 +14,8 @@ export interface NodeOptions {
   turnedAround?: boolean;
   /** What the node `slow` waits for before it sends. */
   beforeSlowSends?: () => Promise<void>;
+  /** What `two-parts` and `two-parts-open` do between their two requests. */
+  halfway?: (tools: NodeTools) => Promise<void>;
 }
 
 /** What only a screen needs. */
@@ -23,6 +27,7 @@ const number = z.object({ n: z.coerce.number() });
 export function testNodes({
   turnedAround = false,
   beforeSlowSends = async () => {},
+  halfway = async () => {},
 }: NodeOptions = {}) {
   const ordered = <Item>(items: Item[]) =>
     turnedAround ? items.toReversed() : items;
@@ -102,6 +107,36 @@ export function testNodes({
       }),
     });
 
+  /** Sends two requests, and nobody may send the first one again. */
+  const inTwoParts = (type: string, connection?: { app: string }) =>
+    defineNode({
+      type,
+      version: 1,
+      name: type,
+      ...picture,
+      connection,
+      input: number,
+      output: number,
+      sideEffect: "write",
+      ifUnsure: "ask",
+      run: async ({ items, tools }) => {
+        const post = (part: string) =>
+          tools.http.send({
+            method: "POST",
+            url: `https://outside.test/${part}`,
+          });
+        try {
+          await post("first");
+          await halfway(tools);
+          await post("second");
+          return { items: items.map((item) => item.output(item.input)) };
+        } catch (error) {
+          if (!(error instanceof NodeError)) throw error;
+          return { items: items.map((item) => item.fail(error)) };
+        }
+      },
+    });
+
   return nodeList({
     who: defineNode({
       type: "who",
@@ -120,6 +155,8 @@ export function testNodes({
       sideEffect: "write",
       ifUnsure: "resend",
     }),
+    "two-parts": inTwoParts("two-parts", { app: "example" }),
+    "two-parts-open": inTwoParts("two-parts-open"),
     begin: defineNode({
       type: "begin",
       version: 1,
