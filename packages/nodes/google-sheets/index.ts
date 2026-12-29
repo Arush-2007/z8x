@@ -46,9 +46,10 @@ export default defineNode({
   neverFilled: ["action", "styles", "columnTypes", "customRules"],
   dashboard: (settings) => DASHBOARDS[actionIn(settings)],
   sideEffect: "write",
-  // The other actions change nothing when they do the same twice. A row that was
-  // deleted is not found the second time.
-  ifUnsure: (settings) => (actionIn(settings) === "add" ? "ask" : "resend"),
+  // The others change nothing when they do the same twice. The second time, Delete
+  // could take a row that came to match only after the first.
+  ifUnsure: (settings) =>
+    ["add", "delete"].includes(actionIn(settings)) ? "ask" : "resend",
   // Each tab is read once, and written in one or two requests, however many
   // items there are.
   atOnce: 100,

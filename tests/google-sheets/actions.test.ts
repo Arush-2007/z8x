@@ -371,6 +371,16 @@ describe("adding rows", () => {
       expect(google.taken()).toEqual(["table", "read", "append"]);
     });
 
+    test("after the highest number there can be, none is given twice", async () => {
+      const last = "999999999999999";
+      const { data, failed } = await add(
+        numbered("Phone", last),
+        numbered("Phone"),
+      );
+      expect(data).toMatchObject([{ row: { Phone: last } }]);
+      expect(failed[0]?.error.message).toContain("highest serial number");
+    });
+
     test("a column without numbers begins with the first one, and none is lower", async () => {
       const { data } = await add(
         numbered("Status"),
@@ -683,6 +693,7 @@ describe("adding rows under a group", () => {
       "a new row at the top": () => rows.splice(1, 0, ["9", "RJ09", "5"]),
       "a new row just above": () => rows.splice(2, 0, ["9", "RJ09", "5"]),
       "a row that was deleted": () => rows.splice(1, 1),
+      "the new row that was deleted": () => rows.splice(3, 1),
     };
     for (const [move, happen] of Object.entries(moves)) {
       rows.splice(0, rows.length, ...structuredClone(before));
@@ -696,15 +707,21 @@ describe("adding rows under a group", () => {
     }
   });
 
-  test("a formula that changes in the row above is no sign of a row that moved", async () => {
-    google.afterwards = ({ what }) => {
-      const row = google.tab(SHEET).rows[2];
-      if (what === "insert" && row) row[2] = "21";
-    };
-    const { data } = await add(visit("RJ01", "4"));
-    expect(data[0]?.rowNumber).toBe(4);
-    expect(google.taken()).toEqual(["read", "insert", "update", "read"]);
-  });
+  test.each([
+    ["above", 2],
+    ["below", 4],
+  ])(
+    "a formula that changes in the row %s is no sign of a row that moved",
+    async (_, at) => {
+      google.afterwards = ({ what }) => {
+        const row = google.tab(SHEET).rows[at];
+        if (what === "insert" && row) row[2] = "21";
+      };
+      const { data } = await add(visit("RJ01", "4"));
+      expect(data[0]?.rowNumber).toBe(4);
+      expect(google.taken()).toEqual(["read", "insert", "update", "read"]);
+    },
+  );
 
   describe("when the second request has to wait", () => {
     /** Refuses it so many times, as our own limit does. */
@@ -1532,7 +1549,8 @@ describe("deleting rows", () => {
       return undefined;
     };
     const { failed } = await remove(name("Ravi"));
-    expect(failed[0]?.error).toBeInstanceOf(NoAnswerError);
+    // The row is still there, so nobody has to be asked.
+    expect(failed[0]?.error).toBeInstanceOf(TemporaryError);
     google.intercept = () => undefined;
     const { given } = await remove(name("Ravi"));
     expect(given[0]?.branch).toBe("deleted");
