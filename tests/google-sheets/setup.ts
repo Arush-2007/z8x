@@ -39,6 +39,14 @@ type Done = NodeResult<Record<string, unknown>> & {
 export const run = (type: string, google: FakeGoogle, ...settings: object[]) =>
   runAs("workflow-1:step-1", type, google, ...settings);
 
+/** The same with one of the actions of the node for sheets. */
+export const act = (
+  google: FakeGoogle,
+  action: string,
+  ...settings: object[]
+) =>
+  run("google-sheets", google, ...settings.map((one) => ({ action, ...one })));
+
 /** The same for one of several steps. */
 export const runAs = (
   stepId: string,

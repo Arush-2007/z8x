@@ -365,8 +365,10 @@ test("records become columns, and steps of older versions keep their tabs", asyn
       ["order", "webhook-trigger", {}, "Order"],
       [
         "rows",
-        "google-sheets-read",
+        "google-sheets",
         {
+          action: "find",
+          rows: "every",
           spreadsheetId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE",
           sheetId: "0",
           seen,

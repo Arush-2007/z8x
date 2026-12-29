@@ -46,7 +46,7 @@ export const tabSettings = {
 };
 
 /** A column that a setting names, and where that is, such as `["values", "Name"]`. */
-interface Named {
+export interface Named {
   name: string;
   path: (string | number)[];
 }
@@ -76,10 +76,14 @@ export function reportMissing(
   }
 }
 
-export const inConditions = (conditions: { column: string }[]): Named[] =>
+/** @param setting the name of the setting that holds them */
+export const inConditions = (
+  conditions: { column: string }[],
+  setting: string,
+): Named[] =>
   conditions.map(({ column }, index) => ({
     name: column,
-    path: ["conditions", index, "column"],
+    path: [setting, index, "column"],
   }));
 
 export const inValues = (values: Record<string, string>): Named[] =>
@@ -107,26 +111,6 @@ export const conditions = z
     }),
   );
 
-/** What a row becomes, by the names of its columns. */
-export const newValues = z
-  .record(
-    z.string(),
-    z.string("Write a value for the column"),
-    "Add at least one column",
-  )
-  .refine(
-    (values) => Object.keys(values).some((column) => column.trim() !== ""),
-    "Add at least one column",
-  )
-  .meta(
-    shown({
-      title: "Match the columns",
-      description:
-        "A column without a value stays empty. Google reads a value as if somebody typed it, so 500 is a number. A formula is written as plain text.",
-      field: { kind: "sheet-columns" },
-    }),
-  );
-
 /** One row, as every Sheets node gives it. */
 export const rowFields = {
   /** As the spreadsheet counts: the names are in row 1. */
@@ -136,12 +120,3 @@ export const rowFields = {
     .record(z.string(), z.string())
     .meta(shown({ title: "Row", namesFrom: "seen.columns" })),
 };
-/** For a node that may find no row. The number is then null. */
-export const maybeRowFields = {
-  ...rowFields,
-  rowNumber: z
-    .number()
-    .nullable()
-    .meta(shown({ title: "Row number" })),
-};
-export const noRow = { rowNumber: null, row: {} };

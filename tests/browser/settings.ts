@@ -11,6 +11,7 @@ export const webhookKey = "a1".repeat(32);
 
 /** The people of the tests. Everyone else is refused. Each test has its own. */
 export const people = [
+  "actions",
   "amit",
   "anna",
   "arjun",

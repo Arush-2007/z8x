@@ -2,7 +2,7 @@ import { limits } from "@z8x/core/limits";
 import { PermanentError, TemporaryError } from "@z8x/core/node-format";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FakeGoogle, refusal } from "./fake-google";
-import { look, RESOURCE, run, SHEET } from "./setup";
+import { act, look, RESOURCE, SHEET } from "./setup";
 
 let google: FakeGoogle;
 let rows: string[][];
@@ -430,8 +430,10 @@ describe("rows that were deleted", () => {
 
   test("the row that Delete Row deletes is known by what was in it", async () => {
     const { snapshot } = await look(google, gone as never);
-    const { changed } = await run("google-sheets-delete", google, {
-      conditions: [{ column: "Name", operator: "equals", compareTo: "Ravi" }],
+    const { changed } = await act(google, "delete", {
+      deleteConditions: [
+        { column: "Name", operator: "equals", compareTo: "Ravi" },
+      ],
     });
     const { changes } = await look(google, gone as never, snapshot);
     expect(changes.map(({ place, value }) => [place, value])).toEqual(

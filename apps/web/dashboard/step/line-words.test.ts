@@ -1,4 +1,5 @@
 import type { JsonObject } from "@z8x/core/contracts";
+import { asSetIn } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
 import { type LineSource, wordsOf } from "./line-words";
@@ -20,7 +21,7 @@ function said(
       ...{ error: null, startedAt: start, finishedAt: start, worked: 0 },
       ...line,
     },
-    node,
+    node: asSetIn(node, settings),
     settings,
     branchName: (id) => node.branchNames?.(settings)[id] ?? id,
     timeZone: "Asia/Kolkata",
@@ -36,7 +37,7 @@ test("a line goes on with the name of its run, or stands beside it", () => {
     look: "good",
   });
   expect(
-    said("google-sheets-add", { kept: { rowNumber: 1418 } }, { seen }),
+    said("google-sheets", { kept: { rowNumber: 1418 } }, { seen }),
   ).toMatchObject({
     label: "Added",
     text: "Z-1122 · Row 1418 added to Orders",
@@ -50,15 +51,13 @@ test("a line goes on with the name of its run, or stands beside it", () => {
 });
 
 test("one row, and several", () => {
+  const find = { action: "find", seen };
   const found = { way: "found" };
-  expect(
-    said("google-sheets-find", { ...found, items: 2 }, { seen }).text,
-  ).toBe("Z-1122 · 2 rows found in Orders");
-  expect(said("google-sheets-find", found, { seen }).text).toBe(
-    "Z-1122 · 1 row found in Orders",
+  expect(said("google-sheets", { ...found, items: 1200 }, find).text).toBe(
+    "Z-1122 · 1,200 rows found in Orders",
   );
-  expect(said("google-sheets-read", { items: 1200 }, { seen }).text).toBe(
-    "Z-1122 · 1,200 rows read from Orders",
+  expect(said("google-sheets", found, find).text).toBe(
+    "Z-1122 · 1 row found in Orders",
   );
   expect(said("remember", { items: 3, arrived: 12 }).text).toBe(
     "Z-1122 · 3 new, 9 seen before",
@@ -67,15 +66,16 @@ test("one row, and several", () => {
 
 test("a line leaves out what is not known", () => {
   // Nobody can tell which tab a filled in reference meant.
-  const byValue = { sheetId: "@<form.tab>@" };
-  expect(said("google-sheets-read", { items: 2 }, byValue).text).toBe(
-    "Z-1122 · 2 rows read",
+  const byValue = { action: "delete", sheetId: "@<form.tab>@" };
+  expect(said("google-sheets", { items: 2 }, byValue).text).toBe(
+    "Z-1122 · 2 rows deleted",
   );
-  expect(said("google-sheets-add", {}, {}).text).toBe("Z-1122 · Row added");
+  expect(said("google-sheets", {}, {}).text).toBe("Z-1122 · Row added");
 });
 
 test("nothing done is grey, going on is amber, and failed is red", () => {
-  expect(said("google-sheets-find", { way: "not-found" }, { seen })).toEqual({
+  const find = { action: "find", seen };
+  expect(said("google-sheets", { way: "not-found" }, find)).toEqual({
     label: "Not found",
     text: "Z-1122 · No matching row in Orders",
     below: null,
@@ -91,7 +91,7 @@ test("nothing done is grey, going on is amber, and failed is red", () => {
     look: "wentOn",
   });
   expect(
-    said("google-sheets-add", { status: "failed", items: 0, error }, { seen }),
+    said("google-sheets", { status: "failed", items: 0, error }, { seen }),
   ).toEqual({
     label: "Failed",
     text: "Z-1122 failed",

@@ -22,8 +22,17 @@ interface Tab {
   sheetType: string;
   /** What stands under “Conditional formatting”, as Google keeps it. */
   colourRules: Json[];
-  /** The number format of each cell that has one, by row and column from 0. */
-  numberFormats: (string | null)[][];
+  /** What was set in a cell beside its value, by row and column from 0. */
+  looks: CellLook[][];
+  /** What “Convert to table” made, as Google keeps it. */
+  tables: Json[];
+}
+
+interface CellLook {
+  numberFormat?: { type: string; pattern?: string };
+  dataValidation?: JsonObject;
+  underline?: boolean;
+  chipRuns?: JsonObject[];
 }
 
 interface GridRange {
@@ -35,7 +44,10 @@ interface GridRange {
 }
 
 export interface Call {
-  /** Such as `read`, `tabs`, `table`, `append`, `insert`, `delete`, `update`, `rules`, `numbers` or `format`. */
+  /**
+   * Such as `read`, `tabs`, `table`, `append`, `insert`, `delete`, `update`,
+   * `rules`, `cells` or `format`.
+   */
   what: string;
   request: HttpRequest;
 }
@@ -79,7 +91,8 @@ export class FakeGoogle {
         tableRows: tab.tableRows,
         sheetType: tab.sheetType ?? "GRID",
         colourRules: tab.colourRules ?? [],
-        numberFormats: tab.numberFormats ?? [],
+        looks: tab.looks ?? [],
+        tables: tab.tables ?? [],
       })),
     );
   }
@@ -112,7 +125,7 @@ export class FakeGoogle {
               : "tabs",
           "/values:batchGetByDataFilter": "read",
           "/values:batchUpdateByDataFilter": "update",
-          ":getByDataFilter": "numbers",
+          ":getByDataFilter": "cells",
           ":batchUpdate": holds(request.body, "insertDimension")
             ? "insert"
             : holds(request.body, "deleteDimension")
@@ -182,16 +195,17 @@ export class FakeGoogle {
     }
     if (what === "rules") {
       return ok({
-        sheets: tabs.map(({ sheetId, rowCount, colourRules }) => ({
+        sheets: tabs.map(({ sheetId, rowCount, colourRules, tables }) => ({
           properties: {
             ...(sheetId !== 0 && { sheetId }),
             gridProperties: { rowCount },
           },
           ...(colourRules.length > 0 && { conditionalFormats: colourRules }),
+          ...(tables.length > 0 && { tables }),
         })),
       });
     }
-    if (what === "numbers") {
+    if (what === "cells") {
       const filters = body.dataFilters as { gridRange: GridRange }[];
       const data: Json[] = [];
       for (const { gridRange } of filters) {
@@ -199,95 +213,23 @@ export class FakeGoogle {
         const { startColumnIndex = 0, endColumnIndex } = gridRange;
         const tab = tabs.find((tab) => tab.sheetId === sheetId);
         if (!tab) return refusal(400, `No grid with id: ${sheetId}`);
+        const width = endColumnIndex ?? 26;
+        const rowData = Array.from(
+          { length: Math.max(tab.rows.length, tab.looks.length) },
+          (_, row) => ({
+            values: Array.from({ length: width }, (_, column) =>
+              cellOf(tab, row, column),
+            ).slice(startColumnIndex),
+          }),
+        ).slice(startRowIndex, endRowIndex);
         data.push({
           ...(startColumnIndex !== 0 && { startColumn: startColumnIndex }),
-          rowData: Array.from(
-            tab.numberFormats.slice(startRowIndex, endRowIndex),
-            (row = []) => ({
-              values: Array.from(
-                row.slice(startColumnIndex, endColumnIndex),
-                (pattern): Json =>
-                  pattern
-                    ? { userEnteredFormat: { numberFormat: { pattern } } }
-                    : {},
-              ),
-            }),
-          ),
+          rowData,
         });
       }
       return ok({ sheets: [{ data: data.reverse() }] });
     }
-    if (what === "format") {
-      const requests = body.requests as {
-        repeatCell?: {
-          range: Required<GridRange>;
-          cell: { userEnteredFormat: { numberFormat: { pattern: string } } };
-          fields: string;
-        };
-        deleteConditionalFormatRule?: { sheetId: number; index: number };
-        addConditionalFormatRule?: {
-          index: number;
-          rule: JsonObject & { ranges: { sheetId: number }[] };
-        };
-      }[];
-      // All or nothing, so the work is done on copies.
-      const rules = new Map(tabs.map((tab) => [tab, [...tab.colourRules]]));
-      const replies: Json[] = [];
-      const numbers = new Map(
-        tabs.map((tab) => [tab, structuredClone(tab.numberFormats)]),
-      );
-      for (const one of requests) {
-        const { deleteConditionalFormatRule, ...request } = one;
-        if (request.repeatCell) {
-          const { range, cell, fields } = request.repeatCell;
-          const tab = tabs.find((tab) => tab.sheetId === range.sheetId);
-          const cells = tab && numbers.get(tab);
-          if (!cells) return refusal(400, `No grid with id: ${range.sheetId}`);
-          if (fields !== "userEnteredFormat.numberFormat") {
-            throw new Error(`It would also change ${fields}`);
-          }
-          const { startRowIndex, endRowIndex } = range;
-          for (let row = startRowIndex; row < endRowIndex; row++) {
-            const formats = Array.from(cells[row] ?? [], (own) => own ?? null);
-            const { startColumnIndex, endColumnIndex } = range;
-            while (formats.length < endColumnIndex) formats.push(null);
-            formats.fill(
-              cell.userEnteredFormat.numberFormat.pattern,
-              startColumnIndex,
-              endColumnIndex,
-            );
-            cells[row] = formats;
-          }
-          replies.push({});
-          continue;
-        }
-        const { index = 0, rule } = request.addConditionalFormatRule ?? {};
-        const sheetId =
-          deleteConditionalFormatRule?.sheetId ?? rule?.ranges[0]?.sheetId;
-        const tab = tabs.find((tab) => tab.sheetId === sheetId);
-        const list = tab && rules.get(tab);
-        if (!list) return refusal(400, `No grid with id: ${sheetId}`);
-        if (deleteConditionalFormatRule) {
-          const { index } = deleteConditionalFormatRule;
-          const [gone] = list.splice(index, 1);
-          if (!gone) return refusal(400, `No conditional format on ${index}`);
-          replies.push({ deleteConditionalFormatRule: { rule: gone } });
-        } else {
-          if (index > list.length) return refusal(400, "Index out of bounds");
-          if (!hasAllowedFormat(rule)) {
-            return refusal(
-              400,
-              `Invalid requests[${requests.indexOf(one)}].addConditionalFormatRule: ConditionalFormatRule.format only supports bold, italic, strikethrough, foreground color and background color.`,
-            );
-          }
-          list.splice(index, 0, asKept(rule ?? {}));
-          replies.push({});
-        }
-      }
-      for (const [tab, list] of rules) tab.colourRules = list;
-      for (const [tab, cells] of numbers) tab.numberFormats = cells;
-      return ok({ replies });
-    }
+    if (what === "format") return this.format(tabs, body.requests as Json[]);
     if (what === "read") {
       const filters = body.dataFilters as { gridRange: GridRange }[];
       const valueRanges = [];
@@ -432,7 +374,145 @@ export class FakeGoogle {
     }
     throw new Error(`The stand-in for Google does not know ${path}`);
   }
+
+  /** All or nothing, so the work is done on copies. */
+  private format(tabs: Tab[], requests: Json[]): HttpResponse {
+    const copies = new Map(tabs.map((tab) => [tab.sheetId, copyOf(tab)]));
+    const replies: Json[] = [];
+    for (const [at, request] of requests.entries()) {
+      const [[kind, asked] = ["", {}]] = Object.entries(request as JsonObject);
+      const change = CHANGES[kind];
+      if (!change) throw new Error(`The stand-in does not know ${kind}`);
+      const { refused, reply = {} } = change(copies, asked as never);
+      if (refused) return refusal(400, `Invalid requests[${at}].${refused}`);
+      replies.push(reply);
+    }
+    for (const tab of tabs) Object.assign(tab, copies.get(tab.sheetId));
+    return ok({ replies });
+  }
 }
+
+const copyOf = (tab: Tab): Tab => ({
+  ...tab,
+  rows: structuredClone(tab.rows),
+  looks: structuredClone(tab.looks),
+  tables: structuredClone(tab.tables),
+  colourRules: [...tab.colourRules],
+});
+
+/** A cell as Google describes it, with only the fields that our steps ask for. */
+function cellOf(tab: Tab, row: number, column: number): JsonObject {
+  const text = tab.rows[row]?.[column] ?? "";
+  const { numberFormat, dataValidation, underline, chipRuns } =
+    tab.looks[row]?.[column] ?? {};
+  const isText = typeof given([[text]]).values?.[0]?.[0] === "string";
+  return {
+    ...(isText &&
+      text !== "#A FORMULA" && { userEnteredValue: { stringValue: text } }),
+    ...((numberFormat || underline) && {
+      userEnteredFormat: {
+        ...(numberFormat && { numberFormat }),
+        ...(underline && { textFormat: { underline } }),
+      },
+    }),
+    ...(dataValidation && { dataValidation }),
+    ...(chipRuns && { chipRuns }),
+  };
+}
+
+/** Every cell of a range, by row and column. */
+function* cellsIn(tab: Tab, range: GridRange): Generator<[number, number]> {
+  const { startRowIndex = 0, endRowIndex = tab.rowCount } = range;
+  const { startColumnIndex = 0, endColumnIndex = 26 } = range;
+  for (let row = startRowIndex; row < endRowIndex; row++) {
+    for (let column = startColumnIndex; column < endColumnIndex; column++) {
+      yield [row, column];
+    }
+  }
+}
+
+type Change = (
+  tabs: Map<number, Tab>,
+  // Each request has a shape of its own, which its line below names.
+  // biome-ignore lint/suspicious/noExplicitAny: see above
+  asked: any,
+) => { refused?: string; reply?: Json };
+
+const CHANGES: Record<string, Change> = {
+  deleteConditionalFormatRule(tabs, { sheetId, index }) {
+    const [gone] = tabs.get(sheetId)?.colourRules.splice(index, 1) ?? [];
+    return gone
+      ? { reply: { deleteConditionalFormatRule: { rule: gone } } }
+      : { refused: `deleteConditionalFormatRule: No rule on ${index}` };
+  },
+  addConditionalFormatRule(tabs, { index, rule }) {
+    const list = tabs.get(rule.ranges[0].sheetId)?.colourRules;
+    if (!list || index > list.length) {
+      return { refused: "addConditionalFormatRule: Index out of bounds" };
+    }
+    if (!hasAllowedFormat(rule)) {
+      return {
+        refused:
+          "addConditionalFormatRule: ConditionalFormatRule.format only supports bold, italic, strikethrough, foreground color and background color.",
+      };
+    }
+    list.splice(index, 0, asKept(rule));
+    return {};
+  },
+  repeatCell(tabs, { range, cell, fields }) {
+    const tab = tabs.get(range.sheetId);
+    if (!tab) return { refused: `repeatCell: No grid ${range.sheetId}` };
+    for (const [row, column] of cellsIn(tab, range)) {
+      while (tab.looks.length <= row) tab.looks.push([]);
+      const looks = tab.looks[row] ?? [];
+      while (looks.length <= column) looks.push({});
+      const look: CellLook = { ...looks[column] };
+      for (const field of fields.split(",")) {
+        // A field that is named and not given is taken away.
+        if (field === "userEnteredFormat.numberFormat") {
+          look.numberFormat = cell.userEnteredFormat?.numberFormat;
+        } else if (field === "userEnteredFormat.textFormat.underline") {
+          look.underline = cell.userEnteredFormat?.textFormat?.underline;
+        } else if (field === "dataValidation") {
+          look.dataValidation = cell.dataValidation;
+        } else throw new Error(`It would also change ${field}`);
+      }
+      looks[column] = JSON.parse(JSON.stringify(look));
+    }
+    return {};
+  },
+  updateTable(tabs, { table, fields }) {
+    if (fields !== "columnProperties") {
+      throw new Error(`It would also change ${fields}`);
+    }
+    for (const { tables } of tabs.values()) {
+      const at = tables.findIndex(
+        (one) => (one as JsonObject).tableId === table.tableId,
+      );
+      if (at === -1) continue;
+      for (const { columnType, dataValidationRule } of table.columnProperties) {
+        if ((columnType === "DROPDOWN") !== Boolean(dataValidationRule)) {
+          return { refused: "updateTable: Only a dropdown has a rule" };
+        }
+      }
+      tables[at] = asKept({ ...(tables[at] as JsonObject), ...table });
+      return {};
+    }
+    return { refused: `updateTable: No table ${table.tableId}` };
+  },
+  findReplace(tabs, { find, replacement, range, ...how }) {
+    if (!how.matchCase || !how.matchEntireCell || how.includeFormulas) {
+      throw new Error("It would also change other cells");
+    }
+    const tab = tabs.get(range.sheetId);
+    if (!tab) return { refused: `findReplace: No grid ${range.sheetId}` };
+    for (const [row, column] of cellsIn(tab, range)) {
+      const cells = tab.rows[row];
+      if (cells && cells[column] === find) cells[column] = entered(replacement);
+    }
+    return {};
+  },
+};
 
 /**
  * Google leaves out every 0, also in a colour, and keeps the parts of a colour

@@ -33,11 +33,11 @@ test("references have the names of their steps", () => {
 test("a spreadsheet has the name that the panel saw, not its id", () => {
   const seen = { spreadsheet: "Shop orders", tab: "Orders", columns: [] };
   const tab = { spreadsheetId: "1AbC", sheetId: "0" };
-  expect(setup("google-sheets-read", { ...tab, seen })).toEqual({
+  expect(setup("google-sheets-trigger", { ...tab, seen })).toMatchObject({
     Spreadsheet: "Shop orders",
     Tab: "Orders",
   });
-  expect(setup("google-sheets-read", tab)).toEqual({
+  expect(setup("google-sheets-trigger", tab)).toMatchObject({
     Spreadsheet: "1AbC",
     Tab: "0",
   });
@@ -51,12 +51,25 @@ test("questions are sentences", () => {
   expect(Object.values(setup("switch", { cases }))).toEqual([
     "Delhi: [Form › city] equals 1\nNone: [Form › city] is empty",
   ]);
-  const conditions = [
+  const findConditions = [
     { column: "Order", operator: "equals", compareTo: "@<form.order>@" },
   ];
-  expect(Object.values(setup("google-sheets-find", { conditions }))).toContain(
+  const find = { action: "find", rows: "matching", findConditions };
+  expect(Object.values(setup("google-sheets", find))).toContain(
     "Order equals [Form › order]",
   );
+});
+
+test("each entry of a list says what is set in it", () => {
+  const columnTypes = [
+    { columns: ["Price", "Paid"], type: "currency" },
+    { columns: ["Status"], type: "text" },
+  ];
+  expect(setup("google-sheets", { action: "format", columnTypes })).toEqual({
+    Action: "Format sheet",
+    "Edit column type":
+      "Columns: Price and Paid, Type: Number: Currency, Show as: Rupees\nColumns: Status, Type: Text",
+  });
 });
 
 test("what a choice hides is left out, and so is what is empty", () => {
@@ -72,6 +85,18 @@ test("what a choice hides is left out, and so is what is empty", () => {
     Unit: "Days",
   });
   expect(setup("webhook-trigger", {})).toEqual({});
+  // The position is hidden itself, so what depends on it is hidden too.
+  const groupConditions = [
+    { column: "Order", operator: "equals", compareTo: "1" },
+  ];
+  const kept = { position: "under-group", groupConditions };
+  expect(setup("google-sheets", { action: "add", ...kept })).toHaveProperty(
+    "Group",
+  );
+  expect(setup("google-sheets", { action: "find", ...kept })).toEqual({
+    Action: "Find rows",
+    "Which rows": "Every row",
+  });
 });
 
 test("a separator of blanks is still seen", () => {

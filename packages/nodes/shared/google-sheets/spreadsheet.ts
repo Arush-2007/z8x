@@ -30,29 +30,6 @@ export interface Values {
   values: Json[][];
 }
 
-/** How a rule makes cells look. A colour is `#RRGGBB`, or empty to leave it as it is. */
-export interface RuleStyle {
-  background: string;
-  textColour: string;
-  bold: boolean;
-  italic: boolean;
-  strikethrough: boolean;
-}
-
-/** A rule of a tab, which people find under “Conditional formatting”. */
-export interface ColourRule {
-  ranges: GridRange[];
-  /** Null for a rule of another kind, such as a colour scale. */
-  formula: string | null;
-  style: RuleStyle;
-}
-
-/** How the numbers of some cells look, such as `"₹ "##,##0`. */
-export interface NumberFormat {
-  range: GridRange;
-  pattern: string;
-}
-
 /** Google understood the request, and said no. Nothing was changed. */
 export class GoogleRefusal extends PermanentError {
   constructor(
@@ -330,121 +307,31 @@ export class Spreadsheet {
     });
   }
 
-  /** The rules of a tab in their order, or null when there is no such tab. */
-  async colourRules(
-    sheetId: number,
-  ): Promise<{ rowCount: number; rules: ColourRule[] } | null> {
-    const { sheets = [] } = (await this.send({
-      method: "GET",
-      path: "",
-      query: {
-        fields:
-          "sheets(properties(sheetId,gridProperties.rowCount),conditionalFormats)",
-      },
-    })) as {
-      sheets?: {
-        properties?: {
-          sheetId?: number;
-          gridProperties?: { rowCount?: number };
-        };
-        conditionalFormats?: GoogleRule[];
-      }[];
-    };
-    const tab = sheets.find(
-      ({ properties }) => (properties?.sheetId ?? 0) === sheetId,
-    );
-    return tab
-      ? {
-          rowCount: tab.properties?.gridProperties?.rowCount ?? 0,
-          rules: (tab.conditionalFormats ?? []).map(readRule),
-        }
-      : null;
-  }
-
   /**
-   * The number format of each cell of some ranges, row by row, or null for a cell
-   * that has none. The ranges are of one tab, and no two have a column in common.
+   * What Google says about the tabs in these `fields`, or about parts of them.
+   * For what only one node needs to know.
    */
-  async numberFormats(ranges: GridRange[]): Promise<(string | null)[][][]> {
+  async look<Sheet>(fields: string, ranges?: GridRange[]): Promise<Sheet[]> {
     const { sheets = [] } = (await this.send({
-      method: "POST",
-      path: ":getByDataFilter",
-      query: {
-        fields:
-          "sheets.data(startColumn,rowData.values.userEnteredFormat.numberFormat.pattern)",
-      },
-      body: { dataFilters: ranges.map((gridRange) => ({ gridRange })) },
+      method: ranges ? "POST" : "GET",
+      path: ranges ? ":getByDataFilter" : "",
+      query: { fields },
+      ...(ranges && {
+        body: { dataFilters: ranges.map((gridRange) => ({ gridRange })) },
+      }),
       onlyReads: true,
-    })) as { sheets?: { data?: GoogleCells[] }[] };
-    const all = sheets.flatMap(({ data = [] }) => data);
-    return ranges.map(({ startColumnIndex = 0 }) => {
-      const found = all.find(
-        ({ startColumn = 0 }) => startColumn === startColumnIndex,
-      );
-      return (found?.rowData ?? []).map(({ values = [] }) =>
-        values.map(
-          (cell) => cell.userEnteredFormat?.numberFormat?.pattern ?? null,
-        ),
-      );
-    });
+    })) as { sheets?: Sheet[] };
+    return sheets;
   }
 
-  /**
-   * Takes rules out of a tab, puts others in and sets number formats, all or
-   * nothing. Returns the rules that Google took out: a place is all that names a
-   * rule, so it is another one when somebody has moved them since they were read.
-   *
-   * @param remove their places in the list, from 0
-   * @param at the place of the first new one, once the others are gone
-   */
-  async format(
-    sheetId: number,
-    {
-      remove,
-      at,
-      add,
-      numbers,
-    }: {
-      remove: number[];
-      at: number;
-      add: ColourRule[];
-      numbers: NumberFormat[];
-    },
-  ): Promise<ColourRule[]> {
+  /** Changes several things, all or nothing. Returns an answer for each of them. */
+  async change<Reply>(requests: Json[]): Promise<Reply[]> {
     const { replies = [] } = (await this.send({
       method: "POST",
       path: ":batchUpdate",
-      body: {
-        requests: [
-          // From the last one, so that the others keep their places.
-          ...remove
-            .toSorted((a, b) => b - a)
-            .map((index) => ({
-              deleteConditionalFormatRule: { sheetId, index },
-            })),
-          ...add.map((rule, n) => ({
-            addConditionalFormatRule: { index: at + n, rule: writeRule(rule) },
-          })),
-          ...numbers.map(({ range, pattern }) => ({
-            repeatCell: {
-              range,
-              cell: {
-                userEnteredFormat: {
-                  numberFormat: { type: "NUMBER", pattern },
-                },
-              },
-              // Nothing else of the cells changes, such as their colours.
-              fields: "userEnteredFormat.numberFormat",
-            },
-          })),
-        ],
-      },
-    })) as {
-      replies?: { deleteConditionalFormatRule?: { rule?: GoogleRule } }[];
-    };
-    return replies.flatMap(({ deleteConditionalFormatRule: removed }) =>
-      removed?.rule ? readRule(removed.rule) : [],
-    );
+      body: { requests },
+    })) as { replies?: Reply[] };
+    return replies;
   }
 
   /** Google wants a POST for some reads. */
@@ -496,7 +383,7 @@ export class Spreadsheet {
 }
 
 /** The first and the last of numbers that follow each other, from the lowest. */
-function blocksIn(rows: number[]): [first: number, last: number][] {
+export function blocksIn(rows: number[]): [first: number, last: number][] {
   const blocks: [number, number][] = [];
   for (const row of rows.toSorted((a, b) => a - b)) {
     const block = blocks.at(-1);
@@ -505,92 +392,6 @@ function blocksIn(rows: number[]): [first: number, last: number][] {
   }
   return blocks;
 }
-
-interface GoogleCells {
-  startColumn?: number;
-  rowData?: {
-    values?: { userEnteredFormat?: { numberFormat?: { pattern?: string } } }[];
-  }[];
-}
-
-/** Each part from 0 to 1. Google leaves out a 0. */
-type GoogleColour = { red?: number; green?: number; blue?: number };
-type GoogleRule = {
-  ranges?: Partial<GridRange>[];
-  booleanRule?: {
-    condition?: { type?: string; values?: { userEnteredValue?: string }[] };
-    format?: {
-      backgroundColor?: GoogleColour;
-      textFormat?: {
-        foregroundColor?: GoogleColour;
-        bold?: boolean;
-        italic?: boolean;
-        strikethrough?: boolean;
-      };
-    };
-  };
-};
-
-function readRule({ ranges = [], booleanRule }: GoogleRule): ColourRule {
-  const { condition, format = {} } = booleanRule ?? {};
-  const { backgroundColor, textFormat = {} } = format;
-  return {
-    ranges: ranges.map((range) => ({ ...range, sheetId: range.sheetId ?? 0 })),
-    formula:
-      condition?.type === "CUSTOM_FORMULA"
-        ? (condition.values?.[0]?.userEnteredValue ?? null)
-        : null,
-    style: {
-      background: readColour(backgroundColor),
-      textColour: readColour(textFormat.foregroundColor),
-      bold: textFormat.bold ?? false,
-      italic: textFormat.italic ?? false,
-      strikethrough: textFormat.strikethrough ?? false,
-    },
-  };
-}
-
-function writeRule({ ranges, formula, style }: ColourRule): GoogleRule {
-  const { background, textColour, bold, italic, strikethrough } = style;
-  // A false would take away what a person has made bold.
-  const textFormat = {
-    ...(textColour && { foregroundColor: writeColour(textColour) }),
-    ...(bold && { bold }),
-    ...(italic && { italic }),
-    ...(strikethrough && { strikethrough }),
-  };
-  return {
-    ranges,
-    booleanRule: {
-      condition: {
-        type: "CUSTOM_FORMULA",
-        values: [{ userEnteredValue: formula ?? "" }],
-      },
-      format: {
-        ...(background && { backgroundColor: writeColour(background) }),
-        // Google refuses the whole request when this is there and empty.
-        ...(Object.keys(textFormat).length > 0 && { textFormat }),
-      },
-    },
-  };
-}
-
-const readColour = (colour: GoogleColour | undefined) =>
-  colour
-    ? `#${[colour.red, colour.green, colour.blue]
-        .map((part = 0) =>
-          Math.round(part * 255)
-            .toString(16)
-            .padStart(2, "0"),
-        )
-        .join("")}`
-    : "";
-
-const writeColour = (colour: string): GoogleColour => {
-  const part = (at: number) =>
-    Number.parseInt(colour.slice(at, at + 2), 16) / 255;
-  return { red: part(1), green: part(3), blue: part(5) };
-};
 
 interface Written {
   values?: Json[][];

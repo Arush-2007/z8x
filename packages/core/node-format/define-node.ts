@@ -411,8 +411,14 @@ interface Common<Input, Output, Need extends Needed> {
    * Publishing refuses them. Take the values in separate settings instead.
    */
   neverFilled?: NoInfer<keyof Input & string>[];
-  /** What people see of it on the dashboards. */
-  dashboard?: Dashboard<NoInfer<Input>, NoInfer<Output>>;
+  /**
+   * What people see of it on the dashboards. Use a function for a node that does
+   * several things. It gets the settings as `branches` does. Read it with
+   * `asSetIn`.
+   */
+  dashboard?:
+    | Dashboard<NoInfer<Input>, NoInfer<Output>>
+    | ((settings: JsonObject) => Dashboard<NoInfer<Input>, NoInfer<Output>>);
 }
 
 type Trigger<Input, Output, Need extends Needed> = {
@@ -501,6 +507,19 @@ export type NodeDefinition<
 /** Any node, for code that handles nodes without knowing their settings. */
 // biome-ignore lint/suspicious/noExplicitAny: each node has its own types
 export type AnyNode = NodeDefinition<any, any, any>;
+
+/** A node as one step uses it, with the dashboard for the settings of that step. */
+// biome-ignore lint/suspicious/noExplicitAny: each node has its own types
+export type NodeInStep = AnyNode & { dashboard?: Dashboard<any, any> };
+
+export const asSetIn = (node: AnyNode, settings: JsonObject): NodeInStep => {
+  const { dashboard } = node;
+  return {
+    ...node,
+    dashboard:
+      typeof dashboard === "function" ? dashboard(settings) : dashboard,
+  };
+};
 
 /** Items a `write` sends together when it does not say. */
 export const DEFAULT_AT_ONCE = 10;

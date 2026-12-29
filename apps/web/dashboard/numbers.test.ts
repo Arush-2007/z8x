@@ -1,3 +1,4 @@
+import { asSetIn } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
 import { inWords, keptToCountBy, numberOf, onBranch } from "./numbers";
@@ -10,12 +11,16 @@ const line = {
   items: 1,
   arrived: 1,
 };
+function nodeIn(type: string) {
+  const node = nodes.find(type, 1);
+  if (!node) throw new Error(`There is no ${type}`);
+  return asSetIn(node, {});
+}
 function wordsOf(
   type: string,
   lines: Partial<Record<keyof typeof line, number | string | null>>[],
 ) {
-  const node = nodes.find(type, 1);
-  if (!node) throw new Error(`There is no ${type}`);
+  const node = nodeIn(type);
   const all = lines.map((one) => ({ ...line, ...one })) as (typeof line)[];
   return inWords(
     (node.dashboard?.numbers ?? []).map((one) => ({
@@ -37,8 +42,7 @@ test("a sheet says how many rows were added and changed", () => {
     "1 row changed",
   );
   expect(wordsOf("google-sheets-trigger", [])).toBeNull();
-  const sheet = nodes.find("google-sheets-trigger", 1);
-  expect(sheet && keptToCountBy(sheet)).toBe("change");
+  expect(keptToCountBy(nodeIn("google-sheets-trigger"))).toBe("change");
 });
 
 test("an email that could not be sent does not count", () => {
@@ -47,12 +51,12 @@ test("an email that could not be sent does not count", () => {
 });
 
 test("a branch counts the items that took it", () => {
-  const node = nodes.find("condition", 1);
+  const node = nodeIn("condition");
   const lines = [
     { ...line, branch: "true", items: 3 },
     { ...line, branch: "false", items: 2 },
   ];
-  expect(node && onBranch(node, lines, "true")).toBe(3);
+  expect(onBranch(node, lines, "true")).toBe(3);
 });
 
 test("numbers in thousands are written as in India", () => {

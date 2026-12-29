@@ -172,34 +172,25 @@ const filled: Record<
     },
   },
   "google-form": { fill: async () => {}, settings: {} },
-  "google-sheets-add": {
+  "google-sheets": {
     async fill(panel) {
+      await choose(panel, "Action", "Update row");
       await fillTab(panel);
-      await fillColumn(panel, "Phone no.", "@<WEBHOOK_TRIGGER_1.body.phone>@");
+      await choose(panel, "Column", "Name");
+      await panel.getByLabel("Value", { exact: true }).fill("Asha");
+      await choose(panel, "If several match", "All");
+      await fillColumn(panel, "Status", "@<WEBHOOK_TRIGGER_1.body.status>@");
     },
     settings: {
+      action: "update",
       spreadsheetId: LEADS,
       sheetId: "0",
-      values: { "Phone no.": "@<hook.body.phone>@" },
+      updateConditions: [
+        { column: "Name", operator: "equals", compareTo: "Asha" },
+      ],
+      ifSeveralToUpdate: "all",
+      values: { Status: "@<hook.body.status>@" },
     },
-  },
-  "google-sheets-find": {
-    async fill(panel) {
-      await fillTab(panel);
-      await choose(panel, "Column", "Status");
-      await panel.getByLabel("Value", { exact: true }).fill("New");
-      await choose(panel, "When several rows fit", "Take the first one");
-    },
-    settings: {
-      spreadsheetId: LEADS,
-      sheetId: "0",
-      conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
-      take: "first",
-    },
-  },
-  "google-sheets-read": {
-    fill: fillTab,
-    settings: { spreadsheetId: LEADS, sheetId: "0" },
   },
   "google-sheets-trigger": {
     async fill(panel) {
@@ -213,24 +204,6 @@ const filled: Record<
       sheetId: "0",
       on: "changed",
       columns: ["Status"],
-    },
-  },
-  "google-sheets-update": {
-    async fill(panel) {
-      await fillTab(panel);
-      await panel
-        .getByLabel("Row number")
-        .fill("@<WEBHOOK_TRIGGER_1.body.row>@");
-      await choose(panel, "Column", "Name");
-      await panel.getByLabel("Value", { exact: true }).fill("Asha");
-      await fillColumn(panel, "Status", "Called");
-    },
-    settings: {
-      spreadsheetId: LEADS,
-      sheetId: "0",
-      rowNumber: "@<hook.body.row>@",
-      conditions: [{ column: "Name", operator: "equals", compareTo: "Asha" }],
-      values: { Status: "Called" },
     },
   },
   "http-request": {

@@ -53,15 +53,14 @@ async function start(isDead: (page: string) => boolean) {
       )),
     },
   });
-  const sheet = (type: string, settings: object = {}): Step => ({
-    type: `google-sheets-${type}`,
+  const sheet = (action: string, settings: object = {}): Step => ({
+    type: "google-sheets",
     connectionId,
-    settings: { spreadsheetId: SHEET, sheetId: "0", ...settings },
+    settings: { action, spreadsheetId: SHEET, sheetId: "0", ...settings },
   });
   const write = (value: string) =>
     sheet("update", {
-      rowNumber: "@<pages.rowNumber>@",
-      conditions: [
+      updateConditions: [
         {
           column: "Company",
           operator: "equals",
@@ -79,7 +78,7 @@ async function start(isDead: (page: string) => boolean) {
     { workspaceId },
     {
       clock: { type: "schedule-trigger", settings: { cron: "0 * * * *" } },
-      pages: sheet("read"),
+      pages: sheet("find", { rows: "every" }),
       skip: ask(tries, "greater_than", "9"),
       page: {
         type: "http-request",
@@ -111,7 +110,7 @@ async function start(isDead: (page: string) => boolean) {
       nodes,
       lines: [
         { from: "clock", to: "pages" },
-        { from: "pages", to: "skip" },
+        { from: "pages", to: "skip", branch: "found" },
         { from: "skip", to: "page", branch: "false" },
         { from: "page", to: "hadFailed", branch: "answered" },
         { from: "hadFailed", to: "forget", branch: "true" },
