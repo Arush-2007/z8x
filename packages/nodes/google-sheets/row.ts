@@ -33,11 +33,19 @@ export function newRow(
   for (const { column, start, digits } of serialNumbers) {
     const at = columnAt(columns, column);
     const next = Math.max(Number(start), highestIn(rows, at) + 1);
+    // Google keeps only 15 digits of a number, so the next ones would be the same.
+    if (next > HIGHEST) {
+      throw new PermanentError(
+        `“${column}” already has the highest serial number there can be. Look for a wrong number in this column`,
+      );
+    }
     // `0001` must stay as it is, which `asTyped` sees to.
     row[at] = asTyped(String(next).padStart(Number(digits), "0"));
   }
   return row;
 }
+
+const HIGHEST = 999_999_999_999_999;
 
 /** The highest whole number in a column. Other texts do not count. */
 function highestIn(rows: readonly string[][], column: number): number {

@@ -46,6 +46,10 @@ interface Block {
   /** The place of the first one in the table as it will be. */
   first: number;
   rows: Added[];
+  /** The row above them, as it was read. The names of the columns are none. */
+  above?: string[];
+  /** The row below them. The last ones have none. */
+  below?: string[];
 }
 
 /**
@@ -97,8 +101,7 @@ export async function placeIn(
       const seen = blocks.map(
         (block): Done => ({
           ...block,
-          above: rows[block.first - 1]?.cells,
-          cells: [undefined, ...block.rows].map(
+          cells: [undefined, ...block.rows, undefined].map(
             (_, row) =>
               now.rows[block.first - 1 + row] ?? columns.map(() => ""),
           ),
@@ -107,7 +110,7 @@ export async function placeIn(
       return (
         columns.length === now.columns.length &&
         isSame(columns, now.columns) &&
-        seen.every(({ cells: [, ...added] }) => added.every(isBlank)) &&
+        seen.every(({ cells }) => cells.slice(1, -1).every(isBlank)) &&
         (await movedMeanwhile(seen, table, async () => now)).size === 0
       );
     },
@@ -115,8 +118,7 @@ export async function placeIn(
   const done = blocks.map(
     (block, n): Done => ({
       ...block,
-      above: rows[block.first - 1]?.cells,
-      cells: [...block.rows.keys(), block.rows.length].map((row) =>
+      cells: [undefined, ...block.rows, undefined].map((_, row) =>
         columns.map((_, column) => textOf(written[n]?.values[row]?.[column])),
       ),
     }),
@@ -189,7 +191,11 @@ function blocksOf(rows: Row[]): Block[] {
       blocks.push({ first: index, rows: [{ cells, added }] });
     }
   }
-  return blocks;
+  return blocks.map((block) => ({
+    ...block,
+    above: rows[block.first - 1]?.cells,
+    below: rows[block.first + block.rows.length]?.cells,
+  }));
 }
 
 /** What `fill` needs for trying again. */
@@ -204,8 +210,9 @@ interface Halfway {
 }
 
 /**
- * Fills the new rows. Each range begins with the row above them, which stays as
- * it is, so that the answer tells whether they are still where they were put.
+ * Fills the new rows. Each range begins with the row above them and ends with the
+ * one below, if there is one. Those stay as they are, so that the answer tells whether the new ones
+ * are still where they were put.
  *
  * When Google is busy, cannot be reached or refuses an old login, it tries again
  * here. The engine would run the whole step again, and put in the empty rows once
@@ -217,15 +224,19 @@ async function fill(
   blocks: Block[],
   { write, renewLogin, wait, areInPlace }: Halfway,
 ): Promise<(Values | undefined)[]> {
-  const parts = blocks.map(({ first, rows }) => ({
+  const parts = blocks.map(({ first, rows, below }) => ({
     range: {
       sheetId,
       startRowIndex: first + FIRST_ROW - 2,
-      endRowIndex: first + FIRST_ROW - 1 + rows.length,
+      endRowIndex: first + FIRST_ROW - 1 + rows.length + (below ? 1 : 0),
       startColumnIndex: 0,
       endColumnIndex: columns.length,
     },
-    values: [columns.map(() => null), ...rows.map(({ added }) => added.values)],
+    values: [
+      columns.map(() => null),
+      ...rows.map(({ added }) => added.values),
+      ...(below ? [columns.map(() => null)] : []),
+    ],
   }));
   const numbers = blocks.flatMap(({ first, rows }) =>
     rows.map((_, n) => first + n + FIRST_ROW),
@@ -283,17 +294,16 @@ async function fill(
 const FIRST_WAIT_MS = 2_000;
 
 interface Done extends Block {
-  /** The row above them, as it was read. The names of the columns are none. */
-  above?: string[];
-  /** What Google showed after the writing: the row above, and then each new one. */
+  /** What Google showed after the writing: the row above, each new one, and the row below. */
   cells: string[][];
 }
 
 /**
  * Finds the blocks that may stand in the wrong place, by their place in the list.
  * Google writes to a place and not to a row, so rows can move between the reading
- * and the writing. The row above is then another one. A formula in it can change
- * as well, and it needs another look to see which one it is.
+ * and the writing. The row above is then another one, or the one below when
+ * somebody took a new row away. A formula in them can change as well, and it needs
+ * another look to see which one it is.
  */
 async function movedMeanwhile(
   blocks: Done[],
@@ -301,11 +311,27 @@ async function movedMeanwhile(
   read: () => Promise<Table>,
 ): Promise<Set<number>> {
   const suspects = [...blocks.entries()].flatMap(([n, block]) => {
-    const { above, cells } = block;
-    const [now = []] = cells;
-    return above === undefined || isSame(above, now)
-      ? []
-      : [{ ...block, n, above, now }];
+    const { first, rows, above, below, cells } = block;
+    return [
+      {
+        place: first - 1,
+        was: above,
+        now: cells[0] ?? [],
+        ours: rows[0],
+        written: cells[1],
+      },
+      {
+        place: first + rows.length,
+        was: below,
+        now: cells.at(-1) ?? [],
+        ours: rows.at(-1),
+        written: cells.at(-2),
+      },
+    ].flatMap(({ was, ...beside }) =>
+      was === undefined || isSame(was, beside.now)
+        ? []
+        : [{ ...beside, n, was }],
+    );
   });
   if (suspects.length === 0) return new Set();
   let after: string[][] | undefined;
@@ -316,19 +342,19 @@ async function movedMeanwhile(
     // Nobody knows, and the rows are written. So a person has to look.
   }
   return new Set(
-    suspects.flatMap(({ n, first, rows, above, cells, now }) => {
+    suspects.flatMap(({ n, place, was, now, ours, written }) => {
       const hasMoved =
         after === undefined ||
         isBlank(now) ||
-        // Another row that was there before stands above, or ours is elsewhere.
-        before.rows.some((row) => row !== above && isSame(row, now)) ||
-        after.some((row, at) => at !== first - 1 && isSame(above, row)) ||
-        // The first new row was not empty, so it was written over ours.
-        rows[0]?.added.values.some(
+        // Another row that was there before stands here, or this one is elsewhere.
+        before.rows.some((row) => row !== was && isSame(row, now)) ||
+        after.some((row, at) => at !== place && isSame(was, row)) ||
+        // The new row beside it was not empty, so it was written over this one.
+        ours?.added.values.some(
           (value, column) =>
             value === null &&
-            above[column] !== "" &&
-            above[column] === cells[1]?.[column],
+            was[column] !== "" &&
+            was[column] === written?.[column],
         );
       return hasMoved ? [n] : [];
     }),

@@ -37,9 +37,11 @@ const CHIPS = {
 
 /** What Google calls the type of a table's column. */
 const IN_TABLE: Record<TypeName, string> = {
-  number: "DOUBLE",
+  // Google shows its own types for these only in its own way, such as every amount
+  // in dollars. Without a type, the column shows what its cells say.
+  number: "COLUMN_TYPE_UNSPECIFIED",
+  currency: "COLUMN_TYPE_UNSPECIFIED",
   percent: "PERCENT",
-  currency: "CURRENCY",
   text: "TEXT",
   date: "DATE",
   "date-time": "DATE_TIME",
@@ -66,6 +68,8 @@ interface WantedCells {
   format?: NumberFormat | null;
   /** A dropdown or a box to tick. Null for neither, and for no other rule. */
   choice?: Choice | null;
+  /** The column loses a type of the table, and nobody knows what that leaves. */
+  isRetyped?: boolean;
 }
 
 /**
@@ -174,8 +178,12 @@ export async function typeRequests(
         choice: choiceOf(one),
       })),
       // The type of the column says the rest.
-      ...(format?.pattern || format === null
-        ? rangesOf(inside).map((range) => ({ range, format }))
+      ...(IN_TABLE[one.type] === IN_TABLE.none
+        ? rangesOf(inside).map((range) => ({
+            range,
+            format,
+            isRetyped: hasTypedColumn(range, tab.tables),
+          }))
         : []),
     );
   }
@@ -191,6 +199,21 @@ const holds = ({ range = {} }: GoogleTable, column: number) =>
   !range.startRowIndex &&
   column >= (range.startColumnIndex ?? 0) &&
   column < (range.endColumnIndex ?? Number.POSITIVE_INFINITY);
+
+const hasTypedColumn = (range: GridRange, tables: GoogleTable[]) =>
+  tables.some((table) =>
+    table.columnProperties?.some(
+      ({ columnIndex = 0, columnType = IN_TABLE.none }) => {
+        const place = (table.range?.startColumnIndex ?? 0) + columnIndex;
+        return (
+          columnType !== IN_TABLE.none &&
+          holds(table, place) &&
+          place >= (range.startColumnIndex ?? 0) &&
+          place < (range.endColumnIndex ?? 0)
+        );
+      },
+    ),
+  );
 
 const rangesBelowNames = (
   names: string[],
@@ -295,7 +318,7 @@ async function cellRequests(
     });
   const all = sheets?.flatMap(({ data = [] }) => data);
   return wanted.flatMap((one) => {
-    const { range, format, choice } = one;
+    const { range, format, choice, isRetyped } = one;
     // No two of them have a column in common.
     const found = all?.find(
       ({ startColumn = 0 }) => startColumn === (range.startColumnIndex ?? 0),
@@ -304,7 +327,8 @@ async function cellRequests(
     const every = (isRight: (cell: GoogleCell) => boolean) =>
       rows !== undefined && everyCell(rows, range, isRight);
     const hasFormat =
-      format === undefined || every((cell) => hasNumberFormat(cell, format));
+      format === undefined ||
+      (!isRetyped && every((cell) => hasNumberFormat(cell, format)));
     const hasChoice =
       choice === undefined ||
       (choice === null && rows === undefined) ||

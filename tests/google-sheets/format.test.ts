@@ -432,9 +432,11 @@ describe("the types of columns", () => {
       expect(await result(none)).toBe("already formatted");
     });
 
-    test("an amount also gets the look that was chosen", async () => {
+    test("an amount looks as chosen, and not as Google shows amounts", async () => {
+      const [, , , paid] = table().columnProperties;
+      if (paid) paid.columnType = "CURRENCY";
       expect(await result(rupees)).toBe("formatted");
-      expect(types().slice(2)).toEqual(["CURRENCY", "CURRENCY"]);
+      expect(types()[3]).toBe("COLUMN_TYPE_UNSPECIFIED");
       expect(patterns(1)).toEqual([null, null, RUPEES, RUPEES]);
       expect(await result(rupees)).toBe("already formatted");
     });

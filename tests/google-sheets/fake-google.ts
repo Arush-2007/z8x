@@ -470,6 +470,8 @@ const CHANGES: Record<string, Change> = {
       for (const field of fields.split(",")) {
         // A field that is named and not given is taken away.
         if (field === "userEnteredFormat.numberFormat") {
+          // As in a real sheet: there, the type of the column says how it looks.
+          if (isTyped(tab, row, column)) continue;
           look.numberFormat = cell.userEnteredFormat?.numberFormat;
         } else if (field === "userEnteredFormat.textFormat.underline") {
           look.underline = cell.userEnteredFormat?.textFormat?.underline;
@@ -513,6 +515,19 @@ const CHANGES: Record<string, Change> = {
     return {};
   },
 };
+
+/** Whether a table gives the cell a type of its own. */
+const isTyped = ({ tables }: Tab, row: number, column: number) =>
+  (tables as { range?: GridRange; columnProperties?: JsonObject[] }[]).some(
+    ({ range = {}, columnProperties = [] }) =>
+      row >= (range.startRowIndex ?? 0) &&
+      row < (range.endRowIndex ?? 0) &&
+      columnProperties.some(
+        ({ columnIndex = 0, columnType = "COLUMN_TYPE_UNSPECIFIED" }) =>
+          columnType !== "COLUMN_TYPE_UNSPECIFIED" &&
+          column === (range.startColumnIndex ?? 0) + Number(columnIndex),
+      ),
+  );
 
 /**
  * Google leaves out every 0, also in a colour, and keeps the parts of a colour

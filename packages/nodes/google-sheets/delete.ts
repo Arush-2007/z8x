@@ -98,7 +98,8 @@ async function deleteFrom(
   const moved = await movedMeanwhile([...tabs.values()], read);
   // Without an answer, rows that are gone were deleted. A second try would not find
   // them, and go on by Not found. It is needed only while they are still there.
-  if (lost && moved.size > 0) throw lost;
+  if (lost && !moved) throw lost;
+  if (lost && moved?.size) throw new TemporaryError(lost.message);
 
   const result: Written<Output> = { items: others, changed: [] };
   for (const { tab, table, rows } of tabs.values()) {
@@ -107,7 +108,7 @@ async function deleteFrom(
       const rowNumber = index + FIRST_ROW;
       for (const item of wanted) {
         result.items.push(
-          moved.has(tab.sheetId)
+          !moved || moved.has(tab.sheetId)
             ? item.fail(
                 new PermanentError(
                   `Rows seem to have moved at the moment this step deleted row ${rowNumber}, so that may have been another row. Look at the version history in Google Sheets, where a deleted row can be brought back`,
@@ -123,7 +124,8 @@ async function deleteFrom(
               ),
         );
       }
-      if (moved.has(tab.sheetId)) continue;
+      // When nobody can tell, a person has to look.
+      if (!moved || moved.has(tab.sheetId)) continue;
       result.changed.push(
         rowGone(spreadsheet.id, tab.sheetId, cells.map(hashOf)),
       );
@@ -135,28 +137,28 @@ async function deleteFrom(
 /**
  * Finds the tabs where the wrong rows may be gone. Google deletes at a place and
  * not a row, so rows can move between the reading and the deleting. Then one that
- * should be gone is still there.
+ * should be gone is still there. Null when they cannot be read.
  */
 async function movedMeanwhile(
   tabs: Deleting[],
   read: () => Promise<(tab: Tab) => Table>,
-): Promise<Set<number>> {
+): Promise<Set<number> | null> {
   const after = await afterWaiting(async () => {
     const tableOf = await read();
     return tabs.map(({ tab }) => tableOf(tab).rows);
   });
+  if (!after) return null;
   return new Set(
     tabs.flatMap(({ tab, table, rows }, n) => {
       const before = countOf(table.rows);
       const wanted = countOf(
         [...rows.keys()].map((at) => table.rows[at] ?? []),
       );
-      const now = countOf(after?.[n] ?? []);
+      const now = countOf(after[n] ?? []);
       const isStillThere = [...wanted].some(
         ([row, times]) => (now.get(row) ?? 0) > (before.get(row) ?? 0) - times,
       );
-      // When nobody can tell, a person has to look.
-      return !after || isStillThere ? [tab.sheetId] : [];
+      return isStillThere ? [tab.sheetId] : [];
     }),
   );
 }
