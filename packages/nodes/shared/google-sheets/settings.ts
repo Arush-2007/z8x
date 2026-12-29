@@ -30,8 +30,7 @@ export const tabSettings = {
     .meta(
       shown({
         title: "Tab",
-        description:
-          "The first row of the tab must name the columns. The step still finds the tab when somebody renames it.",
+        description: "The step still finds the tab when somebody renames it.",
         field: { kind: "sheet-tab" },
       }),
     ),
@@ -104,7 +103,6 @@ export const conditions = z
   .meta(
     shown({
       title: "Match rows where…",
-      description: "A row must fit all of them.",
       field: { kind: "row-match" },
     }),
   );
@@ -133,7 +131,7 @@ export const newValues = z
 export const rowFields = {
   /** As the spreadsheet counts: the names are in row 1. */
   rowNumber: z.number().meta(shown({ title: "Row number" })),
-  /** By column, as the spreadsheet shows them. */
+  /** By column. Numbers come without their format, such as 5000 for `₹ 5,000`. */
   row: z
     .record(z.string(), z.string())
     .meta(shown({ title: "Row", namesFrom: "seen.columns" })),

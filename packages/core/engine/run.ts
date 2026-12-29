@@ -183,6 +183,7 @@ class Run {
       },
       timeZone: loaded.timeZone,
       cut: AbortSignal.any([journal.lost, this.timeUp.signal]),
+      stopping: engine.stopping,
     };
     // Kept until its outcome is known, so that no save in between forgets it.
     journal.inFlight = loaded.inFlight;

@@ -92,8 +92,9 @@ export interface Written<Output> {
 }
 
 /**
- * Writes for each group of items by itself. A group that fails says so for its
- * own items: the others may have been written, and must not be sent again.
+ * Writes for each group of items by itself, once no other step writes to the same
+ * spreadsheet. A group that fails says so for its own items: the others may have
+ * been written, and must not be sent again.
  */
 export async function eachGroup<Input extends Tab, Output>(
   items: InputItem<Input, Output>[],
@@ -108,7 +109,9 @@ export async function eachGroup<Input extends Tab, Output>(
     [...groups.values()].map(async (group): Promise<Written<Output>> => {
       const [first] = group;
       if (!first) return { items: [], changed: [] };
-      const result = await orError(write(group, first.input));
+      const result = await orError(
+        inTurn(first.input.spreadsheetId, () => write(group, first.input)),
+      );
       return result instanceof NodeError
         ? { items: group.map((item) => item.fail(result)), changed: [] }
         : result;
@@ -118,6 +121,37 @@ export async function eachGroup<Input extends Tab, Output>(
     items: written.flatMap(({ items }) => items),
     changed: written.flatMap(({ changed }) => changed),
   };
+}
+
+/** Ends with the last write to each spreadsheet that somebody waits for. */
+const lastWrites = new Map<string, Promise<void>>();
+
+/**
+ * Lets one step at a time read a spreadsheet and write to it. Otherwise a run of
+ * another workflow could move the rows in between. This is kept in memory, because
+ * there is one worker for now, like the counts of the calls.
+ */
+async function inTurn<Result>(
+  spreadsheetId: string,
+  write: () => Promise<Result>,
+): Promise<Result> {
+  const before = lastWrites.get(spreadsheetId);
+  const mine = (async () => {
+    await before;
+    return write();
+  })();
+  const ended = mine.then(
+    () => {},
+    () => {},
+  );
+  lastWrites.set(spreadsheetId, ended);
+  try {
+    return await mine;
+  } finally {
+    if (lastWrites.get(spreadsheetId) === ended) {
+      lastWrites.delete(spreadsheetId);
+    }
+  }
 }
 
 /** The error as a value, for work that goes on for the other items. */
