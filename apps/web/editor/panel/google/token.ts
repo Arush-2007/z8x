@@ -16,9 +16,10 @@ interface Token {
 }
 
 /**
- * Tokens for the browser alone, by email address. Google gives them for an hour,
- * and they are gone when the page is. They never reach our server, and the saved
- * ones never leave it.
+ * Tokens for Google's own window alone, by email address. The worker reads the
+ * tabs and columns, with the saved login. Google gives these for an hour, and they
+ * are gone when the page is. They never reach our server, and the saved ones never
+ * leave it.
  */
 const tokens = new Map<string, Token>();
 /** Somebody chose the wrong account here, so Google must ask again. */
@@ -49,13 +50,6 @@ export async function tokenFor(wanted: WantedAccount): Promise<string | null> {
   mistaken.delete(place);
   tokens.set(place, token);
   return token.text;
-}
-
-/** For when Google no longer accepts it. */
-export function forgetToken(text: string): void {
-  for (const [place, token] of tokens) {
-    if (token.text === text) tokens.delete(place);
-  }
 }
 
 async function askForToken(
