@@ -1,6 +1,7 @@
 import type { JsonObject } from "@z8x/core/contracts";
 import { defineNode } from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
+import { readTable } from "../shared/google-sheets/read-table";
 import { addRows } from "./add";
 import { dashboardOf } from "./dashboards";
 import { deleteRows } from "./delete";
@@ -54,6 +55,7 @@ export default defineNode({
   description: "Adds, finds, updates, deletes or formats rows of a tab",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input,
   output,
   items: "many",

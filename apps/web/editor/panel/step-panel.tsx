@@ -1,5 +1,7 @@
 "use client";
 
+import type { JsonObject } from "@z8x/core/contracts";
+import type { DraftProblem } from "@z8x/core/references";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertDialog,
@@ -38,6 +40,7 @@ import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
 import { SettingsForm } from "./settings-form";
 import { SheetProvider } from "./sheet/sheet-context";
+import { tableSettingsOf } from "./sheet/table-settings";
 import { isTitleInput, StepTitle } from "./step-title";
 import { TriggerPart } from "./trigger";
 import { useAccount } from "./use-account";
@@ -75,7 +78,9 @@ export function StepPanel({
   const account = useAccount(node.connection, connectionId, setConnectionId);
   const [form, setForm] = useState(opened.form);
   // What is missing in a new step is said when it is saved, not at once.
-  const [problems, setProblems] = useState<FormProblem[]>(() =>
+  const [problems, setProblems] = useState<
+    (FormProblem & Partial<DraftProblem>)[]
+  >(() =>
     draftProblems.filter(
       ({ stepId, kind }) => stepId === step.id && kind === "reference",
     ),
@@ -102,14 +107,22 @@ export function StepPanel({
     () => sortProblems(problems, placesOf(node.input, form)),
     [problems, node.input, form],
   );
+  const table = useMemo(() => tableSettingsOf(node.input), [node.input]);
+  /** What the panel saw by itself is no change of the person. */
+  const typed = ({ values, hidden }: Form) => ({
+    values,
+    hidden: table ? { ...hidden, [table.seen]: null } : hidden,
+  });
   const hasChanges =
     nameProblem !== null ||
-    JSON.stringify([name, connectionId, form]) !==
-      JSON.stringify([opened.name, opened.connectionId, opened.form]);
+    JSON.stringify([name, connectionId, typed(form)]) !==
+      JSON.stringify([opened.name, opened.connectionId, typed(opened.form)]);
+
+  /** The form as it is now, also for what was started before. */
+  const latest = useRef(form);
 
   const change = (next: Form, ...changed: string[]) => {
-    // The picker is beside the form, so it can still be clicked.
-    if (isSaving) return;
+    latest.current = next;
     setForm(next);
     setFailure(null);
     // Said about what was there before.
@@ -123,6 +136,29 @@ export function StepPanel({
       ),
     );
   };
+
+  /** Another tab or other columns make the last check old. They mend no reference. */
+  const changeBySheet = (next: Form, isOtherTab: boolean) => {
+    latest.current = next;
+    setForm(next);
+    if (!isOtherTab) return;
+    setFailure(null);
+    setProblems((now) =>
+      now.filter(
+        ({ setting, kind }) =>
+          kind === "reference" &&
+          setting !== table?.file &&
+          setting !== table?.tab,
+      ),
+    );
+  };
+
+  const changeByPerson: typeof change = (...changed) => {
+    // The picker is beside the form, so it can still be clicked.
+    if (!isSaving) change(...changed);
+  };
+  /** Columns that were asked for, and did not arrive yet. */
+  const reading = useRef<Promise<void> | null>(null);
 
   const refuse = (found: FormProblem[]) => {
     setProblems(found);
@@ -202,19 +238,29 @@ export function StepPanel({
     const found = problemsInForm(node.input, form);
     if (found.length > 0) return refuse(found);
 
-    const settings = saveForm(
-      node.input,
-      form,
-      (typed) =>
-        earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
-    );
     const thisTry = ++tries.current;
     const focused = document.activeElement;
     setIsSaving(true);
     setFailure(null);
     const { type, version } = node;
-    const answer = await checkStep({ type, version, settings });
-    if (tries.current !== thisTry) return;
+    let checked: Form;
+    let settings: JsonObject;
+    let answer: Awaited<ReturnType<typeof checkStep>>;
+    // Columns may arrive meanwhile. They are saved with the step, so it is checked
+    // with them. Those that were seen before may be old.
+    do {
+      await reading.current;
+      if (tries.current !== thisTry) return;
+      checked = latest.current;
+      settings = saveForm(
+        node.input,
+        checked,
+        (typed) =>
+          earlierSteps.find((earlier) => earlier.step.name === typed)?.step.id,
+      );
+      answer = await checkStep({ type, version, settings });
+      if (tries.current !== thisTry) return;
+    } while (latest.current !== checked || reading.current);
     setIsSaving(false);
     // A form that is inert loses the focus.
     requestAnimationFrame(() => {
@@ -273,14 +319,15 @@ export function StepPanel({
                   stepId={step.id}
                 />
                 <SheetProvider
-                  schema={node.input}
+                  node={node}
                   form={form}
-                  onChange={change}
+                  onChange={changeBySheet}
+                  readingRef={reading}
                 >
                   <SettingsForm
                     schema={node.input}
                     form={form}
-                    onChange={change}
+                    onChange={changeByPerson}
                   />
                 </SheetProvider>
                 {node.start === "schedule" ? (

@@ -17,6 +17,7 @@ export const tabSettings = {
         field: {
           kind: "google-sheet",
           tabSetting: "sheetId",
+          headingSetting: "headingRow",
           seenSetting: "seen",
         },
       }),

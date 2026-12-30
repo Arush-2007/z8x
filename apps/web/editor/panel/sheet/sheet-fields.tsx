@@ -22,7 +22,8 @@ export function GoogleSheetField({
   value,
   control,
 }: FieldProps<string>) {
-  const { seen, isReading, problem, isOtherAccount, choose } = useSheet();
+  const { seen, isReading, isChoosing, problem, isOtherAccount, choose } =
+    useSheet();
   const email = usePanel().account?.chosen?.accountName;
   const name = value === "" ? "" : seen?.spreadsheet || value;
   return (
@@ -32,7 +33,7 @@ export function GoogleSheetField({
         type="button"
         variant="outline"
         aria-label={`${setting.schema.title}: ${name || "none chosen"}`}
-        disabled={isReading}
+        disabled={isChoosing}
         onClick={choose}
         className={cn(
           "h-auto min-h-9 w-full justify-between whitespace-normal rounded-xl px-3 text-left font-normal",

@@ -119,8 +119,9 @@ function checkSettings(
     const setting = `${place}.${name}`;
     checkSetting(schema, setting);
     if (schema.field?.kind === "google-sheet") {
-      const { tabSetting, seenSetting } = schema.field;
+      const { tabSetting, headingSetting, seenSetting } = schema.field;
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
+      expect(properties[headingSetting]?.field?.kind).toBe("number");
       expect(properties, setting).toHaveProperty(seenSetting);
     }
     const { showWhen } = schema.field ?? {};
@@ -372,6 +373,15 @@ describe.each(newest.map((node) => [node.type, node] as const))(
         }
         expect(node.branches, "`failedWay` needs a branch").toBeDefined();
       }
+    });
+
+    test("the panel can read the table that its settings name", () => {
+      const [described] = describeNodes({ all: [node], find: () => node });
+      const { properties = {} } = described?.input ?? {};
+      const needsIt = Object.values(properties).some(
+        ({ field }) => field?.kind === "google-sheet",
+      );
+      expect(node.readTable !== undefined, "add `readTable`").toBe(needsIt);
     });
 
     if (node.connection) {

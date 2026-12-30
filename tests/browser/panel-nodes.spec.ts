@@ -347,7 +347,8 @@ test("every node can be filled in, saved and opened again", async ({
       expect(saved.settings).toMatchObject(settings);
 
       await openPanel(page, name);
-      expect(await filledIn(panel)).toEqual(seen);
+      // The account comes a moment later than the rest.
+      await expect.poll(() => filledIn(panel)).toEqual(seen);
       await save(panel);
       expect(await savedStep(page, id)).toEqual(saved);
     });
@@ -509,7 +510,7 @@ test("a node that nobody has seen before gets a panel that works", async ({
   });
 
   await openPanel(page, "MADE_UP_1");
-  expect(await filledIn(panel)).toEqual(seen);
+  await expect.poll(() => filledIn(panel)).toEqual(seen);
   // A hidden setting keeps nothing.
   await panel.getByRole("switch", { name: "Sure" }).click();
   await save(panel);
@@ -698,25 +699,43 @@ test("back from the app, the step names what other steps now lack", async ({
   );
 });
 
+const googleWithKey: ShownLogin = {
+  ...google,
+  kind: "key",
+  ways: [
+    {
+      id: "key",
+      name: "Key",
+      fields: [{ name: "token", title: "Google key", isSecret: true }],
+      page: { url: "https://example.com/keys", how: "Make a key there." },
+    },
+  ],
+};
+
+test("a key that was saved is used, also when the list cannot be read again", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("unlisted");
+  const panel = await openLonely(page, { login: googleWithKey, saved: [] });
+  await panel.getByLabel("Google key").fill("right");
+  await page.route("**/api/connections*", (route) =>
+    route.request().method() === "GET" ? route.abort() : route.fallback(),
+  );
+  await panel.getByRole("button", { name: "Save login" }).click();
+  await expect(panel.getByRole("alert")).toContainText(
+    "Check your connection and try again.",
+  );
+  await expect(panel.getByText("no longer exists")).toBeHidden();
+  await expect(panel.getByLabel("Short text")).toBeVisible();
+  await save(panel);
+  expect((await savedStep(page, "lonely")).connectionId).toBe("new-one");
+});
+
 test("an app with keys takes one in the panel, and a new one for an old one", async ({
   signedIn,
 }) => {
   const page = await signedIn("mohan");
-  const choice: LoginChoice = {
-    login: {
-      ...google,
-      kind: "key",
-      ways: [
-        {
-          id: "key",
-          name: "Key",
-          fields: [{ name: "token", title: "Google key", isSecret: true }],
-          page: { url: "https://example.com/keys", how: "Make a key there." },
-        },
-      ],
-    },
-    saved: [],
-  };
+  const choice: LoginChoice = { login: googleWithKey, saved: [] };
   const panel = await openLonely(page, choice, "deleted");
   await expect(panel.getByText("no longer exists")).toBeVisible();
   await expect(panel.getByText("Make a key there.")).toBeVisible();

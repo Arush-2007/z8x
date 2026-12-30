@@ -14,6 +14,7 @@ import {
   resourceOf,
   rowGone,
 } from "../shared/google-sheets/places";
+import { readTable } from "../shared/google-sheets/read-table";
 import { readTabs } from "../shared/google-sheets/read-tabs";
 import {
   reportMissing,
@@ -118,6 +119,7 @@ export default defineNode({
   description: "Runs the flow when a row is added, changed or deleted",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input,
   output,
   dashboard: {
