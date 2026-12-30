@@ -4,9 +4,9 @@ import type {
   GridRange,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import { columnAt, FIRST_ROW } from "../shared/google-sheets/table";
-import { spansOf } from "./rules";
-import { type ColumnType, TYPES, type TypeName } from "./settings";
+import { columnAt } from "../shared/google-sheets/table";
+import type { Below } from "./formulas";
+import { type ColumnFormat, TYPES, type TypeName } from "./settings";
 
 /** What Google makes with “Convert to table”. It may leave out a 0. */
 export interface GoogleTable {
@@ -19,9 +19,12 @@ export interface GoogleTable {
   })[];
 }
 
-export interface TypedTab {
+/** A type that the step sets. */
+type SetType = Exclude<TypeName, "keep">;
+type ColumnType = ColumnFormat & { type: SetType };
+
+export interface TypedTab extends Below {
   sheetId: number;
-  columns: readonly string[];
   rowCount: number;
   tables: GoogleTable[];
 }
@@ -36,11 +39,12 @@ const CHIPS = {
 } satisfies Partial<Record<TypeName, string>>;
 
 /** What Google calls the type of a table's column. */
-const IN_TABLE: Record<TypeName, string> = {
+const IN_TABLE: Record<SetType, string> = {
   // Google shows its own types for these only in its own way, such as every amount
   // in dollars. Without a type, the column shows what its cells say.
   number: "COLUMN_TYPE_UNSPECIFIED",
   currency: "COLUMN_TYPE_UNSPECIFIED",
+  unit: "COLUMN_TYPE_UNSPECIFIED",
   percent: "PERCENT",
   text: "TEXT",
   date: "DATE",
@@ -88,16 +92,17 @@ function formatOf({
   numbersAs,
   unit,
   amountsAs,
+  symbol,
 }: ColumnType): NumberFormat | null | undefined {
   switch (type) {
     case "number":
+    case "unit":
       return {
         type: "NUMBER",
-        pattern: {
-          whole: () => inLakhs("", ""),
-          decimal: () => inLakhs("", ".00"),
-          unit: () => inLakhs("", `" ${unit}"`),
-        }[numbersAs](),
+        pattern: inLakhs(
+          "",
+          `${numbersAs === "decimal" ? ".00" : ""}${type === "unit" ? `" ${unit}"` : ""}`,
+        ),
       };
     case "currency":
       return {
@@ -106,6 +111,7 @@ function formatOf({
           rupees: () => inLakhs('"₹ "', ""),
           "rupees-paise": () => inLakhs('"₹ "', ".00"),
           dollars: () => '"$"#,##0.00',
+          other: () => `"${symbol} "#,##0.00`,
         }[amountsAs](),
       };
     case "percent":
@@ -145,47 +151,39 @@ const conditionOf = ({ type, options }: Choice) => ({
  * get what Google's own menu gives them.
  */
 export async function typeRequests(
-  types: ColumnType[],
+  formats: ColumnFormat[],
   tab: TypedTab,
   spreadsheet: Spreadsheet,
 ): Promise<Json[]> {
   const cells: WantedCells[] = [];
   const inTables = new Map<GoogleTable, Map<number, ColumnType>>();
-  for (const one of types) {
-    const places = one.columns.map((name) => columnAt(tab.columns, name));
-    const outside: string[] = [];
-    const inside: string[] = [];
-    for (const place of places) {
-      const table = tab.tables.find((table) => holds(table, place));
-      const name = tab.columns[place] ?? "";
-      if (table) {
-        const typed = inTables.get(table) ?? new Map<number, ColumnType>();
-        inTables.set(table, typed.set(place, one));
-        inside.push(name);
-      } else if (one.type in CHIPS) {
-        throw new PermanentError(
-          `“${name}” cannot get the type “${TYPES[one.type]}”, because Google has it only in a table. In Google Sheets, choose Format, then Convert to table`,
-        );
-      } else outside.push(name);
+  for (const one of formats.filter(isTyped)) {
+    const place = columnAt(tab.columns, one.column);
+    const table = tab.tables.find((table) => holds(table, place, tab));
+    if (!table && one.type in CHIPS) {
+      throw new PermanentError(
+        `“${tab.columns[place]}” cannot get the type “${TYPES[one.type]}”, because Google has it only in a table. In Google Sheets, choose Format, then Convert to table`,
+      );
     }
+    const { sheetId, rowCount, firstRow } = tab;
+    const range = {
+      sheetId,
+      startRowIndex: firstRow - 1,
+      endRowIndex: Math.max(rowCount, firstRow),
+      startColumnIndex: place,
+      endColumnIndex: place + 1,
+    };
     const format = formatOf(one);
-    const rangesOf = (names: string[]) =>
-      names.length === 0 ? [] : rangesBelowNames(names, tab);
-    cells.push(
-      ...rangesOf(outside).map((range) => ({
-        range,
-        format,
-        choice: choiceOf(one),
-      })),
-      // The type of the column says the rest.
-      ...(IN_TABLE[one.type] === IN_TABLE.none
-        ? rangesOf(inside).map((range) => ({
-            range,
-            format,
-            isRetyped: hasTypedColumn(range, tab.tables),
-          }))
-        : []),
-    );
+    if (!table) {
+      cells.push({ range, format, choice: choiceOf(one) });
+      continue;
+    }
+    const typed = inTables.get(table) ?? new Map<number, ColumnType>();
+    inTables.set(table, typed.set(place, one));
+    // Otherwise the type of the column says the rest.
+    if (IN_TABLE[one.type] === IN_TABLE.none) {
+      cells.push({ range, format, isRetyped: hasType(table, place) });
+    }
   }
   return [
     ...[...inTables].flatMap(([table, typed]) =>
@@ -195,37 +193,23 @@ export async function typeRequests(
   ];
 }
 
-const holds = ({ range = {} }: GoogleTable, column: number) =>
-  !range.startRowIndex &&
+const isTyped = (one: ColumnFormat): one is ColumnType => one.type !== "keep";
+
+const holds = (
+  { range = {} }: GoogleTable,
+  column: number,
+  { firstRow }: Below,
+) =>
+  (range.startRowIndex ?? 0) === firstRow - 2 &&
   column >= (range.startColumnIndex ?? 0) &&
   column < (range.endColumnIndex ?? Number.POSITIVE_INFINITY);
 
-const hasTypedColumn = (range: GridRange, tables: GoogleTable[]) =>
-  tables.some((table) =>
-    table.columnProperties?.some(
-      ({ columnIndex = 0, columnType = IN_TABLE.none }) => {
-        const place = (table.range?.startColumnIndex ?? 0) + columnIndex;
-        return (
-          columnType !== IN_TABLE.none &&
-          holds(table, place) &&
-          place >= (range.startColumnIndex ?? 0) &&
-          place < (range.endColumnIndex ?? 0)
-        );
-      },
-    ),
+const hasType = ({ range, columnProperties }: GoogleTable, column: number) =>
+  columnProperties?.some(
+    ({ columnIndex = 0, columnType = IN_TABLE.none }) =>
+      columnType !== IN_TABLE.none &&
+      (range?.startColumnIndex ?? 0) + columnIndex === column,
   );
-
-const rangesBelowNames = (
-  names: string[],
-  { sheetId, columns, rowCount }: TypedTab,
-): GridRange[] =>
-  spansOf(names, columns).map(([start, end]) => ({
-    sheetId,
-    startRowIndex: FIRST_ROW - 1,
-    endRowIndex: Math.max(rowCount, FIRST_ROW),
-    startColumnIndex: start,
-    endColumnIndex: end,
-  }));
 
 // ------------------------------------------------------------------ In a table
 

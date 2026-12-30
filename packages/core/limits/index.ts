@@ -67,6 +67,13 @@ export const limits = {
   checksAtOncePerConnection: 2,
   /** A longer look is given up and tried again later. */
   secondsPerCheck: 60,
+  /**
+   * Looks at a table for the settings panel, such as at the columns of a tab.
+   * After this many seconds, the person hears that it did not work.
+   */
+  tablesReadAtOncePerWorker: 10,
+  tablesAskedAtOncePerWorkspace: 10,
+  secondsPerTable: 15,
   minutesBetweenChecks: {
     trial: 5,
     basic: 5,
@@ -108,6 +115,11 @@ export const limits = {
   callsPerMinutePerApp: { google: 300 },
   /** In the watched tabs together. More is refused by the first look. */
   watchedCellsPerSpreadsheet: 200_000,
+  /**
+   * New rows that a step adds at once below every row that matches. They may match
+   * the next time, and would then double each time.
+   */
+  rowsAddedPerStep: 1_000,
   /** For a request that does not set its own. */
   secondsPerWebRequest: 30,
   /** The longest that a request may set. */
@@ -212,6 +224,9 @@ interface Limits {
   checksAtOncePerWorker: number;
   checksAtOncePerConnection: number;
   secondsPerCheck: number;
+  tablesReadAtOncePerWorker: number;
+  tablesAskedAtOncePerWorkspace: number;
+  secondsPerTable: number;
   minutesBetweenChecks: Record<Plan, number>;
   stepsPerRun: number;
   splitItemsPerRun: number;
@@ -226,6 +241,7 @@ interface Limits {
   checkCallsPerMinutePerConnection: Record<"google" | "other", number>;
   callsPerMinutePerApp: Record<"google", number>;
   watchedCellsPerSpreadsheet: number;
+  rowsAddedPerStep: number;
   secondsPerWebRequest: number;
   mostSecondsPerWebRequest: number;
   megabytesPerWebAnswer: number;

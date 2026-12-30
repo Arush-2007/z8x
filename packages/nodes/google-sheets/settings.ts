@@ -70,21 +70,9 @@ const serialNumber = z.object({
     .default("1")
     .meta(
       shown({
-        title: "Start at",
+        title: "First number",
         description:
-          "Each row gets one more than the highest number in the column, and never less than this.",
-        field: { kind: "text", placeholder: "1" },
-      }),
-    ),
-  digits: z.coerce
-    .string("Write how many digits")
-    .trim()
-    .regex(/^(|[1-9]|1[0-5])$/, "The digits must be a number from 1 to 15")
-    .default("")
-    .meta(
-      shown({
-        title: "Digits",
-        description: "4 gives 0001. Empty gives 1.",
+          "Each row gets one more than the highest number in the column, and never less than this. 0001 gives 0002.",
         field: { kind: "text", placeholder: "1" },
       }),
     ),
@@ -105,46 +93,107 @@ const forAdd = {
     .default([])
     .meta(
       shown({
-        title: "Serial number",
+        title: "Number the row",
         description: "One more than the highest number in this column.",
         field: { kind: "list", itemName: "column", ...onlyFor("add") },
       }),
     ),
   position: z
-    .enum(["bottom", "under-group"], "Choose where the row goes")
+    .enum(["bottom", "top", "under-group"], "Choose where the row goes")
     .default("bottom")
     .meta(
       shown({
         title: "Position",
         description:
-          "Bottom: below the last row of the tab. Under a group: below the last row of the group, or at the bottom if the group is new.",
+          "Bottom: below the last row of the tab. Top: directly below the heading row. Under group: below the rows that match.",
         field: {
           kind: "choice",
-          names: { bottom: "Bottom", "under-group": "Under a group" },
+          names: { bottom: "Bottom", top: "Top", "under-group": "Under group" },
           ...onlyFor("add"),
         },
       }),
     ),
   groupConditions: conditionsFor("Group", when("position", "under-group")),
+  insertAfter: z
+    .enum(["last", "every"], "Choose where the row goes")
+    .default("last")
+    .meta(
+      shown({
+        title: "Insert row",
+        description:
+          "If no row matches, it goes to the bottom. After every match: one new row below each row that matches.",
+        field: {
+          kind: "choice",
+          names: { last: "After the last match", every: "After every match" },
+          ...when("position", "under-group"),
+        },
+      }),
+    ),
+  ifThere: z
+    .enum(["add", "skip", "update", "stop"], "Choose what to do")
+    .default("add")
+    .meta(
+      shown({
+        title: "Duplicates",
+        description:
+          "What to do if a row of the tab already has the same value in one column, such as the same phone number.",
+        field: {
+          kind: "choice",
+          names: {
+            add: "Always add",
+            skip: "Skip duplicate",
+            update: "Update existing",
+            stop: "Stop on duplicate",
+          },
+          ...onlyFor("add"),
+        },
+      }),
+    ),
+  matchBy: z
+    .string("Choose the column to compare")
+    .trim()
+    .default("")
+    .meta(
+      shown({
+        title: "Match by",
+        description:
+          "Only the values in this column are compared. If the new one is empty, the row is added.",
+        field: {
+          kind: "sheet-column",
+          ...when("ifThere", "skip", "update", "stop"),
+        },
+      }),
+    ),
+  newColumns: z
+    .array(
+      z
+        .string("Write the name of the column")
+        .trim()
+        .min(1, "Write the name of the column")
+        .meta(shown({ title: "Name", field: { kind: "text" } })),
+    )
+    .max(100, "A step can create at most 100 columns")
+    .default([])
+    .meta(
+      shown({
+        title: "New columns",
+        description:
+          "If the tab does not have them, the step adds them at the end of the heading row.",
+        field: { kind: "list", itemName: "new column", ...onlyFor("add") },
+      }),
+    ),
 };
 
 // ------------------------------------------- Finding, changing and deleting
 
 const forFind = {
-  rows: z
-    .enum(["every", "matching"], "Choose which rows to find")
-    .default("every")
-    .meta(
-      shown({
-        title: "Which rows",
-        field: {
-          kind: "choice",
-          names: { every: "Every row", matching: "Rows that match" },
-          ...onlyFor("find"),
-        },
-      }),
-    ),
-  findConditions: conditionsFor("Rows that match", when("rows", "matching")),
+  findConditions: conditions.default([]).meta(
+    shown({
+      title: "Match all conditions",
+      description: "Without a condition, it finds every row.",
+      field: { kind: "row-match", ...onlyFor("find") },
+    }),
+  ),
   take: z
     .enum(["all", "first", "last", "highest"], "Choose which rows to take")
     .default("all")
@@ -161,7 +210,7 @@ const forFind = {
             last: "Last",
             highest: "Highest number",
           },
-          ...when("rows", "matching"),
+          ...onlyFor("find"),
         },
       }),
     ),
@@ -260,21 +309,39 @@ const fixedConditions = z.array(
   "Add a condition",
 );
 
-const style = z.object({
+/** Marks that a rule of Google's cannot make, so each run of the step sets them. */
+const marks = (showWhen?: (...rows: string[]) => { showWhen: ShowWhen }) => ({
+  underline: yesNo("Underline", {
+    description: "Set each time this step runs.",
+    field: {
+      kind: "yes-no",
+      ...showWhen?.("every", "matching", "heading"),
+    },
+  }),
+  capitals: yesNo("CAPITALS", {
+    description:
+      "Rewrites the text in capital letters each time this step runs.",
+    // Other steps know the columns by the names in the heading row.
+    field: { kind: "yes-no", ...showWhen?.("every", "matching") },
+  }),
+});
+
+const rowFormat = z.object({
   rows: z
-    .enum(["every", "matching", "heading"], "Choose which rows")
+    .enum(["every", "matching", "heading", "formula"], "Choose which rows")
     .default("every")
     .meta(
       shown({
         title: "Which rows",
         description:
-          "Every row: all rows below the heading, also new ones. Rows that match: follows the sheet by itself when a value changes. Heading row: only the first row of the tab.",
+          "Every row: all rows below the heading row, also new ones. Rows that match: follows the sheet by itself when a value changes. Heading row: only the row with the column names. Custom formula: a formula of Google Sheets.",
         field: {
           kind: "choice",
           names: {
             every: "Every row",
             matching: "Rows that match",
             heading: "Heading row",
+            formula: "Custom formula",
           },
         },
       }),
@@ -286,92 +353,98 @@ const style = z.object({
     }),
     ...least,
   }),
+  formula: z
+    .string()
+    .trim()
+    .default("")
+    .meta(
+      shown({
+        title: "Formula",
+        field: {
+          kind: "long-text",
+          placeholder: `Format a row when this formula is true, for example:
+=AND([TOTAL AMOUNT] > 0, [PAID AMOUNT] = 0)
+
+Write column names in [ ]. Or paste a formula from Google
+Sheets, written for the first row below the heading row:
+=$F2 > 0`,
+          ...when("rows", "formula"),
+        },
+      }),
+    ),
   columns: someColumns,
   ...look,
-  underline: yesNo("Underline", {
-    description: "Set each time this step runs.",
-  }),
-  capitals: yesNo("CAPITALS", {
-    description:
-      "Rewrites the text in capital letters each time this step runs.",
-    // Other steps know the columns by the names in the heading row.
-    field: { kind: "yes-no", ...when("rows", "every", "matching") },
-  }),
+  ...marks((...rows) => when("rows", ...rows)),
 });
-export type Style = z.infer<typeof style>;
+export type RowFormat = z.infer<typeof rowFormat>;
 
 export const TYPES = {
-  number: "Number: Number",
-  percent: "Number: Percent",
-  currency: "Number: Currency",
+  keep: "Not changed",
+  number: "Number",
+  percent: "Percent",
+  currency: "Currency",
+  unit: "Unit",
   text: "Text",
-  date: "Date: Date",
-  "date-time": "Date: Date time",
-  time: "Date: Time",
+  date: "Date",
+  "date-time": "Date and time",
+  time: "Time",
   dropdown: "Dropdown",
   checkbox: "Checkbox",
-  people: "Smart chips: People",
-  file: "Smart chips: File",
-  finance: "Smart chips: Finance",
-  place: "Smart chips: Place",
-  rating: "Smart chips: Rating",
+  people: "Smart chip: People",
+  file: "Smart chip: File",
+  finance: "Smart chip: Finance",
+  place: "Smart chip: Place",
+  rating: "Smart chip: Rating",
   none: "None",
 };
 export type TypeName = keyof typeof TYPES;
 
-const columnType = z.object({
-  columns: z
-    .array(column, "Choose at least one column")
-    .min(1, "Choose at least one column")
-    .meta(
-      shown({ title: "Columns", field: { kind: "list", itemName: "column" } }),
-    ),
+/** Such a text stands inside quotation marks in a format of Google's. */
+const inFormat = (most: number, what: string) =>
+  z
+    .string(`Enter ${what}`)
+    .trim()
+    .max(most, `Write at most ${most} characters`)
+    .regex(/^[^"\\]*$/, "It cannot have a quotation mark or a backslash")
+    .default("");
+
+const columnFormat = z.object({
+  column,
   type: z
     .enum(Object.keys(TYPES) as TypeName[], "Choose a type")
-    .default("number")
+    .default("keep")
     .meta(
       shown({
         title: "Type",
         description:
-          "As “Edit column type” in Google Sheets. Smart chips are only for a table: in Google Sheets, choose Format, then Convert to table.",
+          "What the column stores, as “Edit column type” in Google Sheets. Smart chips are only for a table: in Google Sheets, choose Format, then Convert to table. None: takes the type away again.",
         field: { kind: "choice", names: TYPES },
       }),
     ),
   numbersAs: z
-    .enum(["whole", "decimal", "unit"], "Choose how the numbers look")
+    .enum(["whole", "decimal"], "Choose how the numbers look")
     .default("whole")
     .meta(
       shown({
         title: "Show as",
         field: {
           kind: "choice",
-          names: {
-            whole: "Whole number",
-            decimal: "Decimal number",
-            unit: "Number with a unit",
-          },
-          ...when("type", "number"),
+          names: { whole: "Whole number", decimal: "Decimal number" },
+          ...when("type", "number", "unit"),
         },
       }),
     ),
-  unit: z
-    .string("Enter a unit")
-    .trim()
-    .max(20, "Write at most 20 characters")
-    .regex(/^[^"\\]*$/, "A unit cannot have a quotation mark or a backslash")
-    .default("")
-    .meta(
-      shown({
-        title: "Unit",
-        field: {
-          kind: "text",
-          placeholder: "km",
-          ...when("numbersAs", "unit"),
-        },
-      }),
-    ),
+  unit: inFormat(20, "a unit").meta(
+    shown({
+      title: "Unit",
+      field: { kind: "text", placeholder: "km", ...when("type", "unit") },
+    }),
+  ),
   amountsAs: z
-    .enum(["rupees", "rupees-paise", "dollars"], "Choose how the amounts look")
+    .enum(
+      ["rupees", "rupees-paise", "dollars", "other"],
+      "Choose how the amounts look",
+    )
     .default("rupees")
     .meta(
       shown({
@@ -382,11 +455,19 @@ const columnType = z.object({
             rupees: "Rupees",
             "rupees-paise": "Rupees and paise",
             dollars: "Dollars",
+            other: "Other currency",
           },
           ...when("type", "currency"),
         },
       }),
     ),
+  symbol: inFormat(10, "a symbol").meta(
+    shown({
+      title: "Symbol",
+      description: "It stands before the amount, such as € 1,250.00.",
+      field: { kind: "text", placeholder: "€", ...when("amountsAs", "other") },
+    }),
+  ),
   options: z
     .array(
       z
@@ -406,59 +487,35 @@ const columnType = z.object({
         },
       }),
     ),
+  ...look,
+  ...marks(),
 });
-export type ColumnType = z.infer<typeof columnType>;
+export type ColumnFormat = z.infer<typeof columnFormat>;
 
-const customRule = z.object({
-  formula: z
-    .string()
-    .trim()
-    .default("")
+const forFormat = {
+  columnFormats: z
+    .array(columnFormat)
+    .default([])
     .meta(
       shown({
-        title: "Formula",
+        title: "Format columns",
+        description:
+          "What a column stores, and how it looks. A format of a row is stronger.",
         field: {
-          kind: "long-text",
-          placeholder: `Colour a row when this formula is true, for example:
-=AND([TOTAL AMOUNT] > 0, [PAID AMOUNT] = 0)
-
-Write column names in [ ]. Or paste a formula from
-Google Sheets, written for row 2: =$F2 > 0`,
+          kind: "list",
+          itemName: "column",
+          ...onlyFor("format"),
         },
       }),
     ),
-  columns: someColumns,
-  ...look,
-});
-export type CustomRule = z.infer<typeof customRule>;
-
-const forFormat = {
-  styles: z
-    .array(style)
+  rowFormats: z
+    .array(rowFormat)
     .default([])
     .meta(
       shown({
-        title: "Style rows",
-        description: "When two styles fit the same row, the upper one wins.",
-        field: { kind: "list", itemName: "style", ...onlyFor("format") },
-      }),
-    ),
-  columnTypes: z
-    .array(columnType)
-    .default([])
-    .meta(
-      shown({
-        title: "Edit column type",
-        field: { kind: "list", itemName: "column type", ...onlyFor("format") },
-      }),
-    ),
-  customRules: z
-    .array(customRule)
-    .default([])
-    .meta(
-      shown({
-        title: "Custom rules",
-        field: { kind: "list", itemName: "custom rule", ...onlyFor("format") },
+        title: "Format rows",
+        description: "When two formats fit the same row, the upper one wins.",
+        field: { kind: "list", itemName: "row", ...onlyFor("format") },
       }),
     ),
 };
@@ -500,7 +557,7 @@ export const input = z
     reportMissing(settings.seen as SeenTab | undefined, named, problems);
   })
   .describe(
-    "Works with one tab of a spreadsheet. The first row of the tab must name the columns, beginning in column A.",
+    "Works with one tab of a spreadsheet. One row of the tab must name the columns, beginning in column A.",
   );
 export type Settings = z.infer<typeof input>;
 
@@ -509,13 +566,28 @@ const CHECKS: Record<
   ActionName,
   (settings: Settings, problems: Problems) => Named[]
 > = {
-  add({ position, groupConditions, values, serialNumbers }, problems) {
+  add(settings, problems) {
     const report = reporter(problems);
+    const { position, groupConditions, values, serialNumbers } = settings;
+    const { ifThere, matchBy, newColumns } = settings;
     const isInGroup = position === "under-group";
     if (isInGroup && groupConditions.length === 0) {
       report(["groupConditions"], "Add a condition that says which group");
     }
     needValues(values, report);
+    const compares = ifThere !== "add";
+    if (compares && matchBy === "") {
+      report(["matchBy"], "Choose the column to compare");
+    } else if (
+      compares &&
+      // Its value may be empty. That is checked for each item, and then it is added.
+      !Object.keys(values).some((name) => plain(name) === plain(matchBy))
+    ) {
+      report(
+        ["matchBy"],
+        `This step writes nothing into “${matchBy}”, so there is nothing to compare. Choose a column that gets a value`,
+      );
+    }
     const numbered = new Set<string>();
     for (const [index, { column }] of serialNumbers.entries()) {
       const path = ["serialNumbers", index, "column"];
@@ -523,35 +595,29 @@ const CHECKS: Record<
         report(path, `“${column}” has a serial number already`);
       }
       numbered.add(plain(column));
-      const isWritten = Object.entries(values).some(
-        ([name, value]) => value !== "" && plain(name) === plain(column),
-      );
-      if (!isWritten) continue;
+      if (!writes(values, column)) continue;
       report(
         path,
         `“${column}” gets a serial number, so it cannot have another value`,
       );
     }
+    const created = new Set(newColumns.map(plain));
     return [
       ...(isInGroup ? inConditions(groupConditions, "groupConditions") : []),
+      ...(compares ? [{ name: matchBy, path: ["matchBy"] }] : []),
       ...serialNumbers.map(({ column }, index) => ({
         name: column,
         path: ["serialNumbers", index, "column"],
       })),
       ...inValues(values),
-    ];
+    ].filter(({ name }) => !created.has(plain(name)));
   },
 
-  find({ rows, findConditions, take, highestIn }, problems) {
-    if (rows === "every") return [];
-    const report = reporter(problems);
-    if (findConditions.length === 0) {
-      report(["findConditions"], "Add a condition, or choose “Every row”");
-    }
+  find({ findConditions, take, highestIn }, problems) {
     const named = inConditions(findConditions, "findConditions");
     if (take !== "highest") return named;
     if (highestIn === "") {
-      report(["highestIn"], "Choose the column with the numbers");
+      reporter(problems)(["highestIn"], "Choose the column with the numbers");
     }
     return [...named, { name: highestIn, path: ["highestIn"] }];
   },
@@ -588,18 +654,21 @@ const CHECKS: Record<
     return inConditions(deleteConditions, "deleteConditions");
   },
 
-  format({ styles, columnTypes, customRules }, problems) {
+  format({ columnFormats, rowFormats }, problems) {
     return [
-      ...styles.flatMap((one, index) =>
-        namedInStyle(one, ["styles", index], problems),
-      ),
-      ...namedInTypes(columnTypes, problems),
-      ...customRules.flatMap((one, index) =>
-        namedInRule(one, ["customRules", index], problems),
+      ...namedInColumns(columnFormats, problems),
+      ...rowFormats.flatMap((one, index) =>
+        namedInRows(one, ["rowFormats", index], problems),
       ),
     ];
   },
 };
+
+/** Whether a step writes something into a column. */
+const writes = (values: Settings["values"], column: string) =>
+  Object.entries(values).some(
+    ([name, value]) => value.trim() !== "" && plain(name) === plain(column),
+  );
 
 function needValues(
   values: Settings["values"],
@@ -609,10 +678,7 @@ function needValues(
   report(["values"], "Add at least one column");
 }
 
-const inColumns = (columns: string[], at: Path): Named[] =>
-  columns.map((name, n) => ({ name, path: [...at, "columns", n] }));
-
-export const hasLook = (one: Pick<Style, keyof typeof look>): boolean =>
+export const hasLook = (one: Pick<RowFormat, keyof typeof look>): boolean =>
   Boolean(
     one.background ||
       one.textColour ||
@@ -621,72 +687,85 @@ export const hasLook = (one: Pick<Style, keyof typeof look>): boolean =>
       one.strikethrough,
   );
 
-function namedInStyle(style: Style, at: Path, problems: Problems): Named[] {
+function namedInRows(format: RowFormat, at: Path, problems: Problems): Named[] {
   const report = reporter(problems, at);
-  const { rows, conditions, columns, underline } = style;
-  const capitals = style.capitals && rows !== "heading";
-  if (!hasLook(style) && !underline && !capitals) {
+  const { rows, conditions, formula, columns } = format;
+  if (!hasLook(format) && !isMarked(format)) {
     report(["background"], "Choose a colour, or how the text looks");
   }
-  if (rows !== "matching") return inColumns(columns, at);
-  if (conditions.length === 0) {
-    report(["conditions"], "Add a condition, or choose “Every row”");
+  const named: Named[] = columns.map((name, n) => ({
+    name,
+    path: ["columns", n],
+  }));
+  if (rows === "matching") {
+    if (conditions.length === 0) {
+      report(["conditions"], "Add a condition, or choose “Every row”");
+    }
+    for (const [n, condition] of conditions.entries()) {
+      const problem = problemOf(condition);
+      if (problem) report(["conditions", n, "compareTo"], problem);
+    }
+    named.push(...inConditions(conditions, "conditions"));
   }
-  for (const [n, condition] of conditions.entries()) {
-    const problem = problemOf(condition);
-    if (problem) report(["conditions", n, "compareTo"], problem);
+  if (rows === "formula") {
+    if (formula.replace(/^=/, "").trim() === "") {
+      report(["formula"], "Write a formula");
+    }
+    for (const name of columnsInFormula(formula)) {
+      named.push({ name, path: ["formula"] });
+    }
   }
-  return [
-    ...inColumns(columns, at),
-    ...inConditions(conditions, "conditions").map(({ name, path }) => ({
-      name,
-      path: [...at, ...path],
-    })),
-  ];
+  return named.map(({ name, path }) => ({ name, path: [...at, ...path] }));
 }
 
-function namedInTypes(types: ColumnType[], problems: Problems): Named[] {
-  const typed = new Set<string>();
-  return types.flatMap(({ columns, type, numbersAs, unit, options }, index) => {
-    const at = ["columnTypes", index];
+function namedInColumns(formats: ColumnFormat[], problems: Problems): Named[] {
+  const known = new Set<string>();
+  return formats.map((format, index) => {
+    const at = ["columnFormats", index];
     const report = reporter(problems, at);
-    if (type === "number" && numbersAs === "unit" && unit === "") {
-      report(["unit"], "Enter a unit");
+    const { column, type, unit, amountsAs, symbol, options } = format;
+    if (type === "keep" && !hasLook(format) && !isMarked(format)) {
+      report(["type"], "Choose a type, a colour, or how the text looks");
+    }
+    if (type === "unit" && unit === "") report(["unit"], "Enter a unit");
+    if (type === "currency" && amountsAs === "other" && symbol === "") {
+      report(["symbol"], "Enter a symbol");
     }
     if (type === "dropdown" && options.length === 0) {
       report(["options"], "Add at least one option");
     }
-    for (const [n, name] of columns.entries()) {
-      if (typed.has(plain(name))) {
-        report(["columns", n], `“${name}” has a type already`);
-      }
-      typed.add(plain(name));
+    if (known.has(plain(column))) {
+      report(["column"], `“${column}” has a format already`);
     }
-    return inColumns(columns, at);
+    known.add(plain(column));
+    return { name: column, path: [...at, "column"] };
   });
 }
 
-function namedInRule(rule: CustomRule, at: Path, problems: Problems): Named[] {
-  const report = reporter(problems, at);
-  if (rule.formula.replace(/^=/, "").trim() === "") {
-    report(["formula"], "Write a formula");
-  }
-  if (!hasLook(rule)) {
-    report(["background"], "Choose a colour, or how the text looks");
-  }
-  return [
-    ...inColumns(rule.columns, at),
-    ...columnsInFormula(rule.formula).map((name) => ({
-      name,
-      path: [...at, "formula"],
-    })),
-  ];
-}
+/**
+ * Whether it has something that Google cannot keep up to date by itself, so that
+ * each run of the step sets it. Only Google can work out a formula of its own.
+ */
+export const isMarked = ({
+  underline,
+  capitals,
+  rows = "every",
+}: Pick<RowFormat, "underline" | "capitals"> & Partial<RowFormat>): boolean =>
+  rows !== "formula" && (underline || (capitals && rows !== "heading"));
+
+/** Whether it adds the row without looking whether it is there already. */
+export const addsAlways = ({ ifThere }: Pick<Settings, "ifThere">): boolean =>
+  ifThere === "add";
+
+/** Whether the step goes another way when the row is there already. */
+export const canBeThere = ({ ifThere }: { ifThere?: unknown }): boolean =>
+  ifThere === "skip" || ifThere === "update";
 
 // ------------------------------------------------------------------- Output
 
 export const RESULTS = [
   "added",
+  "already there",
   "found",
   "updated",
   "deleted",

@@ -1,7 +1,7 @@
 import { formulaParts, letterOf } from "@z8x/core/columns";
 import type { Question } from "@z8x/core/compare";
 import { readDate } from "@z8x/core/dates";
-import { columnAt, FIRST_ROW } from "../shared/google-sheets/table";
+import { columnAt, type Table } from "../shared/google-sheets/table";
 
 /** A question about one column, such as “Status equals New”. */
 export type Condition = Question & { column: string };
@@ -13,23 +13,23 @@ const MOST_DIGITS = 15;
 /** A text inside a formula. */
 export const literal = (text: string) => `"${text.replaceAll('"', '""')}"`;
 
-const cellOf = (columns: readonly string[], name: string) =>
-  `$${letterOf(columnAt(columns, name))}${FIRST_ROW}`;
+/** The columns, and the first row below their names. */
+export type Below = Pick<Table, "columns" | "firstRow">;
+
+const cellOf = ({ columns, firstRow }: Below, name: string) =>
+  `$${letterOf(columnAt(columns, name))}${firstRow}`;
 
 /** Whether the row holds anything. Otherwise “is empty” would colour a whole empty tab. */
-export const isFilled = (columns: readonly string[]) =>
-  `COUNTA($A${FIRST_ROW}:$${letterOf(columns.length - 1)}${FIRST_ROW})>0`;
+export const isFilled = ({ columns, firstRow }: Below) =>
+  `COUNTA($A${firstRow}:$${letterOf(columns.length - 1)}${firstRow})>0`;
 
 /**
  * Asks the same as `ask` in `core/compare`, but in Google's own language. Google
  * moves the row number along for every other row. One difference is wanted: Google
  * knows the number and the date in a cell, also when it shows `₹5,000`.
  */
-export function formulaOf(
-  condition: Condition,
-  columns: readonly string[],
-): string {
-  const cell = cellOf(columns, condition.column);
+export function formulaOf(condition: Condition, tab: Below): string {
+  const cell = cellOf(tab, condition.column);
   const shown = `TO_TEXT(${cell})`;
   // What every other step reads: 500 for a cell that shows `₹ 500`, but a date as
   // it is shown.
@@ -109,11 +109,11 @@ export function problemOf(condition: Question): string | null {
   }
 }
 
-/** A person's own formula, with the cells of row 2 in place of the names. */
-export const withCells = (formula: string, columns: readonly string[]) =>
+/** A person's own formula, with the cells of the first row in place of the names. */
+export const withCells = (formula: string, tab: Below) =>
   formulaParts(formula)
     .map(({ text, column }) =>
-      column === undefined ? text : cellOf(columns, column),
+      column === undefined ? text : cellOf(tab, column),
     )
     .join("")
     .trim()

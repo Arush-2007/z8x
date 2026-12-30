@@ -1,6 +1,7 @@
 import type { GridRange } from "../shared/google-sheets/spreadsheet";
-import { columnAt, FIRST_ROW } from "../shared/google-sheets/table";
+import { columnAt } from "../shared/google-sheets/table";
 import {
+  type Below,
   type Condition,
   formulaOf,
   isFilled,
@@ -8,7 +9,7 @@ import {
   withCells,
 } from "./formulas";
 import type { ColourRule, RuleStyle } from "./google-rules";
-import { type CustomRule, hasLook, type Style } from "./settings";
+import { hasLook, type Settings } from "./settings";
 
 /** Always true, and people can read it in Google Sheets. */
 const markWith = (text: string) => `N(${literal(text)})=0`;
@@ -32,9 +33,8 @@ export async function markOf(stepId: string): Promise<string> {
 export const hasMark = ({ formula }: ColourRule, mark: string) =>
   formula?.includes(mark) === true;
 
-interface Tab {
+interface Tab extends Below {
   sheetId: number;
-  columns: readonly string[];
 }
 
 /**
@@ -42,24 +42,29 @@ interface Tab {
  * Google shows only the first of two that fit the same cell.
  */
 export const rulesFor = (
-  { styles, customRules }: { styles: Style[]; customRules: CustomRule[] },
+  { rowFormats, columnFormats }: Pick<Settings, "rowFormats" | "columnFormats">,
   tab: Tab,
   mark: string,
 ): ColourRule[] => [
-  ...styles
+  ...rowFormats
     // Underline and capitals alone are nothing that Google keeps up to date.
     .filter(hasLook)
-    .map(({ rows, conditions, ...one }) => {
+    .map(({ rows, conditions, formula, ...one }) => {
       const matching = conditions as Condition[];
       const questions =
         rows === "matching"
-          ? matching.map((condition) => formulaOf(condition, tab.columns))
-          : [];
+          ? matching.map((condition) => formulaOf(condition, tab))
+          : rows === "formula"
+            ? [`(${withCells(formula, tab)})`]
+            : [];
       return ruleFor(one, questions, tab, mark, rows === "heading");
     }),
-  ...customRules.map((one) =>
-    ruleFor(one, [`(${withCells(one.formula, tab.columns)})`], tab, mark),
-  ),
+  // Below those of the rows, which are stronger.
+  ...columnFormats
+    .filter(hasLook)
+    .map(({ column, ...one }) =>
+      ruleFor({ ...one, columns: [column] }, [], tab, mark),
+    ),
 ];
 
 function ruleFor(
@@ -72,22 +77,22 @@ function ruleFor(
     strikethrough,
   }: RuleStyle & { columns: string[] },
   questions: string[],
-  { sheetId, columns }: Tab,
+  { sheetId, columns, firstRow }: Tab,
   mark: string,
   isHeading = false,
 ): ColourRule {
   return {
     ranges: spansOf(chosen, columns).map(([start, end]) => ({
       sheetId,
-      startRowIndex: isHeading ? 0 : FIRST_ROW - 1,
+      startRowIndex: isHeading ? firstRow - 2 : firstRow - 1,
       // Without an end, so that rows which are added later belong to it as well.
-      ...(isHeading && { endRowIndex: 1 }),
+      ...(isHeading && { endRowIndex: firstRow - 1 }),
       startColumnIndex: start,
       endColumnIndex: end,
     })),
     formula: `=AND(${[
       mark,
-      ...(isHeading ? [] : [isFilled(columns)]),
+      ...(isHeading ? [] : [isFilled({ columns, firstRow })]),
       ...questions,
     ].join(",")})`,
     style: { background, textColour, bold, italic, strikethrough },

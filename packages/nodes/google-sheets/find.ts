@@ -1,12 +1,6 @@
 import { eachItem, tablesOf } from "../shared/google-sheets/items";
 import { rowsThatFit } from "../shared/google-sheets/rows";
-import {
-  asRecord,
-  columnAt,
-  FIRST_ROW,
-  isBlank,
-  type Table,
-} from "../shared/google-sheets/table";
+import { asRecord, columnAt, type Table } from "../shared/google-sheets/table";
 import { type Args, NOT_FOUND, type Settings } from "./settings";
 
 /** Gives the rows of a tab that match, or every row that is not empty. */
@@ -24,7 +18,7 @@ export async function findRows({ items, connection, tools }: Args) {
       return found.map((index) =>
         item.output(
           {
-            rowNumber: index + FIRST_ROW,
+            rowNumber: index + table.firstRow,
             row: asRecord(columns, rows[index] ?? []),
             result: "found",
           },
@@ -37,14 +31,9 @@ export async function findRows({ items, connection, tools }: Args) {
 
 function rowsFor(
   table: Table,
-  { rows, findConditions, take, highestIn }: Settings,
+  { findConditions, take, highestIn }: Settings,
   timeZone: string,
 ): number[] {
-  if (rows === "every") {
-    return [...table.rows.keys()].filter(
-      (index) => !isBlank(table.rows[index] ?? []),
-    );
-  }
   const all = rowsThatFit(table, findConditions, timeZone);
   switch (take) {
     case "all":

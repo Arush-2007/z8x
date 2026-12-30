@@ -10,6 +10,7 @@ import {
 } from "@z8x/core/node-format";
 import {
   eachGroup,
+  noNames,
   noSuchTab,
   type Tab,
   tablesOf,
@@ -20,48 +21,64 @@ import {
   GoogleRefusal,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import { asRecord, isBlank, textOf } from "../shared/google-sheets/table";
-import { asShown, placeIn } from "./place";
+import {
+  asRecord,
+  isBlank,
+  type Table,
+  textOf,
+} from "../shared/google-sheets/table";
+import { addUnlessThere } from "./duplicates";
+import { createColumns } from "./new-columns";
+import { addedRow, asShown, placeIn } from "./place";
 import { newRow } from "./row";
-import type { Args, Item, Output } from "./settings";
+import { type Args, addsAlways, type Item, type Output } from "./settings";
 
-/** Adds one row for each item. Rows for the same tab go together. */
+/** Adds a row for each item. Rows for the same tab go together. */
 export const addRows = ({ items, connection, tools }: Args) =>
   eachGroup(
     items,
-    ({ spreadsheetId, sheetId }) => `${spreadsheetId}:${sheetId}`,
-    (group, tab) =>
-      group.every(({ input }) => input.position === "bottom")
-        ? addTo(tab, group, connection, tools)
-        : placeIn(tab, group, connection, tools),
+    ({ spreadsheetId, sheetId, headingRow }) =>
+      `${spreadsheetId}:${sheetId}:${headingRow}`,
+    async (group, tab) => {
+      await createColumns(tab, connection, tools);
+      const add = (rows: Item[], read?: Table) =>
+        rows.every(({ input }) => input.position === "bottom")
+          ? addBelow(tab, rows, connection, tools, read)
+          : placeIn(tab, rows, connection, tools, read);
+      return group.every(({ input }) => addsAlways(input))
+        ? add(group)
+        : addUnlessThere(tab, group, connection, tools, add);
+    },
   );
 
 /** Adds rows below the last one that is filled. */
-async function addTo(
+async function addBelow(
   tab: Tab,
   items: Item[],
   connection: Connection,
   tools: NodeTools,
+  /** The tab as it is, if somebody has just read it. */
+  read?: Table,
 ): Promise<Written<Output>> {
-  const { spreadsheetId, sheetId } = tab;
+  const { spreadsheetId, sheetId, headingRow } = tab;
   const spreadsheet = new Spreadsheet(spreadsheetId, tools.http, connection);
-  const found = await spreadsheet.tableOf(sheetId);
+  const found = await spreadsheet.tableOf(sheetId, headingRow);
   if (!found) throw noSuchTab();
-  const { tableRows } = found;
+  const { lastRow } = found;
   const isNumbered = items.some(({ input }) => input.serialNumbers.length > 0);
   const readAll = async () =>
     (await tablesOf([tab], connection, tools.http))(tab);
   // Otherwise Google finds the bottom by itself, so nobody has to read the tab,
   // which may hold more than a step can read. No wait comes between this reading
   // and the writing, or another run could take the same number.
-  let table = isNumbered ? await readAll() : null;
-  const names = table ? null : await readNames(spreadsheet, sheetId, tableRows);
+  let table = read ?? (isNumbered ? await readAll() : null);
+  const names = table ? null : await readNames(spreadsheet, tab, lastRow);
   if (names?.endsEmpty) table = await readAll();
   if (
     table &&
     // Google would put the rows below the empty ones that the table ends with,
     // where nobody looks for them.
-    (table.rows.length + 1 < (tableRows ?? 0) ||
+    (table.rows.length + headingRow < (lastRow ?? 0) ||
       // It looks for the bottom in the first column, which may hold nothing when it
       // has no name. For a column that is really called so, both ways are right.
       table.columns[0] === `Column ${letterOf(0)}`)
@@ -88,6 +105,7 @@ async function addTo(
   const written = await spreadsheet
     .append(
       title,
+      headingRow,
       ready.map(({ row }) => row),
     )
     .catch((error) => {
@@ -113,11 +131,7 @@ async function addTo(
           );
         }
         const cells = (written.values[index] ?? []).map(textOf);
-        return item.output({
-          rowNumber,
-          row: asRecord(columns, cells),
-          result: "added",
-        });
+        return addedRow(item, rowNumber, asRecord(columns, cells));
       }),
     ],
     changed: written.values.flatMap((cells, index) =>
@@ -144,34 +158,35 @@ async function addTo(
  */
 async function readNames(
   spreadsheet: Spreadsheet,
-  sheetId: number,
-  tableRows: number | null,
+  { sheetId, headingRow }: Tab,
+  lastRow: number | null,
 ) {
-  const hasRows = tableRows !== null && tableRows > 1;
+  const hasRows = lastRow !== null && lastRow > headingRow;
   const [names, last] = await spreadsheet
     .read([
-      { sheetId, startRowIndex: 0, endRowIndex: 1 },
+      { sheetId, startRowIndex: headingRow - 1, endRowIndex: headingRow },
       ...(hasRows
-        ? [{ sheetId, startRowIndex: tableRows - 1, endRowIndex: tableRows }]
+        ? [{ sheetId, startRowIndex: lastRow - 1, endRowIndex: lastRow }]
         : []),
     ])
     .catch((error) => {
+      // The tab was there a moment ago, so it has fewer rows than that.
       throw error instanceof GoogleRefusal && error.status === 400
-        ? noSuchTab()
+        ? noNames(headingRow)
         : error;
     });
   const title = names && startOf(names.range)?.title;
   if (!title) throw noSuchTab();
-  const [firstRow = []] = names.values;
+  const [written = []] = names.values;
   // Google finds the table by its first column.
-  if (textOf(firstRow[0]).trim() === "") {
+  if (textOf(written[0]).trim() === "") {
     throw new PermanentError(
-      `Cell A1 of the tab “${title}” is empty. The first row must name the columns, beginning in column A`,
+      `Cell A${headingRow} of the tab “${title}” is empty. The heading row must name the columns, beginning in column A`,
     );
   }
-  const columns = columnsOf(firstRow);
-  const [lastRow = []] = last?.values ?? [];
+  const columns = columnsOf(written);
+  const [lastCells = []] = last?.values ?? [];
   const endsEmpty =
-    hasRows && isBlank(columns.map((_, index) => textOf(lastRow[index])));
+    hasRows && isBlank(columns.map((_, index) => textOf(lastCells[index])));
   return { title, columns, endsEmpty };
 }

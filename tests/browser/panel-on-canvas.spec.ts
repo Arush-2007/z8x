@@ -1,6 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Database } from "@z8x/adapters/postgres";
+import { postgresTableStore } from "@z8x/adapters/postgres/tables";
 import type { WorkflowDraft } from "@z8x/core/contracts";
+import { googleChoice, LEADS, playGoogle } from "./google-page";
 import { pickerOf, save } from "./panels";
 import { addWorkflow, draftOf, expect, test } from "./setup";
 
@@ -136,6 +138,69 @@ test("a new name shows in every panel, and undo takes it back", async ({
   expect(await settingsIn(database, workflowId, "last")).toEqual({
     text: "@<yes.text>@",
   });
+});
+
+test("the columns come from the worker, without Google's window", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("columns");
+  const { path, workspaceId } = await addWorkflow(
+    database,
+    "columns",
+    draftOf([
+      [
+        "read",
+        "google-sheets",
+        "GOOGLE_SHEETS_1",
+        {
+          spreadsheetId: LEADS,
+          sheetId: "0",
+          seen: {
+            spreadsheet: "Leads 2026",
+            tab: "Leads",
+            columns: ["Name", "Phone no."],
+          },
+        },
+      ],
+    ]),
+  );
+  const { id } = await database.connection.create({
+    data: {
+      workspaceId,
+      app: "google",
+      name: "asha@example.com",
+      encryptedData: Buffer.from("x"),
+      lockedKey: Buffer.from("x"),
+      masterKeyVersion: "x",
+    },
+  });
+  const choice = googleChoice("asha@example.com");
+  choice.saved = choice.saved.map((login) => ({ ...login, id }));
+  const google = await playGoogle(page, { choice });
+  // The real web app asks, and the test answers as the worker does.
+  await page.unroute("**/api/tables");
+  const tables = postgresTableStore(database);
+  await page.goto(path);
+  const panel = await open(page, "GOOGLE_SHEETS_1");
+  await expect
+    .poll(async () => {
+      const [asked] = await tables.take(1);
+      if (!asked) return null;
+      const columns = ["Name", "Phone no.", "City"];
+      const tab = { id: "0", name: "Leads", columns };
+      await tables.answer(asked, { name: "Leads 2026", tabs: [tab], tab });
+      return asked;
+    })
+    .toMatchObject({
+      workspaceId,
+      connectionId: id,
+      file: LEADS,
+      tab: "0",
+      headingRow: 1,
+    });
+  await expect(panel.getByText("3 columns")).toBeVisible();
+  expect(google.asked.logins).toEqual([]);
 });
 
 test("a broken reference is said under its field, and keys stay in the panel", async ({

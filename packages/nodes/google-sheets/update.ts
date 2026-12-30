@@ -16,12 +16,7 @@ import {
   type GridRange,
   Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import {
-  asRecord,
-  FIRST_ROW,
-  type Table,
-  textOf,
-} from "../shared/google-sheets/table";
+import { asRecord, type Table, textOf } from "../shared/google-sheets/table";
 import { valuesOf } from "./row";
 import {
   type Args,
@@ -62,15 +57,15 @@ const rangeOf = ({
   table,
 }: Omit<Change, "values">): GridRange => ({
   sheetId,
-  startRowIndex: index + FIRST_ROW - 1,
-  endRowIndex: index + FIRST_ROW,
+  startRowIndex: index + table.firstRow - 1,
+  endRowIndex: index + table.firstRow,
   startColumnIndex: 0,
   endColumnIndex: table.columns.length,
 });
 
-async function update(
+export async function update(
   spreadsheet: Spreadsheet,
-  read: () => Promise<(input: Tab) => Table>,
+  read: () => Promise<(tab: Tab) => Table>,
   items: Item[],
   timeZone: string,
 ): Promise<Written<Output>> {
@@ -80,7 +75,10 @@ async function update(
     const { input } = item;
     const table = tableOf(input);
     // Before looking for the row, so a wrong name is always reported.
-    const values = valuesOf(table.columns, input.values);
+    const values = valuesOf(table.columns, input.values).map((value) =>
+      // An empty answer never erases what is there.
+      value?.trim() === "" ? null : value,
+    );
     const found = rowsFor(table, input, timeZone);
     if (found.length === 0) {
       return [item.output(NOT_FOUND, { branch: "not-found" })];
@@ -126,13 +124,13 @@ async function update(
           if (moved.has(n)) {
             return item.fail(
               new PermanentError(
-                `Rows seem to have moved at the moment this step wrote, so it may have changed row ${index + FIRST_ROW} of somebody else. Check that row, and run the step again`,
+                `Rows seem to have moved at the moment this step wrote, so it may have changed row ${index + table.firstRow} of somebody else. Check that row, and run the step again`,
               ),
             );
           }
           return item.output(
             {
-              rowNumber: index + FIRST_ROW,
+              rowNumber: index + table.firstRow,
               row: asRecord(table.columns, cells),
               result: "updated",
             },
@@ -151,7 +149,7 @@ async function update(
           ? cellChange(
               spreadsheet.id,
               sheetId,
-              index + FIRST_ROW,
+              index + table.firstRow,
               column,
               value,
             )
@@ -210,9 +208,11 @@ async function movedMeanwhile(
       return true;
     }
     try {
-      return tableOf({ spreadsheetId, sheetId }).rows.some((row) =>
-        isSame(row, ours),
-      );
+      return tableOf({
+        spreadsheetId,
+        sheetId,
+        headingRow: table.firstRow - 1,
+      }).rows.some((row) => isSame(row, ours));
     } catch (error) {
       // Nobody knows, and the value is written. So a person has to look.
       if (error instanceof NodeError) return true;
@@ -232,7 +232,7 @@ function rowsFor(
 ): number[] {
   const found = rowsThatFit(table, updateConditions, timeZone);
   if (found.length > 1 && ifSeveralToUpdate === "stop") {
-    const numbers = found.slice(0, 5).map((index) => index + FIRST_ROW);
+    const numbers = found.slice(0, 5).map((index) => index + table.firstRow);
     throw new PermanentError(
       `${found.length} rows match, such as ${numbers.join(", ")}, so nothing was changed. Add a condition, or choose First or All`,
     );

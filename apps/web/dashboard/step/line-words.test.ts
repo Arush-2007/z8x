@@ -70,7 +70,7 @@ test("a line leaves out what is not known", () => {
   expect(said("google-sheets", { items: 2 }, byValue).text).toBe(
     "Z-1122 · 2 rows deleted",
   );
-  expect(said("google-sheets", {}, {}).text).toBe("Z-1122 · Row added");
+  expect(said("google-sheets", {}, {}).text).toBe("Z-1122 · 1 row added");
 });
 
 test("nothing done is grey, going on is amber, and failed is red", () => {

@@ -14,6 +14,7 @@ import {
   resourceOf,
   rowGone,
 } from "../shared/google-sheets/places";
+import { readTable } from "../shared/google-sheets/read-table";
 import { readTabs } from "../shared/google-sheets/read-tabs";
 import {
   reportMissing,
@@ -23,7 +24,6 @@ import {
 import { Spreadsheet } from "../shared/google-sheets/spreadsheet";
 import {
   asRecord,
-  FIRST_ROW,
   lacksNames,
   type Table,
   tableOf,
@@ -93,7 +93,7 @@ const input = z
     reportMissing(seen, named, problems);
   })
   .describe(
-    "Looks at the tab every few minutes, and starts with every row that is new, changed or deleted since, as you choose. Rows that are there now do not start the workflow. The first row of the tab must name the columns.",
+    "Looks at the tab every few minutes, and starts with every row that is new, changed or deleted since, as you choose. Rows that are there now do not start the workflow. The heading row of the tab must name the columns.",
   );
 const output = z.object({
   ...rowFields,
@@ -119,6 +119,7 @@ export default defineNode({
   description: "Runs the flow when a row is added, changed or deleted",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input,
   output,
   dashboard: {
@@ -182,31 +183,41 @@ export default defineNode({
       if (!first) return { snapshot, found: [] };
       const { spreadsheetId } = first.input;
       const last = savedTabs(snapshot);
-      const watched = Map.groupBy(watchers, ({ input }) => input.sheetId);
+      const watched = Map.groupBy(watchers, ({ input }) => placeOf(input));
 
       // Tabs that are watched already come first, so one that is too much cannot
       // stop the triggers on the others.
-      const sheetIds = [...watched.keys()].sort(
-        (a, b) => Number(last.has(b)) - Number(last.has(a)) || a - b,
-      );
+      const places = [...watched]
+        .flatMap(([place, [one]]) => (one ? [{ place, ...one.input }] : []))
+        .sort(
+          (a, b) =>
+            Number(last.has(b.place)) - Number(last.has(a.place)) ||
+            a.sheetId - b.sheetId ||
+            a.headingRow - b.headingRow,
+        );
       const reading = await readTabs(
         new Spreadsheet(spreadsheetId, tools.http, connection),
-        sheetIds.map((sheetId) => {
-          const known = last.get(sheetId);
-          return {
-            sheetId,
-            known: known && { rows: known.rows + 1, bytes: known.bytes },
-          };
-        }),
+        [...Map.groupBy(places, ({ sheetId }) => sheetId)].map(
+          ([sheetId, [one]]) => {
+            const known = one && last.get(one.place);
+            return {
+              sheetId,
+              known: known && {
+                rows: known.rows + one.headingRow,
+                bytes: known.bytes,
+              },
+            };
+          },
+        ),
       );
 
-      const tabs = new Map<number, SavedTab>();
+      const tabs = new Map<string, SavedTab>();
       const found: Found = [];
       const problems: string[] = [];
       let cells = 0;
       let isAnyRead = false;
-      for (const sheetId of sheetIds) {
-        const before = last.get(sheetId);
+      for (const { place, sheetId, headingRow } of places) {
+        const before = last.get(place);
         const read = reading.tabs.get(sheetId);
         const name = read?.title || before?.title;
         const tab = name
@@ -215,29 +226,31 @@ export default defineNode({
         if (reading.missing.includes(sheetId)) {
           problems.push(`${tab} no longer exists. Choose another one.`);
           // For its name, and for when somebody brings it back.
-          if (before) tabs.set(sheetId, before);
+          if (before) tabs.set(place, before);
           continue;
         }
-        const table = read && tableOf(read.values);
+        const table = read && tableOf(read.values, headingRow);
         const size = table ? table.rows.length * table.columns.length : 0;
         if (!table || cells + size > limits.watchedCellsPerSpreadsheet) {
-          problems.push(tooMuch(tab, size, sheetIds.length));
+          problems.push(tooMuch(tab, size, places.length));
           // For when it fits again.
-          if (before) tabs.set(sheetId, before);
+          if (before) tabs.set(place, before);
           continue;
         }
         isAnyRead = true;
         if (lacksNames(read.values, table)) {
-          problems.push(`${tab} must name the columns in its first row.`);
+          problems.push(
+            `${tab} must name the columns in row ${headingRow}, its heading row.`,
+          );
         }
         if (table.columns.length === 0 && before) {
           // Somebody is writing it anew. What was there still tells what is new.
-          tabs.set(sheetId, before);
+          tabs.set(place, before);
           continue;
         }
         cells += size;
         const now = seenIn(table);
-        tabs.set(sheetId, {
+        tabs.set(place, {
           title: read.title,
           columns: table.columns,
           rows: now.rows,
@@ -248,7 +261,7 @@ export default defineNode({
         const changes = was
           ? changesBetween(was, now)
           : { changed: [], deleted: [] };
-        for (const watcher of watched.get(sheetId) ?? []) {
+        for (const watcher of watched.get(place) ?? []) {
           found.push(
             ...eventsFor(watcher, table, changes.changed),
             ...(was && ["deleted", "any"].includes(watcher.input.on)
@@ -279,20 +292,25 @@ export default defineNode({
 });
 
 /**
+ * What a snapshot calls a tab. Two triggers can look for the names in different
+ * rows. Most tabs have them in row 1, and only their number.
+ */
+const placeOf = ({ sheetId, headingRow }: Watcher["input"]) =>
+  headingRow === 1 ? String(sheetId) : `${sheetId}:${headingRow}`;
+
+/**
  * How the cells of a snapshot were read. One from another way of reading would
  * make nearly every row look changed, so the next look is a first one again.
  */
 const READS = "plain-numbers";
 
-function savedTabs(snapshot: Json): Map<number, SavedTab> {
+function savedTabs(snapshot: Json): Map<string, SavedTab> {
   const { tabs = {}, reads } = (snapshot ?? {}) as unknown as {
     tabs?: Record<string, SavedTab>;
     reads?: string;
   };
   if (reads !== READS) return new Map();
-  return new Map(
-    Object.entries(tabs).map(([sheetId, tab]) => [Number(sheetId), tab]),
-  );
+  return new Map(Object.entries(tabs));
 }
 
 function tooMuch(tab: string, size: number, tabs: number): string {
@@ -305,11 +323,11 @@ function tooMuch(tab: string, size: number, tabs: number): string {
 /** What a trigger starts with for a row that is gone. */
 function deletion(
   { id, input: { spreadsheetId, sheetId } }: Watcher,
-  { columns }: Table,
+  { columns, firstRow }: Table,
   before: Seen,
   index: number,
 ): Found[number] {
-  const rowNumber = index + FIRST_ROW;
+  const rowNumber = index + firstRow;
   const width = before.columns.length;
   const cells = [...before.cells.slice(index * width, (index + 1) * width)];
   return {
@@ -330,7 +348,7 @@ function deletion(
 /** What one trigger starts with. */
 function eventsFor(
   { id, input: { on, columns: only, spreadsheetId, sheetId } }: Watcher,
-  { columns, rows }: Table,
+  { columns, rows, firstRow }: Table,
   changes: RowChange[],
 ): Found {
   const watched =
@@ -344,7 +362,7 @@ function eventsFor(
     if (matter?.length === 0) return [];
 
     const cells = rows[index] ?? [];
-    const rowNumber = index + FIRST_ROW;
+    const rowNumber = index + firstRow;
     const cellsThatMatter =
       matter ?? [...cells.keys()].filter((column) => cells[column] !== "");
     return {
