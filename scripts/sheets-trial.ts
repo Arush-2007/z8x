@@ -6,12 +6,13 @@ import {
   localDatabaseUrl,
 } from "../packages/adapters/postgres/address";
 import { connectDatabase } from "../packages/adapters/postgres/client";
+import { TRIAL } from "./sheets-trial-steps";
 
 /**
  * Only for trying the Google Sheets step on a real sheet. Not for `main`.
  *
  * `database` gives this folder a database of its own. `workflow` makes a workflow
- * with every action, for the two tabs that are chosen in a workflow “Start”.
+ * with what is new, for the tabs Orders and Chips that some steps of this database use.
  */
 const [what] = process.argv.slice(2);
 if (what === "database") giveOwnDatabase();
@@ -47,50 +48,54 @@ async function makeWorkflow() {
       orderBy: { updatedAt: "desc" },
       select: { workspaceId: true, draft: true },
     });
-    const chosen = saved.flatMap(({ workspaceId, draft }) => {
-      const steps = workflowDraft
+    const all = saved.flatMap(({ workspaceId, draft }) =>
+      workflowDraft
         .parse(draft)
-        .steps.filter(({ type }) => type === "google-sheets");
-      const on = (tab: string) =>
-        steps.find(
-          ({ settings }) => (settings.seen as { tab?: string })?.tab === tab,
-        );
-      const [jobs, chips] = [on("Jobs"), on("Chips")];
-      return jobs && chips ? { workspaceId, jobs, chips } : [];
-    })[0];
-    if (!chosen) {
+        .steps.filter(({ type }) => type === "google-sheets")
+        .map((step) => ({ ...step, workspaceId })),
+    );
+    const on = (tab: string) => {
+      const step = all.find(
+        ({ settings }) => (settings.seen as { tab?: string })?.tab === tab,
+      );
+      if (step) return step;
       throw new Error(
-        "Found no workflow with two Google Sheets steps, one on the tab Jobs and one on the tab Chips. Save both steps, wait a few seconds, and try again",
+        `Found no Google Sheets step on the tab ${tab}. Save it, wait a few seconds, and try again`,
+      );
+    };
+    const tabs = { Orders: on("Orders"), Chips: on("Chips") };
+    if (tabs.Orders.settings.headingRow !== 3) {
+      throw new Error(
+        "The step on the tab Orders needs 3 as its heading row. Save it, wait a few seconds, and try again",
       );
     }
-    const { workspaceId, jobs, chips } = chosen;
-    const onTab = ({ settings, connectionId }: typeof jobs) => ({
-      connectionId,
-      tab: {
-        spreadsheetId: settings.spreadsheetId ?? "",
-        sheetId: settings.sheetId ?? "",
-        seen: settings.seen ?? {},
-      },
+    const { workspaceId } = tabs.Orders;
+    const steps = TRIAL.map(({ id, name, tab, settings }) => {
+      const { connectionId, settings: chosen } = tabs[tab];
+      const { spreadsheetId = "", sheetId = "", seen = {} } = chosen;
+      return {
+        id,
+        name,
+        type: "google-sheets",
+        version: 1,
+        connectionId,
+        settings: {
+          spreadsheetId,
+          sheetId,
+          seen,
+          headingRow: chosen.headingRow ?? 1,
+          ...settings,
+        },
+      };
     });
-    const steps = [
-      ...trialOf("jobs").map((step) => ({ ...step, on: onTab(jobs) })),
-      ...trialOf("chips").map((step) => ({ ...step, on: onTab(chips) })),
-    ].map(({ on: { connectionId, tab }, id, name, settings }) => ({
-      id,
-      name,
-      type: "google-sheets",
-      version: 1,
-      connectionId,
-      settings: { ...tab, ...settings },
-    }));
     for (const { name, settings } of steps) {
       const read = nodes.find("google-sheets", 1)?.input.safeParse(settings);
       if (read?.success) continue;
       const why = read?.error.issues.map(({ message }) => message).join(", ");
       throw new Error(`${name}: ${why}`);
     }
-    const all = ["trigger", ...steps.map(({ id }) => id)];
-    const name = "Sheets trial";
+    const order = ["trigger", ...steps.map(({ id }) => id)];
+    const name = "Sheets trial 2";
     const draft = workflowDraft.parse({
       inputs: [],
       steps: [
@@ -104,8 +109,8 @@ async function makeWorkflow() {
         ...steps,
       ],
       // One after the other, so that nothing changes the sheet at the same time.
-      lines: all.slice(1).flatMap((to, n) => {
-        const from = all[n] ?? "";
+      lines: order.slice(1).flatMap((to, n) => {
+        const from = order[n] ?? "";
         const settings = steps.find(({ id }) => id === from)?.settings;
         const { branches } = nodes.find("google-sheets", 1) ?? {};
         const ways =
@@ -119,7 +124,7 @@ async function makeWorkflow() {
         }));
       }),
       layout: Object.fromEntries(
-        all.map((id, n) => [
+        order.map((id, n) => [
           id,
           { x: (n % 5) * 220, y: Math.floor(n / 5) * 200 },
         ]),
@@ -133,179 +138,4 @@ async function makeWorkflow() {
   } finally {
     await database.$disconnect();
   }
-}
-
-/** The steps on one tab, in their order. */
-function trialOf(tab: "jobs" | "chips") {
-  const is = (column: string, compareTo: string, operator = "equals") => ({
-    column,
-    operator,
-    compareTo,
-  });
-  if (tab === "chips") {
-    return [
-      {
-        id: "chips",
-        name: "TYPES_IN_TABLE",
-        settings: {
-          action: "format",
-          columnTypes: [
-            { columns: ["OWNER"], type: "people" },
-            { columns: ["DOCUMENT"], type: "file" },
-            { columns: ["STOCK"], type: "finance" },
-            { columns: ["CITY"], type: "place" },
-            { columns: ["STARS"], type: "rating" },
-            {
-              columns: ["STATE"],
-              type: "dropdown",
-              options: ["Open", "Closed"],
-            },
-            { columns: ["COST"], type: "currency", amountsAs: "rupees" },
-            { columns: ["READY"], type: "checkbox" },
-            { columns: ["UNTIL"], type: "date" },
-          ],
-        },
-      },
-    ];
-  }
-  return [
-    {
-      id: "add_bottom",
-      name: "ADD_AT_BOTTOM",
-      settings: {
-        action: "add",
-        values: {
-          NAME: "Sun Traders",
-          PHONE: "9000000011",
-          KM: "250000",
-          "TOTAL AMOUNT": "12500000.5",
-          "PAID AMOUNT": "0",
-          "DUE DATE": "2027-01-31",
-          STATUS: "Pending",
-          NOTE: "added at the bottom",
-        },
-        serialNumbers: [{ column: "JOB NO", start: "1800", digits: "4" }],
-        position: "bottom",
-      },
-    },
-    {
-      id: "add_group",
-      name: "ADD_UNDER_GROUP",
-      settings: {
-        action: "add",
-        values: {
-          NAME: "Moon Motors",
-          PHONE: "9000000012",
-          "TOTAL AMOUNT": "8000",
-          "PAID AMOUNT": "8000",
-          STATUS: "Paid",
-          NOTE: "added under its group",
-        },
-        serialNumbers: [{ column: "JOB NO", start: "1800", digits: "4" }],
-        position: "under-group",
-        groupConditions: [is("NAME", "Moon Motors")],
-      },
-    },
-    {
-      id: "find_highest",
-      name: "FIND_HIGHEST",
-      settings: {
-        action: "find",
-        rows: "matching",
-        findConditions: [is("NAME", "Star Fleet")],
-        take: "highest",
-        highestIn: "JOB NO",
-      },
-    },
-    {
-      id: "update_row",
-      name: "UPDATE_ROW",
-      settings: {
-        action: "update",
-        updateConditions: [is("PHONE", "9000000004")],
-        ifSeveralToUpdate: "stop",
-        values: {
-          STATUS: "Paid",
-          NOTE: "highest of Star Fleet is @<find_highest.row.JOB NO>@",
-        },
-      },
-    },
-    {
-      id: "delete_row",
-      name: "DELETE_ROW",
-      settings: {
-        action: "delete",
-        deleteConditions: [is("NOTE", "delete me")],
-        ifSeveralToDelete: "stop",
-      },
-    },
-    {
-      id: "types",
-      name: "COLUMN_TYPES",
-      settings: {
-        action: "format",
-        columnTypes: [
-          { columns: ["KM"], type: "number", numbersAs: "unit", unit: "km" },
-          { columns: ["SHARE"], type: "percent" },
-          { columns: ["TOTAL AMOUNT"], type: "currency", amountsAs: "rupees" },
-          {
-            columns: ["PAID AMOUNT"],
-            type: "currency",
-            amountsAs: "rupees-paise",
-          },
-          { columns: ["PHONE"], type: "text" },
-          { columns: ["DUE DATE"], type: "date" },
-          { columns: ["SEEN AT"], type: "date-time" },
-          { columns: ["OPENS"], type: "time" },
-          {
-            columns: ["STATUS"],
-            type: "dropdown",
-            options: ["Pending", "Paid"],
-          },
-          { columns: ["DONE"], type: "checkbox" },
-        ],
-      },
-    },
-    {
-      id: "styles",
-      name: "STYLES_AND_RULE",
-      settings: {
-        action: "format",
-        styles: [
-          {
-            rows: "heading",
-            background: "#1F3864",
-            textColour: "#FFFFFF",
-            bold: true,
-          },
-          {
-            rows: "matching",
-            conditions: [is("STATUS", "Paid")],
-            background: "#D9EAD3",
-          },
-          {
-            rows: "matching",
-            conditions: [is("DUE DATE", "2027-01-01", "before")],
-            columns: ["DUE DATE"],
-            textColour: "#CC0000",
-            strikethrough: true,
-          },
-          {
-            rows: "every",
-            columns: ["CITY"],
-            italic: true,
-            underline: true,
-            capitals: true,
-          },
-        ],
-        customRules: [
-          {
-            formula: "=AND([TOTAL AMOUNT] > 0, [PAID AMOUNT] = 0)",
-            columns: ["NAME"],
-            background: "#FCE8B2",
-          },
-        ],
-      },
-    },
-  ];
 }
