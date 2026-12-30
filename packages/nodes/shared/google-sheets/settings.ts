@@ -34,6 +34,19 @@ export const tabSettings = {
         field: { kind: "sheet-tab" },
       }),
     ),
+  headingRow: z.coerce
+    .number("Write the number of the row with the column names")
+    .int("The heading row must be a whole number")
+    .min(1, "The first row of a tab is 1")
+    .max(100, "The heading row can be at most row 100")
+    .default(1)
+    .meta(
+      shown({
+        title: "Heading row",
+        description: "The row that names the columns.",
+        field: { kind: "number" },
+      }),
+    ),
   /** Only for the panel. A step always reads the columns as they are now. */
   seen: z
     .object({
@@ -113,7 +126,7 @@ export const conditions = z
 
 /** One row, as every Sheets node gives it. */
 export const rowFields = {
-  /** As the spreadsheet counts: the names are in row 1. */
+  /** As the spreadsheet counts: the first row of the tab is 1. */
   rowNumber: z.number().meta(shown({ title: "Row number" })),
   /** By column. Numbers come without their format, such as 5000 for `₹ 5,000`. */
   row: z

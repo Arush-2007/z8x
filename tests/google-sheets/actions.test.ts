@@ -38,8 +38,7 @@ const where = (column: string, operator: string, compareTo = "") => ({
 });
 
 describe("reading rows", () => {
-  const read = (...settings: object[]) =>
-    act(google, "find", ...settings.map((one) => ({ rows: "every", ...one })));
+  const read = (...settings: object[]) => act(google, "find", ...settings);
 
   test("gives one item for each row that is not empty", async () => {
     const { data } = await read({});
@@ -88,7 +87,7 @@ describe("reading rows", () => {
     const { data, failed } = await read({}, { sheetId: 77 });
     expect(data).toMatchObject([{ rowNumber: null, result: "not found" }]);
     expect(failed.map(({ error }) => error.message)).toEqual([
-      "The first row of the tab must name the columns",
+      expect.stringMatching(/^Row 1 of the tab must name the columns/),
     ]);
   });
 
@@ -137,11 +136,7 @@ describe("reading rows", () => {
 
 describe("finding rows", () => {
   const find = (...settings: object[]) =>
-    act(
-      google,
-      "find",
-      ...settings.map((one) => ({ rows: "matching", ...one })),
-    );
+    act(google, "find", ...settings.map((one) => ({ ...one })));
 
   test("gives every row that fits all conditions", async () => {
     const { given } = await find(
@@ -356,6 +351,302 @@ describe("adding rows", () => {
     expect(changed).toEqual({ "0:9:23": "Tara" });
   });
 
+  describe("where a row goes", () => {
+    const names = (sheetId = 0) =>
+      google.tab(SHEET, sheetId).rows.map(([name]) => name ?? "");
+    const under = (status: string, more: object = {}) => ({
+      position: "under-group",
+      groupConditions: [where("Status", "equals", status)],
+      ...more,
+    });
+    const every = { insertAfter: "every" };
+
+    test("at the top, the newest one stands directly below the names", async () => {
+      const { data } = await add(
+        { values: { Name: "Tara" }, position: "top" },
+        { values: { Name: "Udo" }, position: "top" },
+      );
+      expect(names()).toEqual([
+        ...["Name", "Udo", "Tara", "Asha", "Ravi", "", "Mina"],
+      ]);
+      expect(data.map(({ rowNumber, row }) => [rowNumber, row])).toEqual([
+        [2, { Name: "Udo", Phone: "", Status: "" }],
+        [3, { Name: "Tara", Phone: "", Status: "" }],
+      ]);
+      google.tab(SHEET).rows = [["Name"]];
+      const first = await add({ values: { Name: "Vera" }, position: "top" });
+      expect(first.data[0]?.rowNumber).toBe(2);
+    });
+
+    test("below every row that matches, each with a number of its own", async () => {
+      const { given } = await add(
+        {
+          values: { Name: "Tara", Status: "New" },
+          serialNumbers: [{ column: "Phone" }],
+          ...under("New", every),
+        },
+        { values: { Name: "Udo" }, ...under("New", every) },
+      );
+      // The second item does not see the rows of the first one as matches.
+      expect(names()).toEqual([
+        ...["Name", "Asha", "Tara", "Udo", "Ravi", "", "Mina", "Tara", "Udo"],
+      ]);
+      expect(
+        given.map(({ data, from }) => [
+          from[0],
+          data.rowNumber,
+          (data.row as Record<string, string>).Phone,
+        ]),
+      ).toEqual([
+        [0, 3, "988"],
+        [1, 4, ""],
+        [0, 8, "989"],
+        [1, 9, ""],
+      ]);
+    });
+
+    test("without a match, one row goes to the bottom", async () => {
+      const { data } = await add({
+        values: { Name: "Tara" },
+        ...under("Lost", every),
+      });
+      expect(data).toMatchObject([{ rowNumber: 6 }]);
+    });
+
+    test("too many copies are refused, and none is added", async () => {
+      const { rows } = google.tab(SHEET);
+      rows.splice(
+        1,
+        rows.length,
+        ...Array.from({ length: 501 }, (_, n) => [`${n}`, "", "New"]),
+      );
+      const one = { values: { Name: "Tara" }, ...under("New", every) };
+      const { failed } = await add(one, one);
+      expect(failed).toHaveLength(2);
+      expect(failed[0]?.error.message).toContain("more than 1,000 at once");
+      expect(google.taken()).toEqual(["read"]);
+      expect((await add(one)).data).toHaveLength(501);
+    });
+  });
+
+  describe("a row that is there already", () => {
+    const compare = (ifThere: string, values: object, more: object = {}) => ({
+      ifThere,
+      matchBy: "phone",
+      values,
+      ...more,
+    });
+    const told = ({ given }: Awaited<ReturnType<typeof add>>) =>
+      Object.fromEntries(
+        given.map(({ data, from, branch }) => [
+          from[0],
+          [branch, data.rowNumber, data.result],
+        ]),
+      );
+
+    test("is skipped, also when it came with an earlier item", async () => {
+      const result = await add(
+        compare("skip", { Name: "Asha again", Phone: "987" }),
+        compare("skip", { Name: "Tara", Phone: "55" }),
+        compare("skip", { Name: "Tara again", Phone: " 0055 " }),
+        // Nothing to compare, so both are new.
+        compare("skip", { Name: "Udo", Phone: "" }),
+        compare("skip", { Name: "Vera", Phone: " " }),
+      );
+      expect(told(result)).toEqual({
+        0: ["there", 2, "already there"],
+        1: ["added", 6, "added"],
+        2: ["there", 6, "already there"],
+        3: ["added", 7, "added"],
+        4: ["added", 8, "added"],
+      });
+      expect(google.tab(SHEET).rows.map(([name]) => name)).toEqual([
+        ...["Name", "Asha", "Ravi", undefined, "Mina", "Tara", "Udo", "Vera"],
+      ]);
+      expect(result.data.find(({ rowNumber }) => rowNumber === 2)?.row).toEqual(
+        { Name: "Asha", Phone: "0987", Status: "New" },
+      );
+      expect(google.taken()).toEqual(["read", "table", "append"]);
+    });
+
+    test("is updated, and an empty value erases nothing", async () => {
+      const result = await add(
+        compare("update", { Name: "", Phone: "0987", Status: "Won" }),
+        compare("update", { Name: "Tara", Phone: "55" }),
+        compare("update", { Name: "Tara B.", Phone: "55", Status: "Hot" }),
+        // It says nothing new.
+        compare("update", { Name: "", Phone: "123" }),
+      );
+      expect(told(result)).toEqual({
+        0: ["there", 2, "updated"],
+        1: ["added", 6, "added"],
+        2: ["there", 6, "already there"],
+        3: ["there", 3, "already there"],
+      });
+      const { rows } = google.tab(SHEET);
+      expect(rows[1]).toEqual(["Asha", "0987", "Won"]);
+      expect(rows[5]).toEqual(["Tara B.", "55", "Hot"]);
+      expect(rows).toHaveLength(6);
+      expect(result.changed).toEqual({
+        "0:2:2": "Won",
+        "0:6:0": "Tara B.",
+        "0:6:1": "55",
+        "0:6:2": "Hot",
+      });
+    });
+
+    test("is not updated when several rows have the value", async () => {
+      google.tab(SHEET).rows[4] = ["Mina", "0987", "New"];
+      const again = { Phone: "0987", Status: "Won" };
+      const { failed } = await add(compare("update", again));
+      expect(failed[0]?.error.message).toContain("2 rows have “0987”");
+      expect(failed[0]?.error.message).toContain("such as 2, 5");
+      expect((await add(compare("skip", again))).data).toMatchObject([
+        { rowNumber: 2, result: "already there" },
+      ]);
+      expect(google.taken()).toEqual(["read", "read"]);
+    });
+
+    test("stops its own item, and the others are added", async () => {
+      const { given, failed } = await add(
+        compare("stop", { Name: "Asha", Phone: "0987" }),
+        compare("stop", { Name: "Tara", Phone: "55" }, { position: "top" }),
+        compare("stop", { Name: "Tara", Phone: "55" }),
+      );
+      expect(failed.map(({ from }) => from[0])).toEqual([0, 2]);
+      expect(failed[0]?.error.message).toBe(
+        "A row with “0987” in “phone” is already there, so no row was added",
+      );
+      // This step has only one way out.
+      expect(given).toMatchObject([{ branch: null, data: { rowNumber: 2 } }]);
+    });
+
+    test("an update that worked stays, also when adding fails", async () => {
+      google.intercept = ({ what }) => {
+        if (what === "append") throw new NoAnswerError("lost");
+        return undefined;
+      };
+      const { given, failed } = await add(
+        compare("update", { Phone: "123", Status: "Won" }),
+        compare("update", { Name: "Tara", Phone: "55" }),
+        compare("update", { Name: "Tara", Phone: "55" }),
+      );
+      expect(given).toMatchObject([{ branch: "there", from: [0] }]);
+      expect(failed.map(({ from }) => from[0])).toEqual([1, 2]);
+      expect(failed[1]?.error).toBeInstanceOf(NoAnswerError);
+    });
+
+    test("gives the step two ways out, and only then", () => {
+      const { branches, branchNames } = nodeOf("google-sheets");
+      const ways = (ifThere: string) =>
+        [branches, branchNames].map((one) =>
+          one instanceof Function ? one({ action: "add", ifThere }) : one,
+        );
+      const both = { added: "Added", there: "Already there" };
+      expect(ways("skip")).toEqual([["added", "there"], both]);
+      expect(ways("update")).toEqual([["added", "there"], both]);
+      expect(ways("add")).toEqual([[], {}]);
+      expect(ways("stop")).toEqual([[], {}]);
+    });
+
+    test("needs a column that gets a value", () => {
+      const problems = (more: object) =>
+        checkSettings(nodeOf("google-sheets"), {
+          action: "add",
+          spreadsheetId: SHEET,
+          sheetId: "0",
+          values: { Name: "Tara" },
+          ifThere: "skip",
+          ...more,
+        }).map(({ setting, message }) => `${setting}: ${message}`);
+      expect(problems({})).toEqual(["matchBy: Choose the column to compare"]);
+      expect(problems({ matchBy: "Phone" })).toEqual([
+        expect.stringContaining("writes nothing into “Phone”"),
+      ]);
+      expect(problems({ matchBy: "name" })).toEqual([]);
+    });
+  });
+
+  describe("new columns", () => {
+    const city = { values: { Name: "Tara", City: "Pune" } };
+
+    test("get their names once, at the end of the heading row", async () => {
+      google.tab(SHEET).columnCount = 3;
+      const one = { ...city, newColumns: ["City", "phone", "=Total"] };
+      const { data, changed } = await add(one, one);
+      expect(google.tab(SHEET).rows[0]).toEqual([
+        ...["Name", "Phone", "Status", "City", "=Total"],
+      ]);
+      expect(google.tab(SHEET).columnCount).toBe(5);
+      expect(data).toMatchObject([
+        { rowNumber: 6, row: { Name: "Tara", City: "Pune" } },
+        { rowNumber: 7 },
+      ]);
+      expect(changed).toHaveProperty(["0:6:3"], "Pune");
+      google.taken();
+      await add(one);
+      expect(google.taken()).not.toContain("format");
+    });
+
+    test("an empty tab gets its first names", async () => {
+      google.tab(SHEET, 77).rows = [];
+      const { data } = await add({
+        ...city,
+        sheetId: 77,
+        newColumns: ["Name", "City"],
+      });
+      expect(data).toMatchObject([{ rowNumber: 2 }]);
+      expect(google.tab(SHEET, 77).rows).toEqual([
+        ["Name", "City"],
+        ["Tara", "Pune"],
+      ]);
+    });
+
+    test("never land among the data when the heading row is wrong", async () => {
+      const { failed } = await add({
+        ...city,
+        headingRow: 4,
+        newColumns: ["Name", "City"],
+      });
+      expect(failed[0]?.error.message).toContain("Row 4 of the tab must name");
+      expect(google.tab(SHEET).rows[3]).toEqual([]);
+    });
+
+    test("a lost answer is tried again, and writes no name twice", async () => {
+      const lose = () => {
+        google.afterwards = () => {};
+        throw new NoAnswerError("lost");
+      };
+      google.afterwards = ({ what }) =>
+        what === "format" ? lose() : undefined;
+      const one = { ...city, newColumns: ["City"] };
+      const { failed } = await add(one);
+      expect(failed[0]?.error).toBeInstanceOf(TemporaryError);
+      expect((await add(one)).data).toHaveLength(1);
+      expect(google.tab(SHEET).rows[0]).toHaveLength(4);
+    });
+
+    test("are not missing for the check of the settings", () => {
+      const seen = {
+        spreadsheet: "Our leads",
+        tab: "Asha's leads",
+        columns: ["Name", "Phone", "Status"],
+        connectionId: "connection-1",
+      };
+      const problems = (newColumns: string[]) =>
+        checkSettings(nodeOf("google-sheets"), {
+          action: "add",
+          spreadsheetId: SHEET,
+          sheetId: "0",
+          seen,
+          ...city,
+          newColumns,
+        });
+      expect(problems([])).toHaveLength(1);
+      expect(problems(["City"])).toEqual([]);
+    });
+  });
+
   describe("serial numbers", () => {
     const numbered = (column: string, start?: string) => ({
       values: { Name: "Tara" },
@@ -412,8 +703,8 @@ describe("adding rows", () => {
       ]);
     });
 
-    test("with four digits, 1 is written as 0001, and counted on from", async () => {
-      const four = { column: "Status", digits: "4" };
+    test("0001 is followed by 0002", async () => {
+      const four = { column: "Status", start: "0001" };
       const { data } = await add(
         { values: { Name: "Tara" }, serialNumbers: [four] },
         { values: { Name: "Udo" }, serialNumbers: [four] },
@@ -1091,7 +1382,7 @@ describe("updating rows", () => {
     updateConditions: [where("Name", "equals", "Asha")],
   };
 
-  test("a group takes one read and one write, and other columns stay", async () => {
+  test("one read and one write are enough, and an empty value erases nothing", async () => {
     const { given, changed } = await update(
       { ...asha, values: { Status: "Called" } },
       {
@@ -1114,12 +1405,12 @@ describe("updating rows", () => {
       },
       1: {
         rowNumber: 5,
-        row: { Name: "Mina", Phone: "007", Status: "" },
+        row: { Name: "Mina", Phone: "007", Status: "New" },
         result: "updated",
       },
       2: { rowNumber: null, row: {}, result: "not found" },
     });
-    expect(changed).toEqual({ "0:2:2": "Called", "0:5:1": "007", "0:5:2": "" });
+    expect(changed).toEqual({ "0:2:2": "Called", "0:5:1": "007" });
   });
 
   test("items that change the same row all know what it holds in the end", async () => {
@@ -1345,7 +1636,6 @@ describe("what Google says", () => {
   test("a spreadsheet that is not shared, and an API that is switched off", async () => {
     const other = SHEET.replace("1A", "2B");
     const { failed } = await act(google, "find", {
-      rows: "every",
       spreadsheetId: other,
     });
     expect(failed[0]?.error.message).toContain("cannot find this spreadsheet");
@@ -1398,9 +1688,9 @@ test("a column that was gone when somebody last looked is reported by its place"
     "groupConditions.0.column",
   ]);
   expect(problemsOf("add", inGroup)).toEqual([]);
-  expect(
-    problemsOf("find", { rows: "matching", findConditions: mobile }),
-  ).toEqual(["findConditions.0.column"]);
+  expect(problemsOf("find", { findConditions: mobile })).toEqual([
+    "findConditions.0.column",
+  ]);
   expect(
     problemsOf("update", {
       updateConditions: mobile,
@@ -1569,5 +1859,74 @@ describe("deleting rows", () => {
     const { given } = await remove(name("Ravi"));
     expect(given[0]?.branch).toBe("not-found");
     expect(names()).toEqual(["Name", "Asha", "", "Mina"]);
+  });
+});
+
+describe("names that stand in another row", () => {
+  const headingRow = 3;
+  const rows = () => google.tab(SHEET).rows;
+  beforeEach(() => {
+    google.tab(SHEET).rows = [["Our leads"], [], ...rows()];
+  });
+  const isAsha = [where("Name", "equals", "Asha")];
+
+  test("every action finds the right row", async () => {
+    const found = await act(google, "find", { headingRow });
+    expect(found.data.map(({ rowNumber }) => rowNumber)).toEqual([4, 5, 7]);
+
+    const updated = await act(google, "update", {
+      headingRow,
+      updateConditions: isAsha,
+      values: { Status: "Won" },
+    });
+    expect(updated.data).toMatchObject([{ rowNumber: 4, result: "updated" }]);
+    expect(rows()[3]).toEqual(["Asha", "0987", "Won"]);
+    expect(updated.changed).toEqual({ "0:4:2": "Won" });
+
+    const values = { Name: "Tara" };
+    const added = await act(google, "add", { headingRow, values });
+    expect(added.data).toMatchObject([{ rowNumber: 8 }]);
+    const placed = await act(
+      google,
+      "add",
+      { headingRow, values, position: "top" },
+      {
+        headingRow,
+        values: { Name: "Udo" },
+        position: "under-group",
+        groupConditions: isAsha,
+      },
+    );
+    expect(placed.data.map(({ rowNumber }) => rowNumber)).toEqual([4, 6]);
+    expect(rows().map(([name]) => name)).toEqual([
+      ...["Our leads", undefined, "Name", "Tara", "Asha", "Udo", "Ravi"],
+      ...[undefined, "Mina", "Tara"],
+    ]);
+
+    const deleted = await act(google, "delete", {
+      headingRow,
+      deleteConditions: isAsha,
+    });
+    expect(deleted.data).toMatchObject([{ rowNumber: 5 }]);
+    expect(rows()[4]?.[0]).toBe("Udo");
+  });
+
+  test("a table that ends with an empty row is filled from there", async () => {
+    google.tab(SHEET).tableHeading = headingRow;
+    google.tab(SHEET).tableRows = 12;
+    const { data } = await act(google, "add", {
+      headingRow,
+      values: { Name: "Tara" },
+    });
+    expect(data).toMatchObject([{ rowNumber: 8 }]);
+  });
+
+  test("a row that the tab does not have is named", async () => {
+    google.tab(SHEET).rowCount = 10;
+    const { failed } = await act(google, "add", {
+      headingRow: 50,
+      values: { Name: "Tara" },
+    });
+    expect(failed[0]?.error.message).toContain("Row 50 of the tab");
   });
 });

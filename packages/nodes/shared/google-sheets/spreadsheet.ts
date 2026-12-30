@@ -141,13 +141,15 @@ export class Spreadsheet {
   }
 
   /**
-   * What a tab is called now, and how many rows its table has with the names, also
-   * empty ones. A table is what Google makes with “Convert to table”. Without one
-   * that begins in A1, that is null. The answer is null when there is no such tab.
+   * What a tab is called now, and the last row of its table, also an empty one. A
+   * table is what Google makes with “Convert to table”. Without one that begins in
+   * column A of the heading row, that is null. The answer is null when there is no
+   * such tab.
    */
   async tableOf(
     sheetId: number,
-  ): Promise<{ title: string; tableRows: number | null } | null> {
+    headingRow: number,
+  ): Promise<{ title: string; lastRow: number | null } | null> {
     const { sheets = [] } = (await this.send({
       method: "GET",
       path: "",
@@ -163,11 +165,13 @@ export class Spreadsheet {
     );
     if (!tab) return null;
     const table = (tab.tables ?? []).find(
-      ({ range = {} }) => !range.startRowIndex && !range.startColumnIndex,
+      ({ range = {} }) =>
+        (range.startRowIndex ?? 0) === headingRow - 1 &&
+        !range.startColumnIndex,
     );
     return {
       title: tab.properties?.title ?? "",
-      tableRows: table?.range?.endRowIndex ?? null,
+      lastRow: table?.range?.endRowIndex ?? null,
     };
   }
 
@@ -179,10 +183,16 @@ export class Spreadsheet {
    * In a table that was made with “Convert to table”, they go below its last row,
    * also when that one is empty.
    */
-  async append(title: string, rows: (string | null)[][]): Promise<Values> {
+  async append(
+    title: string,
+    headingRow: number,
+    rows: (string | null)[][],
+  ): Promise<Values> {
+    // Without what stands above the names, such as a title.
+    const column = headingRow === 1 ? "A:A" : `A${headingRow}:A`;
     const { updates } = (await this.send({
       method: "POST",
-      path: `/values/${encodeURIComponent(`${quoted(title)}!A:A`)}:append`,
+      path: `/values/${encodeURIComponent(`${quoted(title)}!${column}`)}:append`,
       query: {
         valueInputOption: "USER_ENTERED",
         insertDataOption: "INSERT_ROWS",

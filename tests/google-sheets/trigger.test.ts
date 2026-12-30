@@ -272,7 +272,7 @@ describe("problems of one tab do not stop the others", () => {
     rows[0] = [];
     const { problem } = await look(google, one);
     expect(problem).toBe(
-      "The tab “Leads” must name the columns in its first row.",
+      "The tab “Leads” must name the columns in row 1, its heading row.",
     );
   });
 
@@ -439,5 +439,35 @@ describe("rows that were deleted", () => {
     expect(changes.map(({ place, value }) => [place, value])).toEqual(
       Object.entries(changed),
     );
+  });
+});
+
+test("two triggers can look for the names in different rows", async () => {
+  rows.unshift(["Our leads"], []);
+  const watchers = { third: { headingRow: 3 }, first: { headingRow: 1 } };
+  const { snapshot, found } = await look(google, watchers);
+  expect(found).toEqual({});
+  rows[3] = ["Asha", "Pune", "Called"];
+  rows.push(["Tara", "Goa", "New"]);
+  const next = await look(google, watchers, snapshot);
+  expect(next.found).toMatchObject({ third: ["changed 4 Status", "added 7"] });
+  expect(next.items).toContainEqual(
+    expect.objectContaining({
+      rowNumber: 7,
+      row: { Name: "Tara", City: "Goa", Status: "New" },
+    }),
+  );
+  // Both know a cell by the same place.
+  expect(next.changes).toContainEqual({
+    resource: RESOURCE,
+    place: "0:7:0",
+    value: "Tara",
+  });
+  expect((await look(google, watchers, next.snapshot)).found).toEqual({});
+
+  rows.splice(4, 1);
+  const deleted = { third: { headingRow: 3, on: "deleted" } };
+  expect((await look(google, deleted, next.snapshot)).found).toEqual({
+    third: [expect.stringContaining("deleted 5")],
   });
 });

@@ -11,13 +11,16 @@ interface Tab {
   title: string;
   /** Row by row, as text. Row 1 holds the names of the columns. */
   rows: string[][];
-  /** How many rows the grid has, also empty ones. */
+  /** How many rows and columns the grid has, also empty ones. */
   rowCount: number;
+  columnCount: number;
   /**
    * How many rows its table has with the names, also empty ones, if somebody
    * chose “Convert to table”.
    */
   tableRows?: number;
+  /** The row with its names. */
+  tableHeading?: number;
   /** Such as `OBJECT` for a tab with only a chart. */
   sheetType: string;
   /** What stands under “Conditional formatting”, as Google keeps it. */
@@ -88,7 +91,9 @@ export class FakeGoogle {
         title,
         rows,
         rowCount: tab.rowCount ?? Math.max(1000, rows.length),
+        columnCount: tab.columnCount ?? 26,
         tableRows: tab.tableRows,
+        tableHeading: tab.tableHeading,
         sheetType: tab.sheetType ?? "GRID",
         colourRules: tab.colourRules ?? [],
         looks: tab.looks ?? [],
@@ -173,22 +178,33 @@ export class FakeGoogle {
     if (what === "tabs") {
       return ok({
         properties: { title: this.names.get(id) ?? "Our leads" },
-        sheets: tabs.map(({ sheetId, title, sheetType, rowCount }) => ({
+        sheets: tabs.map(({ sheetId, title, sheetType, ...grid }) => ({
           properties: {
             sheetId,
             title,
             sheetType,
-            gridProperties: { rowCount },
+            gridProperties: {
+              rowCount: grid.rowCount,
+              columnCount: grid.columnCount,
+            },
           },
         })),
       });
     }
     if (what === "table") {
       return ok({
-        sheets: tabs.map(({ sheetId, title, tableRows }) => ({
+        sheets: tabs.map(({ sheetId, title, tableRows, tableHeading = 1 }) => ({
           properties: { ...(sheetId !== 0 && { sheetId }), title },
           ...(tableRows && {
-            tables: [{ range: { sheetId, endRowIndex: tableRows } }],
+            tables: [
+              {
+                range: withoutZeros({
+                  sheetId,
+                  startRowIndex: tableHeading - 1,
+                  endRowIndex: tableRows,
+                }),
+              },
+            ],
           }),
         })),
       });
@@ -256,7 +272,7 @@ export class FakeGoogle {
     if (what === "append") {
       const name = decodeURIComponent(path)
         .replace(/^\/values\//, "")
-        .replace(/!A:A:append$/, "");
+        .replace(/!A\d*:A:append$/, "");
       const tab = tabs.find(({ title }) => quote(title) === name);
       if (!tab) {
         return refusal(400, `Unable to parse range: ${name}!A:A`);
@@ -439,6 +455,36 @@ type Change = (
 ) => { refused?: string; reply?: Json };
 
 const CHANGES: Record<string, Change> = {
+  appendDimension(tabs, { sheetId, dimension, length }) {
+    const tab = tabs.get(sheetId);
+    if (!tab) return { refused: `appendDimension: No grid ${sheetId}` };
+    if (dimension === "ROWS") tab.rowCount += length;
+    else tab.columnCount += length;
+    return {};
+  },
+  updateCells(tabs, { start, rows, fields }) {
+    if (fields !== "userEnteredValue") {
+      throw new Error(`It would also change ${fields}`);
+    }
+    const tab = tabs.get(start.sheetId);
+    if (!tab) return { refused: `updateCells: No grid ${start.sheetId}` };
+    for (const [n, { values }] of rows.entries()) {
+      const row = start.rowIndex + n;
+      if (
+        row >= tab.rowCount ||
+        start.columnIndex + values.length > tab.columnCount
+      ) {
+        return { refused: "updateCells: Range exceeds grid limits" };
+      }
+      while (tab.rows.length <= row) tab.rows.push([]);
+      const cells = tab.rows[row] ?? [];
+      for (const [at, { userEnteredValue }] of values.entries()) {
+        cells[start.columnIndex + at] = userEnteredValue.stringValue;
+      }
+      tab.rows[row] = Array.from(cells, (cell) => cell ?? "");
+    }
+    return {};
+  },
   deleteConditionalFormatRule(tabs, { sheetId, index }) {
     const [gone] = tabs.get(sheetId)?.colourRules.splice(index, 1) ?? [];
     return gone

@@ -30,7 +30,7 @@ export function newRow(
   if (isBlank(row.map((cell) => cell?.trim() ?? ""))) {
     throw new PermanentError("Every value is empty, so there is no row to add");
   }
-  for (const { column, start, digits } of serialNumbers) {
+  for (const { column, start } of serialNumbers) {
     const at = columnAt(columns, column);
     const next = Math.max(Number(start), highestIn(rows, at) + 1);
     // Google keeps only 15 digits of a number, so the next ones would be the same.
@@ -39,8 +39,8 @@ export function newRow(
         `“${column}” already has the highest serial number there can be. Look for a wrong number in this column`,
       );
     }
-    // `0001` must stay as it is, which `asTyped` sees to.
-    row[at] = asTyped(String(next).padStart(Number(digits), "0"));
+    // As long as the first one: after 0001 comes 0002. `asTyped` keeps the zeros.
+    row[at] = asTyped(String(next).padStart(start.length, "0"));
   }
   return row;
 }

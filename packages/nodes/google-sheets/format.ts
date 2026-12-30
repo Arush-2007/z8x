@@ -4,7 +4,12 @@ import {
   type NodeTools,
   PermanentError,
 } from "@z8x/core/node-format";
-import { eachGroup, noSuchTab, tablesOf } from "../shared/google-sheets/items";
+import {
+  eachGroup,
+  noNames,
+  noSuchTab,
+  tablesOf,
+} from "../shared/google-sheets/items";
 import {
   GoogleRefusal,
   Spreadsheet,
@@ -17,7 +22,7 @@ import {
   readRule,
   writeRule,
 } from "./google-rules";
-import { isMarked, markRequests } from "./marks";
+import { markedIn, markRequests } from "./marks";
 import { areSame, hasMark, markOf, rulesFor } from "./rules";
 import { type Args, noRow, type Settings } from "./settings";
 
@@ -28,7 +33,8 @@ import { type Args, noRow, type Settings } from "./settings";
 export const formatSheet = ({ items, connection, tools }: Args) =>
   eachGroup(
     items,
-    ({ spreadsheetId, sheetId }) => `${spreadsheetId}:${sheetId}`,
+    ({ spreadsheetId, sheetId, headingRow }) =>
+      `${spreadsheetId}:${sheetId}:${headingRow}`,
     // The settings hold no values of an item, so they are the same for each.
     async (group, settings) => {
       const changed = await format(settings, connection, tools);
@@ -50,38 +56,37 @@ async function format(
   connection: Connection,
   { http, stepId, timeZone }: NodeTools,
 ): Promise<ResourceChange[] | null> {
-  const { spreadsheetId, sheetId, styles, columnTypes, customRules } = settings;
+  const { spreadsheetId, sheetId, headingRow } = settings;
+  const { columnFormats, rowFormats } = settings;
   const spreadsheet = new Spreadsheet(spreadsheetId, http, connection);
   const mark = await markOf(stepId);
+  const marked = markedIn(settings);
   const [tab, table] = await Promise.all([
     readTab(spreadsheet, sheetId),
     // Only the conditions of these have to be answered here and not by Google.
-    styles.some(isMarked)
+    marked.length > 0
       ? tablesOf([settings], connection, http).then((of) => of(settings))
-      : readNames(spreadsheet, sheetId),
+      : readNames(spreadsheet, sheetId, headingRow),
   ]);
   if (!tab) throw noSuchTab();
-  const { columns } = table;
+  const { columns, firstRow } = table;
   const { rowCount } = tab;
-  if (
-    columns.length === 0 &&
-    styles.length + columnTypes.length + customRules.length > 0
-  ) {
-    throw new PermanentError("The first row of the tab must name the columns");
+  if (columns.length === 0 && columnFormats.length + rowFormats.length > 0) {
+    throw noNames(headingRow);
   }
 
   const rules = ruleRequests(
     tab,
-    rulesFor(settings, { sheetId, columns }, mark),
+    rulesFor(settings, { sheetId, columns, firstRow }, mark),
     { sheetId, mark },
   );
   const types = await typeRequests(
-    columnTypes,
-    { sheetId, columns, rowCount, tables: tab.tables },
+    columnFormats,
+    { sheetId, columns, firstRow, rowCount, tables: tab.tables },
     spreadsheet,
   );
   const marks = await markRequests(
-    styles,
+    marked,
     { sheetId, rowCount, table, timeZone },
     spreadsheet,
   );
@@ -140,15 +145,16 @@ async function readTab(
 async function readNames(
   spreadsheet: Spreadsheet,
   sheetId: number,
+  headingRow: number,
 ): Promise<Table> {
   const [names] = await spreadsheet
-    .read([{ sheetId, startRowIndex: 0, endRowIndex: 1 }])
+    .read([{ sheetId, startRowIndex: headingRow - 1, endRowIndex: headingRow }])
     .catch((error) => {
       // The tab is gone, and the other request says so.
       if (error instanceof GoogleRefusal && error.status === 400) return [];
       throw error;
     });
-  return tableOf(names?.values ?? []);
+  return { ...tableOf(names?.values ?? []), firstRow: headingRow + 1 };
 }
 
 /**

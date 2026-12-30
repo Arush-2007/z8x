@@ -1,5 +1,11 @@
+import type { JsonObject } from "@z8x/core/contracts";
 import type { Dashboard, LineWords } from "@z8x/core/node-format";
-import type { ActionName, Output, Settings } from "./settings";
+import {
+  type ActionName,
+  canBeThere,
+  type Output,
+  type Settings,
+} from "./settings";
 
 type Lines = LineWords<(keyof Output | keyof Settings) & string>[];
 
@@ -28,7 +34,7 @@ const rowsNotFound = {
 } as const;
 
 /** What people see of a step with each action. */
-export const DASHBOARDS: Record<ActionName, Dashboard<Settings, Output>> = {
+const DASHBOARDS: Record<ActionName, Dashboard<Settings, Output>> = {
   add: {
     about,
     output: { rowNumber: "value" },
@@ -36,12 +42,13 @@ export const DASHBOARDS: Record<ActionName, Dashboard<Settings, Output>> = {
       {
         label: "Added",
         text: "Row {rowNumber} added to {setting.seen.tab}",
+        when: { items: 1 },
       },
-      ...inTab({ label: "Added", text: "Row added" }, "to"),
+      ...inTab({ label: "Added", text: "{items|row|rows} added" }, "to"),
     ],
     content: { ...rows, title: "{items|row|rows} added", marked: "all" },
     numbers: [
-      { count: "done", one: "row added", many: "rows added", isMain: true },
+      { count: "items", one: "row added", many: "rows added", isMain: true },
     ],
   },
   find: {
@@ -147,3 +154,60 @@ export const DASHBOARDS: Record<ActionName, Dashboard<Settings, Output>> = {
     ],
   },
 };
+
+const isAdded = { branch: "added" } as const;
+/** For a step that first looks whether the row is there already. */
+const ADDS_WHEN_NEW: Dashboard<Settings, Output> = {
+  ...DASHBOARDS.add,
+  output: { rowNumber: "value", result: "value" },
+  lines: [
+    {
+      label: "Updated",
+      text: "Row {rowNumber} updated in {setting.seen.tab}",
+      when: { kept: "result", is: "updated" },
+    },
+    ...inTab(
+      {
+        label: "Updated",
+        text: "Row updated",
+        when: { kept: "result", is: "updated" },
+      },
+      "in",
+    ),
+    ...inTab(
+      {
+        label: "Already there",
+        text: "Row already there",
+        when: { branch: "there" },
+        isQuiet: true,
+      },
+      "in",
+    ),
+    ...(DASHBOARDS.add.lines ?? []),
+  ],
+  content: {
+    ...rows,
+    title: "{items|row|rows} added",
+    marked: "all",
+    when: isAdded,
+  },
+  numbers: [
+    {
+      count: "items",
+      one: "row added",
+      many: "rows added",
+      isMain: true,
+      when: isAdded,
+    },
+    {
+      count: "items",
+      one: "row already there",
+      many: "rows already there",
+      short: "already there",
+      when: { branch: "there" },
+    },
+  ],
+};
+
+export const dashboardOf = (action: ActionName, settings: JsonObject) =>
+  action === "add" && canBeThere(settings) ? ADDS_WHEN_NEW : DASHBOARDS[action];

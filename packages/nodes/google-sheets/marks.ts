@@ -8,19 +8,31 @@ import {
   type GridRange,
   type Spreadsheet,
 } from "../shared/google-sheets/spreadsheet";
-import {
-  FIRST_ROW,
-  isBlank,
-  type Table,
-  textOf,
-} from "../shared/google-sheets/table";
+import { isBlank, type Table, textOf } from "../shared/google-sheets/table";
 import { asTyped } from "../shared/google-sheets/typed";
 import { spansOf } from "./rules";
-import type { Style } from "./settings";
+import { isMarked, type RowFormat, type Settings } from "./settings";
 
-/** What Google cannot keep up to date by itself, so each run of the step sets it. */
-export const isMarked = ({ underline, capitals, rows }: Style): boolean =>
-  underline || (capitals && rows !== "heading");
+type Style = Pick<
+  RowFormat,
+  "rows" | "conditions" | "columns" | "underline" | "capitals"
+>;
+
+/** The formats with something that only this step sets, of rows and of columns. */
+export const markedIn = ({
+  rowFormats,
+  columnFormats,
+}: Pick<Settings, "rowFormats" | "columnFormats">): Style[] =>
+  [
+    ...rowFormats,
+    ...columnFormats.map(({ column, underline, capitals }) => ({
+      rows: "every" as const,
+      conditions: [],
+      columns: [column],
+      underline,
+      capitals,
+    })),
+  ].filter(isMarked);
 
 interface Tab {
   sheetId: number;
@@ -34,11 +46,10 @@ interface Tab {
  * there already, and the cells that will hold another text.
  */
 export async function markRequests(
-  styles: Style[],
+  marked: Style[],
   tab: Tab,
   spreadsheet: Spreadsheet,
 ): Promise<{ requests: Json[]; changed: ResourceChange[] }> {
-  const marked = styles.filter(isMarked);
   if (marked.length === 0) return { requests: [], changed: [] };
   const { sheetId, rowCount, table } = tab;
   const names = marked.some(({ columns }) => columns.length === 0)
@@ -77,7 +88,7 @@ function rowsOf(
     rows === "matching"
       ? rowsThatFit(table, conditions, timeZone)
       : [...table.rows.keys()].filter((at) => !isBlank(table.rows[at] ?? []));
-  return found.map((at) => at + FIRST_ROW - 1);
+  return found.map((at) => at + table.firstRow - 1);
 }
 
 // -------------------------------------------------------------------- Reading
@@ -132,12 +143,13 @@ function underlinesFor(
   cellAt: CellAt,
 ): Json[] {
   const { sheetId, rowCount } = tab;
+  const { firstRow } = tab.table;
   const blocks: [first: number, last: number][] =
     style.rows === "heading"
-      ? [[0, 0]]
+      ? [[firstRow - 2, firstRow - 2]]
       : style.rows === "every"
         ? // The empty rows too, for those that somebody adds later.
-          [[FIRST_ROW - 1, Math.max(rowCount, FIRST_ROW) - 1]]
+          [[firstRow - 1, Math.max(rowCount, firstRow) - 1]]
         : blocksIn(rowsOf(style, tab));
   const isUnderlined = (row: number, column: number) =>
     cellAt(row, column).userEnteredFormat?.textFormat?.underline === true;
@@ -208,7 +220,8 @@ class Capitals {
     const text = userEnteredValue?.stringValue;
     if (!text || dataValidation || chipRuns?.length) return null;
     // Rows can move between the two readings.
-    const known = this.tab.table.rows[row - FIRST_ROW + 1]?.[column];
+    const { rows, firstRow } = this.tab.table;
+    const known = rows[row - firstRow + 1]?.[column];
     return known === text ? text : null;
   }
 
@@ -224,7 +237,7 @@ class Capitals {
         // One request is enough when every such cell of the column is wanted.
         const isEvery = rows.size > 1 && rows.size === times.get(text);
         const parts = isEvery
-          ? [{ startRowIndex: FIRST_ROW - 1 }]
+          ? [{ startRowIndex: table.firstRow - 1 }]
           : [...rows].map((row) => ({
               startRowIndex: row,
               endRowIndex: row + 1,

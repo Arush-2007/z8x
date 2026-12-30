@@ -17,7 +17,7 @@ import {
 import { rowGone } from "../shared/google-sheets/places";
 import { rowsThatFit } from "../shared/google-sheets/rows";
 import { Spreadsheet } from "../shared/google-sheets/spreadsheet";
-import { asRecord, FIRST_ROW, type Table } from "../shared/google-sheets/table";
+import { asRecord, type Table } from "../shared/google-sheets/table";
 import { type Args, type Item, NOT_FOUND, type Output } from "./settings";
 
 /** Deletes the rows that match. Those of a spreadsheet go in one request. */
@@ -63,7 +63,7 @@ async function deleteFrom(
       return [item.output(NOT_FOUND, { branch: "not-found" })];
     }
     if (found.length > 1 && input.ifSeveralToDelete === "stop") {
-      const numbers = found.slice(0, 5).map((index) => index + FIRST_ROW);
+      const numbers = found.slice(0, 5).map((index) => index + table.firstRow);
       throw new PermanentError(
         `${found.length} rows match, such as ${numbers.join(", ")}, so nothing was deleted. Add a condition, or choose “Delete all”`,
       );
@@ -84,7 +84,7 @@ async function deleteFrom(
     .deleteRows(
       [...tabs.values()].map(({ tab, table, rows }) => ({
         sheetId: tab.sheetId,
-        rows: [...rows.keys()].map((index) => index + FIRST_ROW - 1),
+        rows: [...rows.keys()].map((index) => index + table.firstRow - 1),
         isAll: rows.size === table.rows.length,
       })),
     )
@@ -105,7 +105,7 @@ async function deleteFrom(
   for (const { tab, table, rows } of tabs.values()) {
     for (const [index, wanted] of [...rows].sort(([a], [b]) => a - b)) {
       const cells = table.rows[index] ?? [];
-      const rowNumber = index + FIRST_ROW;
+      const rowNumber = index + table.firstRow;
       for (const item of wanted) {
         result.items.push(
           !moved || moved.has(tab.sheetId)

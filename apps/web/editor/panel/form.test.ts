@@ -38,6 +38,7 @@ const save = (schema: DescribedSchema, form: Form) =>
   saveForm(schema, form, idOf);
 
 const tab = {
+  headingRow: 1,
   spreadsheetId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
   sheetId: "0",
 };

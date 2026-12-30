@@ -54,21 +54,23 @@ test("questions are sentences", () => {
   const findConditions = [
     { column: "Order", operator: "equals", compareTo: "@<form.order>@" },
   ];
-  const find = { action: "find", rows: "matching", findConditions };
+  const find = { action: "find", findConditions };
   expect(Object.values(setup("google-sheets", find))).toContain(
     "Order equals [Form › order]",
   );
 });
 
 test("each entry of a list says what is set in it", () => {
-  const columnTypes = [
-    { columns: ["Price", "Paid"], type: "currency" },
-    { columns: ["Status"], type: "text" },
+  const columnFormats: JsonObject[] = [
+    { column: "Price", type: "currency", bold: true },
+    { column: "Status", type: "text" },
   ];
-  expect(setup("google-sheets", { action: "format", columnTypes })).toEqual({
+  expect(
+    setup("google-sheets", { action: "format", columnFormats }),
+  ).toMatchObject({
     Action: "Format sheet",
-    "Edit column type":
-      "Columns: Price and Paid, Type: Number: Currency, Show as: Rupees\nColumns: Status, Type: Text",
+    "Format columns":
+      "Column: Price, Type: Currency, Show as: Rupees, Bold: Yes\nColumn: Status, Type: Text",
   });
 });
 
@@ -95,7 +97,8 @@ test("what a choice hides is left out, and so is what is empty", () => {
   );
   expect(setup("google-sheets", { action: "find", ...kept })).toEqual({
     Action: "Find rows",
-    "Which rows": "Every row",
+    "Heading row": "1",
+    "If several match": "All",
   });
 });
 

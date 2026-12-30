@@ -20,13 +20,23 @@ import { rowsThatFit } from "../shared/google-sheets/rows";
 import { Spreadsheet, type Values } from "../shared/google-sheets/spreadsheet";
 import {
   asRecord,
-  FIRST_ROW,
   isBlank,
   type Table,
   textOf,
 } from "../shared/google-sheets/table";
 import { newRow } from "./row";
-import type { Item, Output } from "./settings";
+import { canBeThere, type Item, type Output } from "./settings";
+
+/** What the step gives for a row that it added. */
+export const addedRow = (
+  { input, output }: Item,
+  rowNumber: number,
+  row: Output["row"],
+) =>
+  output(
+    { rowNumber, row, result: "added" },
+    canBeThere(input) ? { branch: "added" } : undefined,
+  );
 
 /** A row of the tab as it will be. */
 interface Row {
@@ -35,8 +45,8 @@ interface Row {
   added?: {
     item: Item;
     values: (string | null)[];
-    /** Whether it stands under a row that fits. If not, it is at the end. */
-    isInGroup: boolean;
+    /** The row that fits its conditions, if it stands under one. */
+    under?: Row;
   };
 }
 type Added = Row & Required<Pick<Row, "added">>;
@@ -53,9 +63,9 @@ interface Block {
 }
 
 /**
- * Adds each row under the last one that fits its conditions, or at the end. The
- * rows are put in first and filled after that, because Google cannot do both in
- * one request.
+ * Adds each row where it belongs: at the top, under one that fits its conditions,
+ * or at the end. The rows are put in first and filled after that, because Google
+ * cannot do both in one request.
  */
 export async function placeIn(
   tab: Tab,
@@ -71,12 +81,22 @@ export async function placeIn(
   const spreadsheet = () => new Spreadsheet(spreadsheetId, http, connection);
   const readTable = async () => (await tablesOf([tab], connection, http))(tab);
   const table = read ?? (await readTable());
-  const { columns } = table;
+  const { columns, firstRow } = table;
   const rows: Row[] = table.rows.map((cells) => ({ cells }));
+  let copies = 0;
   const failed = eachItem(items, (item) => {
-    addTo(rows, columns, item, timeZone);
+    const places = placesFor(rows, table, item, timeZone);
+    if (item.input.insertAfter === "every") copies += places.length;
+    if (copies <= limits.rowsAddedPerStep) {
+      for (const place of places) putInto(rows, columns, item, place);
+    }
     return [];
   });
+  if (copies > limits.rowsAddedPerStep) {
+    throw new PermanentError(
+      `So many rows match that this step would add more than ${limits.rowsAddedPerStep.toLocaleString("en")} at once, so it added none. Add a condition, or choose “After the last match”`,
+    );
+  }
   const blocks = blocksOf(rows);
   if (blocks.length === 0) return { items: failed, changed: [] };
 
@@ -84,13 +104,14 @@ export async function placeIn(
     sheetId,
     blocks.flatMap(({ first, rows }) =>
       rows.map(({ added }, n) => ({
-        rowIndex: first + n + FIRST_ROW - 1,
-        // A new group must not look like the last row of the one above it.
-        looksLikeAbove: added.isInGroup,
+        rowIndex: first + n + firstRow - 1,
+        // A new group must not look like the last row of the one above it, and the
+        // top row not like the names of the columns.
+        looksLikeAbove: added.under !== undefined,
       })),
     ),
   );
-  const written = await fill(sheetId, columns, blocks, {
+  const written = await fill(sheetId, table, blocks, {
     write: (parts) => spreadsheet().write(parts),
     renewLogin: async () => {
       connection = await halfway.renewLogin();
@@ -128,7 +149,7 @@ export async function placeIn(
   const result: Written<Output> = { items: failed, changed: [] };
   for (const [n, { first, rows, cells }] of done.entries()) {
     for (const [at, { added }] of rows.entries()) {
-      const rowNumber = first + at + FIRST_ROW;
+      const rowNumber = first + at + firstRow;
       const now = cells[at + 1] ?? [];
       result.items.push(
         moved.has(n)
@@ -137,11 +158,7 @@ export async function placeIn(
                 `Rows seem to have moved at the moment this step wrote, so row ${rowNumber} may not be where it belongs, or may have been somebody else's. Check that row, and look for an empty one near it`,
               ),
             )
-          : added.item.output({
-              rowNumber,
-              row: asRecord(columns, now),
-              result: "added",
-            }),
+          : addedRow(added.item, rowNumber, asRecord(columns, now)),
       );
       result.changed.push(
         ...now.flatMap((value, column) =>
@@ -155,24 +172,55 @@ export async function placeIn(
   return result;
 }
 
-/** Puts the row of an item where it belongs, so the next items can join it. */
-function addTo(
+/** The row that an item goes under, or the edge of the tab. */
+type Place = Row | "top" | "bottom";
+
+function placesFor(
+  rows: readonly Row[],
+  { columns, firstRow }: Table,
+  { input }: Item,
+  timeZone: string,
+): Place[] {
+  const { position, groupConditions, insertAfter } = input;
+  if (position !== "under-group") return [position];
+  const among =
+    insertAfter === "last"
+      ? // The next items can join a group that this one begins.
+        rows
+      : // Otherwise each item would find those of the items before it as well.
+        rows.filter(({ added }) => !added);
+  const found = rowsThatFit(
+    { columns, rows: among.map(({ cells }) => cells), firstRow },
+    groupConditions,
+    timeZone,
+  ).flatMap((index) => among[index] ?? []);
+  const [last] = found.slice(-1);
+  if (!last) return ["bottom"];
+  return insertAfter === "last" ? [last] : found;
+}
+
+/** Puts in the row of an item, so that its number counts for the next one. */
+function putInto(
   rows: Row[],
   columns: string[],
   item: Item,
-  timeZone: string,
+  place: Place,
 ): void {
-  const { position, groupConditions } = item.input;
-  const now = rows.map(({ cells }) => cells);
-  const values = newRow(columns, item.input, now);
-  const last =
-    position === "under-group"
-      ? rowsThatFit({ columns, rows: now }, groupConditions, timeZone).at(-1)
-      : undefined;
-  const isInGroup = last !== undefined;
-  rows.splice(isInGroup ? last + 1 : rows.length, 0, {
+  const values = newRow(
+    columns,
+    item.input,
+    rows.map(({ cells }) => cells),
+  );
+  const under = typeof place === "object" ? place : undefined;
+  let at = place === "top" ? 0 : rows.length;
+  if (under) {
+    at = rows.indexOf(under) + 1;
+    // Below those of the items before this one, so that they keep their order.
+    while (rows[at]?.added?.under === under) at++;
+  }
+  rows.splice(at, 0, {
     cells: values.map(asShown),
-    added: { item, values, isInGroup },
+    added: { item, values, under },
   });
 }
 
@@ -220,15 +268,15 @@ interface Halfway {
  */
 async function fill(
   sheetId: number,
-  columns: string[],
+  { columns, firstRow }: Table,
   blocks: Block[],
   { write, renewLogin, wait, areInPlace }: Halfway,
 ): Promise<(Values | undefined)[]> {
   const parts = blocks.map(({ first, rows, below }) => ({
     range: {
       sheetId,
-      startRowIndex: first + FIRST_ROW - 2,
-      endRowIndex: first + FIRST_ROW - 1 + rows.length + (below ? 1 : 0),
+      startRowIndex: first + firstRow - 2,
+      endRowIndex: first + firstRow - 1 + rows.length + (below ? 1 : 0),
       startColumnIndex: 0,
       endColumnIndex: columns.length,
     },
@@ -239,7 +287,7 @@ async function fill(
     ],
   }));
   const numbers = blocks.flatMap(({ first, rows }) =>
-    rows.map((_, n) => first + n + FIRST_ROW),
+    rows.map((_, n) => first + n + firstRow),
   );
   const [which, them] =
     numbers.length === 1

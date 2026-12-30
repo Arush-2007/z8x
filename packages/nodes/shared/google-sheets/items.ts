@@ -15,6 +15,8 @@ import { lacksNames, type Table, tableOf } from "./table";
 export interface Tab {
   spreadsheetId: string;
   sheetId: number;
+  /** The row that names the columns, as the spreadsheet counts. */
+  headingRow: number;
 }
 
 /**
@@ -58,21 +60,22 @@ export async function tablesOf(
         );
         read.set(id, reading);
         if (reading instanceof NodeError) return;
-        for (const [sheetId, { values }] of reading.tabs) {
-          tables.set(`${id}:${sheetId}`, tableOf(values));
+        for (const { sheetId, headingRow } of sameSpreadsheet) {
+          const values = reading.tabs.get(sheetId)?.values;
+          const place = `${id}:${sheetId}:${headingRow}`;
+          if (!values || tables.has(place)) continue;
+          tables.set(place, tableOf(values, headingRow));
         }
       },
     ),
   );
-  return ({ spreadsheetId, sheetId }) => {
+  return ({ spreadsheetId, sheetId, headingRow }) => {
     const reading = read.get(spreadsheetId);
     if (reading instanceof NodeError) throw reading;
-    const table = tables.get(`${spreadsheetId}:${sheetId}`);
+    const table = tables.get(`${spreadsheetId}:${sheetId}:${headingRow}`);
     if (table) {
       if (lacksNames(reading?.tabs.get(sheetId)?.values ?? [], table)) {
-        throw new PermanentError(
-          "The first row of the tab must name the columns",
-        );
+        throw noNames(headingRow);
       }
       return table;
     }
@@ -81,6 +84,11 @@ export async function tablesOf(
       : noSuchTab();
   };
 }
+
+export const noNames = (headingRow: number) =>
+  new PermanentError(
+    `Row ${headingRow} of the tab must name the columns. If they stand in another row, change “Heading row”`,
+  );
 
 export const noSuchTab = () =>
   new PermanentError("This tab no longer exists. Choose it again");
@@ -155,7 +163,9 @@ async function inTurn<Result>(
 }
 
 /** The error as a value, for work that goes on for the other items. */
-const orError = <Result>(work: Promise<Result>): Promise<Result | NodeError> =>
+export const orError = <Result>(
+  work: Promise<Result>,
+): Promise<Result | NodeError> =>
   work.catch((error: unknown) => {
     if (error instanceof NodeError) return error;
     throw error;

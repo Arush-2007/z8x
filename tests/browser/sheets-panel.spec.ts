@@ -113,8 +113,11 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
 
   expect((await savedStep(page, "add")).settings).toEqual({
     action: "add",
+    headingRow: 1,
     position: "bottom",
     serialNumbers: [],
+    ifThere: "add",
+    newColumns: [],
     spreadsheetId: LEADS,
     sheetId: "0",
     seen,
@@ -195,6 +198,7 @@ test("each action has settings of its own, and only those are saved", async ({
   const { settings } = await savedStep(page, "sheet");
   expect(settings).toEqual({
     ...chosen,
+    headingRow: 1,
     action: "delete",
     deleteConditions: [
       expect.objectContaining({ column: "Status", compareTo: "Paid" }),
@@ -280,7 +284,6 @@ test("only the step's own account can choose, and each way of failing says why",
         ...aStep("read", "google-sheets", {
           ...chosen,
           action: "find",
-          rows: "every",
         }),
         connectionId: "asha",
       },

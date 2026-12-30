@@ -78,7 +78,7 @@ async function start(isDead: (page: string) => boolean) {
     { workspaceId },
     {
       clock: { type: "schedule-trigger", settings: { cron: "0 * * * *" } },
-      pages: sheet("find", { rows: "every" }),
+      pages: sheet("find", {}),
       skip: ask(tries, "greater_than", "9"),
       page: {
         type: "http-request",
