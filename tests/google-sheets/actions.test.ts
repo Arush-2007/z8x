@@ -588,6 +588,27 @@ describe("adding rows", () => {
       expect(google.taken()).not.toContain("format");
     });
 
+    test("a table that ends where they begin grows with them", async () => {
+      const tab = google.tab(SHEET);
+      const range = { startRowIndex: 0, endRowIndex: 5, startColumnIndex: 0 };
+      const wide = (endColumnIndex: number) => [
+        { tableId: "t", range: { ...range, endColumnIndex } },
+      ];
+      const one = { ...city, newColumns: ["City", "Notes"] };
+      tab.tables = wide(3);
+      await add(one);
+      expect(tab.rows[0]).toEqual([
+        ...["Name", "Phone", "Status", "City", "Notes"],
+      ]);
+      expect(tab.tables).toMatchObject([{ range: { endColumnIndex: 5 } }]);
+
+      // One that ends before others is how somebody wants it.
+      tab.tables = wide(3);
+      await add({ ...one, newColumns: ["Again"] });
+      expect(tab.rows[0]).toHaveLength(6);
+      expect(tab.tables).toEqual(wide(3));
+    });
+
     test("an empty tab gets its first names", async () => {
       google.tab(SHEET, 77).rows = [];
       const { data } = await add({

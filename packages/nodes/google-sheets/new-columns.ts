@@ -1,4 +1,5 @@
 import { columnsOf, findColumn } from "@z8x/core/columns";
+import type { JsonObject } from "@z8x/core/contracts";
 import {
   type Connection,
   NoAnswerError,
@@ -7,12 +8,16 @@ import {
 } from "@z8x/core/node-format";
 import { noSuchTab, tablesOf } from "../shared/google-sheets/items";
 import { Spreadsheet } from "../shared/google-sheets/spreadsheet";
+import type { GoogleTable } from "./column-types";
 import type { Settings } from "./settings";
 
 /**
  * Writes the names of the new columns at the end of the heading row, unless they
  * are there. It happens when the step runs and not in the panel, because only the
  * worker changes a customer's sheet.
+ *
+ * A table that ends where they begin grows with them. Next to it, their values
+ * would stay behind when somebody sorts the table.
  */
 export async function createColumns(
   tab: Settings,
@@ -27,7 +32,10 @@ export async function createColumns(
       sheetId?: number;
       gridProperties?: { rowCount?: number; columnCount?: number };
     };
-  }>("sheets.properties(sheetId,gridProperties(rowCount,columnCount))");
+    tables?: GoogleTable[];
+  }>(
+    "sheets(properties(sheetId,gridProperties(rowCount,columnCount)),tables(tableId,range))",
+  );
   const found = sheets.find(
     ({ properties }) => (properties?.sheetId ?? 0) === sheetId,
   );
@@ -55,11 +63,18 @@ export async function createColumns(
     ROWS: headingRow - rowCount,
     COLUMNS: columns.length + missing.length - columnCount,
   };
+  const table = found.tables?.find(
+    ({ range = {} }) =>
+      (range.startRowIndex ?? 0) === headingRow - 1 &&
+      range.endColumnIndex === columns.length,
+  );
   await spreadsheet
     .change([
       ...Object.entries(lacks).flatMap(([dimension, length]) =>
         length > 0 ? [{ appendDimension: { sheetId, dimension, length } }] : [],
       ),
+      // Before the names, or Google could give the new columns names of its own.
+      ...(table ? [grown(table, columns.length + missing.length)] : []),
       {
         updateCells: {
           start: {
@@ -86,3 +101,27 @@ export async function createColumns(
         : error;
     });
 }
+
+/** Makes a table wider, up to the column before `endColumnIndex`, from 0. */
+const grown = (
+  { tableId = "", range = {} }: GoogleTable,
+  endColumnIndex: number,
+): JsonObject => {
+  const { sheetId = 0, startRowIndex = 0, endRowIndex = 0 } = range;
+  const { startColumnIndex = 0 } = range;
+  return {
+    updateTable: {
+      table: {
+        tableId,
+        range: {
+          sheetId,
+          startRowIndex,
+          endRowIndex,
+          startColumnIndex,
+          endColumnIndex,
+        },
+      },
+      fields: "range",
+    },
+  };
+};
