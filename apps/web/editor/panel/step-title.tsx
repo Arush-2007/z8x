@@ -76,7 +76,7 @@ export function StepTitle({
         </DialogTrigger>
         <DialogContent
           showCloseButton={false}
-          className="step-rename rounded-2xl border-border bg-card sm:max-w-[426px]"
+          className="step-rename rounded-2xl border-border bg-card w-[min(426px,calc(100vw-32px))] sm:max-w-none"
           aria-describedby={undefined}
         >
           <DialogTitle>Rename step</DialogTitle>

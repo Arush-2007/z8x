@@ -85,10 +85,9 @@ export function draw(
       ? chipFor(text, sources, () => remove(range))
       : document.createTextNode(text);
   });
-  // Without something after it, a browser shows neither an empty last line nor
-  // the caret behind a chip.
-  if (value.endsWith("\n")) parts.push(document.createElement("br"));
-  else if (value.endsWith(">@")) parts.push(document.createTextNode(""));
+  // Without something after it, a browser neither shows an empty last line nor
+  // lets the caret go behind a chip.
+  if (/(\n|>@)$/.test(value)) parts.push(document.createElement("br"));
   editor.replaceChildren(...parts);
 }
 
@@ -107,13 +106,15 @@ function chipFor(
 
   const stepName = document.createElement("strong");
   stepName.append(...breakable(step));
-  chip.append(stepName);
+  const names = document.createElement("span");
+  names.append(stepName);
+  chip.append(names);
   if (field !== "") {
     const fieldName = document.createElement("span");
     fieldName.append(...breakable(field));
     const both = document.createElement("span");
     both.append("› ", fieldName);
-    chip.append(both);
+    names.append(both);
   }
 
   const button = document.createElement("button");
@@ -123,6 +124,8 @@ function chipFor(
     `Remove ${[step, field].filter(Boolean).join(" › ")}`,
   );
   button.title = "Remove";
+  // The keyboard removes a chip with Backspace, and Tab goes on to the next field.
+  button.tabIndex = -1;
   button.textContent = "×";
   // The caret stays in the text.
   button.onmousedown = (event) => event.preventDefault();

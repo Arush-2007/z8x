@@ -278,6 +278,14 @@ function Editor({
             return;
           }
           const { start, end } = last.current;
+          if ((key === "Home" || key === "End") && !shiftKey) {
+            // Chrome stops at a chip that begins or ends the text.
+            const back = key === "Home";
+            const chip = chipBeside(value, back ? start : end, back);
+            if (chip)
+              select(event.currentTarget, caret(back ? chip.start : chip.end));
+            return;
+          }
           const deleting = key === "Backspace" || key === "Delete";
           if (!deleting && key !== "ArrowLeft" && key !== "ArrowRight") return;
           const back = key === "Backspace" || key === "ArrowLeft";

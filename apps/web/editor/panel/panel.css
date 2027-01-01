@@ -39,7 +39,7 @@
   padding-block: 11px;
 }
 .step-account {
-  max-width: 39%;
+  max-width: 46%;
   min-width: 0;
 }
 .step-body {
@@ -59,11 +59,10 @@
   border-radius: 8px;
   padding-inline: 18px;
 }
-.step-foot button[aria-pressed="true"],
-.field-button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--primary) 9%, var(--card));
-  color: var(--primary);
-  border-color: var(--primary);
+.step-frame :is([data-slot="input"], [data-slot="select-trigger"]),
+.step-rename input,
+.variable-box {
+  min-height: 42px;
 }
 .step-frame
   :is(
@@ -73,7 +72,6 @@
   ),
 .step-rename input,
 .variable-box {
-  min-height: 42px;
   border-radius: 8px;
   background: var(--card);
   box-shadow: none;
@@ -147,6 +145,7 @@
   min-height: 40px;
   cursor: text;
 }
+.variable-box > textarea[data-slot],
 .variable-box > .chip-editor[aria-multiline="true"] {
   min-height: 112px;
 }
@@ -160,13 +159,10 @@
 }
 .chip-editor [data-reference] {
   display: inline-flex;
-  position: relative;
-  /* In a narrow field, the two names stand below each other. */
-  flex-wrap: wrap;
-  column-gap: 5px;
+  align-items: stretch;
   vertical-align: middle;
   max-width: 100%;
-  padding: 3px 24px 3px 8px;
+  padding: 3px 3px 3px 8px;
   margin-block: 1px;
   border-radius: 6px;
   cursor: default;
@@ -177,7 +173,14 @@
   font-size: 13px;
   line-height: 21px;
 }
-.chip-editor [data-reference] > :is(strong, span) {
+/* In a narrow field, the two names stand below each other. */
+.chip-editor [data-reference] > span {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 5px;
+  min-width: 0;
+}
+.chip-editor [data-reference] > span > * {
   min-width: 0;
   max-width: 100%;
 }
@@ -202,10 +205,8 @@
   color: inherit;
 }
 .chip-editor [data-reference] button {
-  position: absolute;
-  inset-block: 3px;
-  right: 3px;
-  width: 20px;
+  /* Not placed freely: Chrome then stops putting letters together beside it. */
+  flex: 0 0 20px;
   border-radius: 4px;
   font-size: 17px;
   cursor: pointer;
@@ -231,6 +232,12 @@
   .variable-box .field-button span {
     display: none;
   }
+  .variable-box > .chip-editor {
+    padding-inline: 6px;
+  }
+  .chip-editor [data-reference] {
+    padding-left: 6px;
+  }
 }
 /* Adds an entry to a list, such as “+ Add condition”. */
 .add-button[data-slot="button"] {
@@ -246,6 +253,12 @@
   background: var(--card);
   border-color: var(--step-outline);
 }
+.step-frame .step-foot .border.bg-background[aria-pressed="true"],
+.field-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+  color: var(--primary);
+  border-color: var(--primary);
+}
 
 .question {
   container-type: inline-size;
@@ -259,6 +272,7 @@
   display: grid;
   flex: 1;
   min-width: 0;
+  align-items: start;
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
   gap: 8px;
 }
@@ -268,7 +282,7 @@
 .question-fields[data-about-column="true"]:has(> :nth-child(3)) {
   grid-template-columns: 142px 142px minmax(0, 1fr);
 }
-@container (max-width: 480px) {
+@container (max-width: 520px) {
   .question-fields:has(> :nth-child(3)),
   .question-fields[data-about-column="true"]:has(> :nth-child(3)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -370,9 +384,6 @@
   }
   .step-help {
     grid-row: 2;
-  }
-  .question-fields {
-    align-items: start;
   }
   .question-fields .step-help {
     grid-row: auto;

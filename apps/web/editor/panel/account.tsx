@@ -228,7 +228,11 @@ function Repair({
         <div className="flex min-w-0 flex-1 items-start gap-2">
           <CircleAlert className="size-4 shrink-0 text-destructive" />
           <div className="wrap-anywhere">
-            <strong>{login.name} account disconnected</strong>
+            <strong>
+              {isKey
+                ? "This login no longer works"
+                : `${login.name} account disconnected`}
+            </strong>
             <p className="text-muted-foreground">
               {isKey
                 ? "This login was not accepted the last time. The key may be wrong or expired."
@@ -307,7 +311,7 @@ function NewKey({
       role="group"
       aria-label={connectionId ? "New key" : "New login"}
       onKeyDown={onKeyDown}
-      className="space-y-4 rounded-md border p-4"
+      className="space-y-4"
     >
       <KeyFields
         form={form}
