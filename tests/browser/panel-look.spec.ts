@@ -16,7 +16,10 @@ test("a hint shows for the mouse and the keyboard, and lies over no setting", as
   const panel = await openPanel(page, "HTTP_REQUEST_1");
   const hint = page.locator('[data-slot="help-box"]');
   await expect(hint).toBeHidden();
-  await expect(panel.getByText(/^Type a fixed URL/)).toHaveClass(/sr-only/);
+  await expect(panel.getByText(/^Type a fixed URL/)).toHaveClass("sr-only");
+  await expect(
+    panel.getByRole("button", { name: "About Endpoint URL" }),
+  ).toHaveCount(0);
 
   const method = panel.getByRole("combobox", { name: "Method" });
   await method.hover();
@@ -38,6 +41,13 @@ test("a hint shows for the mouse and the keyboard, and lies over no setting", as
   // It does not stand in the way of a person who types.
   await page.keyboard.type("/");
   await expect(hint).toBeHidden();
+
+  // A narrow window has no room beside the panel, and still shows it only here.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel.getByText(/^Type a fixed URL/)).toHaveClass("sr-only");
+  await method.hover();
+  await expect(hint).toHaveText("The HTTP method to use for this request");
+  await expect(hint).toBeInViewport({ ratio: 1 });
 });
 
 test("an option is explained while the person looks at it", async ({
@@ -108,39 +118,63 @@ test("Save opens Options when something is wrong there", async ({
   await save(panel);
 });
 
-test("on a phone every card takes the whole width, and hints stand in the panel", async ({
-  signedIn,
-}) => {
-  const page = await signedIn("phone-panel");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openPage(page, {
-    steps: [aStep("hook", "webhook-trigger"), request()],
+test.describe("on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
   });
-  const panel = await openPanel(page, "HTTP_REQUEST_1");
-  await expect(panel.getByText(/^Type a fixed URL/)).toBeInViewport();
-  const fits = () =>
-    page.evaluate("document.documentElement.scrollWidth <= window.innerWidth");
-  expect(await fits()).toBe(true);
-
-  const url = panel.getByLabel("Endpoint URL");
-  await url.fill("https://example.com/");
-  for (const [opener, name] of [
-    ["Options", "Options"],
-    ["Select field", "Select field"],
-  ] as const) {
-    const button = panel.getByRole("button", { name: opener, exact: true });
-    await button.first().click();
-    const side = panel.getByRole("dialog", { name });
-    await expect(side).toBeVisible();
-    const width = (await side.boundingBox())?.width ?? 0;
-    expect(width).toBeGreaterThan(360);
+  test("on a phone every card takes the whole width, and a tap shows a hint", async ({
+    signedIn,
+  }) => {
+    const page = await signedIn("phone-panel");
+    await openPage(page, {
+      steps: [aStep("hook", "webhook-trigger"), request()],
+    });
+    const panel = await openPanel(page, "HTTP_REQUEST_1");
+    // No help text stands in the panel. A finger cannot stay over a setting, so
+    // there is a button to tap.
+    const hint = page.locator('[data-slot="help-box"]');
+    for (const text of await panel.locator("p[id$=-help]").all()) {
+      await expect(text).toHaveClass("sr-only");
+    }
+    await expect(hint).toBeHidden();
+    const about = panel.getByRole("button", { name: "About Endpoint URL" });
+    await about.tap();
+    await expect(hint).toHaveText(/^Type a fixed URL/);
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await about.tap();
+    await expect(hint).toBeHidden();
+    await about.tap();
+    await expect(hint).toBeVisible();
+    await panel.getByRole("heading", { name: "HTTP Request" }).last().tap();
+    await expect(hint).toBeHidden();
+    const fits = () =>
+      page.evaluate(
+        "document.documentElement.scrollWidth <= window.innerWidth",
+      );
     expect(await fits()).toBe(true);
-    await page.keyboard.press("Escape");
-    await expect(side).toBeHidden();
-    await expect(panel).toBeVisible();
-    await expect(button.first()).toBeFocused();
-  }
-  await expectText(url, "https://example.com/");
+
+    const url = panel.getByRole("textbox", { name: "Endpoint URL" });
+    await url.fill("https://example.com/");
+    for (const [opener, name] of [
+      ["Options", "Options"],
+      ["Select field", "Select field"],
+    ] as const) {
+      const button = panel.getByRole("button", { name: opener, exact: true });
+      await button.first().click();
+      const side = panel.getByRole("dialog", { name });
+      await expect(side).toBeVisible();
+      const width = (await side.boundingBox())?.width ?? 0;
+      expect(width).toBeGreaterThan(360);
+      expect(await fits()).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(side).toBeHidden();
+      await expect(panel).toBeVisible();
+      await expect(button.first()).toBeFocused();
+    }
+    await expectText(url, "https://example.com/");
+  });
 });
 
 test("a step is filled in and saved with the keyboard alone", async ({

@@ -336,7 +336,6 @@ export function StepPanel({
               <Help
                 text={node.input.description || node.description}
                 id="node-info"
-                isAlwaysInBox
               >
                 <button
                   type="button"
@@ -380,7 +379,7 @@ export function StepPanel({
               noValidate
               inert={isSaving}
               // Nothing in it may make the whole panel scroll sideways.
-              className="step-body themed-scrollbar min-h-0 min-w-0 space-y-5 overflow-y-auto"
+              className="step-body themed-scrollbar grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5 overflow-y-auto"
               id="step-settings"
             >
               {node.connection?.optional ? null : accountPart}

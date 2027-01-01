@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../../components/ui/select";
-import { Help } from "../help";
+import { Help, HelpButton } from "../help";
 import type { FieldProps } from "./field-props";
 import {
   buildCron,
@@ -138,12 +138,18 @@ export function ScheduleField({
           text={setting.schema.description}
           className="grid gap-1.5"
         >
-          <Label
-            className="font-normal text-[13px] text-muted-foreground"
-            htmlFor={control.id}
-          >
-            {setting.schema.title}
-          </Label>
+          <div className="setting-label">
+            <Label
+              className="font-normal text-[13px] text-muted-foreground"
+              htmlFor={control.id}
+            >
+              {setting.schema.title}
+            </Label>
+            <HelpButton
+              name={setting.schema.title ?? "cron"}
+              text={setting.schema.description}
+            />
+          </div>
           <Input
             {...control}
             aria-describedby={
