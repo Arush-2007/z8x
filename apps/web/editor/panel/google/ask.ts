@@ -2,16 +2,6 @@ import { GoogleProblem } from "./problem";
 
 const LONGEST_MS = 20_000;
 
-/** Google said no. */
-export class GoogleRefusal extends GoogleProblem {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-
 /** Reads from one of Google's APIs, straight from the browser. */
 export async function askGoogle<Answer>(
   token: string,
@@ -30,20 +20,17 @@ export async function askGoogle<Answer>(
     );
   }
   const text = await response.text().catch(() => "");
-  throw new GoogleRefusal(wordsFor(response.status, text), response.status);
+  throw new GoogleProblem(wordsFor(response.status, text));
 }
 
 function wordsFor(status: number, text: string): string {
   if (/SERVICE_DISABLED|accessNotConfigured/.test(text)) {
-    return "Google Sheets is not switched on for this platform.";
+    return "Google Drive is not switched on for this platform.";
   }
   if (status === 401)
     return "Google wants to check your account again. Try once more.";
   if (status === 429 || /RATE_LIMIT|rateLimit/.test(text)) {
     return "Google is busy. Try again in a minute.";
-  }
-  if (status === 403 || status === 404) {
-    return "This account cannot open the spreadsheet. It may be deleted, or not chosen with this account yet. Choose it again.";
   }
   return `Google answered with the error ${status}. Try again.`;
 }

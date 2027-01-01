@@ -5,6 +5,7 @@
 export * from "./address";
 export * from "./approvals";
 export * from "./asked-spreadsheets";
+export * from "./asked-tables";
 export * from "./channels";
 export * from "./client";
 export * from "./closing";

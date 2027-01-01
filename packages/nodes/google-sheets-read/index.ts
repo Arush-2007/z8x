@@ -1,6 +1,7 @@
 import { defineNode, z } from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
 import { eachItem, tablesOf } from "../shared/google-sheets/items";
+import { readTable } from "../shared/google-sheets/read-table";
 import { rowFields, tabSettings } from "../shared/google-sheets/settings";
 import { asRecord, FIRST_ROW, isBlank } from "../shared/google-sheets/table";
 
@@ -12,6 +13,7 @@ export default defineNode({
   description: "Reads every row of a Google Sheets tab",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input: z
     .object(tabSettings)
     .describe(

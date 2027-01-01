@@ -36,6 +36,7 @@ const adapters: Adapters = {
   memory: missing,
   history: missing,
   spreadsheets: missing,
+  tables: missing,
   emails: missing,
   emailSender: missing,
 };

@@ -67,6 +67,13 @@ export const limits = {
   checksAtOncePerConnection: 2,
   /** A longer look is given up and tried again later. */
   secondsPerCheck: 60,
+  /**
+   * Looks at a table for the settings panel, such as at the columns of a tab.
+   * After this many seconds, the person hears that it did not work.
+   */
+  tablesReadAtOncePerWorker: 10,
+  tablesAskedAtOncePerWorkspace: 10,
+  secondsPerTable: 15,
   minutesBetweenChecks: {
     trial: 5,
     basic: 5,
@@ -212,6 +219,9 @@ interface Limits {
   checksAtOncePerWorker: number;
   checksAtOncePerConnection: number;
   secondsPerCheck: number;
+  tablesReadAtOncePerWorker: number;
+  tablesAskedAtOncePerWorkspace: number;
+  secondsPerTable: number;
   minutesBetweenChecks: Record<Plan, number>;
   stepsPerRun: number;
   splitItemsPerRun: number;

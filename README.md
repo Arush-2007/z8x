@@ -92,7 +92,7 @@ For Google, these are the same `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` tha
 2. Under "Credentials", make an OAuth client id of the type "Web application". Under "Authorized JavaScript origins", add `BETTER_AUTH_URL`. Under "Authorized redirect URIs", add `<BETTER_AUTH_URL>/connections/callback` and `<BETTER_AUTH_URL>/api/auth/callback/google`.
 3. Under "Credentials", make an API key. Limit it to the websites `<BETTER_AUTH_URL>/*` and `https://docs.google.com/*`, and to the Google Picker API. Google's window needs the second website. This is `GOOGLE_PICKER_KEY`. It opens the window in which people choose a spreadsheet, and their browser can see it.
 
-A Sheets step can open only the spreadsheets that people have chosen in that window, with the account that the step uses. The client id and the API key must come from the same project, or Google does not open them for us.
+A Sheets step can open only the spreadsheets that people have chosen in that window, with the account that the step uses. The window opens only for that. The worker reads the tabs and the columns with the saved login, so it has to run while somebody fills in a Sheets step. The client id and the API key must come from the same project, or Google does not open them for us.
 
 A Send Email step asks for one more permission, `https://www.googleapis.com/auth/gmail.send`, and only when somebody connects an account at such a step. It can send emails and read none. Google calls it [sensitive](https://developers.google.com/workspace/gmail/api/auth/scopes), so before customers use it:
 

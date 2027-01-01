@@ -16,6 +16,7 @@ import {
   type Written,
 } from "../shared/google-sheets/items";
 import { cellChange, startOf } from "../shared/google-sheets/places";
+import { readTable } from "../shared/google-sheets/read-table";
 import {
   inValues,
   newValues,
@@ -55,6 +56,7 @@ export default defineNode({
   description: "Adds a row to a Google Sheets tab",
   icon: "google-sheets.svg",
   connection,
+  readTable,
   input,
   output,
   dashboard: {
