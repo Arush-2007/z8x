@@ -1,15 +1,9 @@
 "use client";
 
 import type { DescribedSchema } from "@z8x/core/node-format";
-import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { Ellipsis, Plus, Trash2, X } from "lucide-react";
 import { type ComponentType, type ReactNode, useId, useState } from "react";
-import { LongText } from "../../components/long-text";
 import { Button } from "../../components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "../../components/ui/collapsible";
 import { Label } from "../../components/ui/label";
 import { cn } from "../../lib/utils";
 import type { FieldProps } from "./fields/field-props";
@@ -41,6 +35,7 @@ import {
   settingsOf,
   shownSettings,
 } from "./form";
+import { Help } from "./help";
 import { Messages } from "./message";
 import { usePanel, useProblems } from "./panel-context";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
@@ -84,7 +79,6 @@ const FIELDS = {
 const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule"];
 /** These show their messages or their help text in a place of their own. */
 const WITH_OWN_MESSAGES: Kind[] = ["formula"];
-const WITH_OWN_HELP: Kind[] = ["schedule"];
 
 /** The setting that holds what a formula or code uses, in every node with one. */
 const VALUES = "values";
@@ -95,7 +89,9 @@ export function SettingsForm({
   form,
   onChange,
   place = "",
-  isQuestion = false,
+  isQuestion = isComparison(schema),
+  optionsOnly = false,
+  remove,
 }: {
   schema: DescribedSchema;
   form: Form;
@@ -104,6 +100,8 @@ export function SettingsForm({
   place?: string;
   /** Shows them beside each other and without labels, as one question. */
   isQuestion?: boolean;
+  optionsOnly?: boolean;
+  remove?: ReactNode;
 }) {
   const shown = shownSettings(schema, form);
   const program = shown.find(({ field }) => isProgram(field.kind));
@@ -113,7 +111,6 @@ export function SettingsForm({
     shown.find(
       ({ name, field }) => name === VALUES && field.kind === "name-and-value",
     );
-  const groups = new Set<string>();
 
   const change = (values: Record<string, FormValue>, changed: string) =>
     onChange(
@@ -129,7 +126,7 @@ export function SettingsForm({
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
       isSmall={isSmall}
-      isLabelHidden={isQuestion && !isSmall}
+      isLabelHidden={isQuestion && !isSmall && setting.name !== "name"}
       values={
         setting === program && valuesSetting
           ? {
@@ -147,52 +144,85 @@ export function SettingsForm({
     />
   );
 
-  const parts = shown.map((setting) => {
-    if (setting === valuesSetting) return null;
-    const { group } = setting.field;
-    if (!group) return show(setting, false);
-    // The whole group is shown in the place of its first setting.
-    if (groups.has(group)) return null;
-    groups.add(group);
-    const members = shown.filter(({ field }) => field.group === group);
-    return (
-      <Group
-        key={group}
-        title={group}
-        places={members.map(({ name }) => placeIn(place, name))}
-        summary={members
-          .filter((member) => isChanged(member, form.values[member.name]))
-          .map(({ schema: { title } }) => title)
-          .join(" · ")}
-      >
-        {members.map((member) => show(member, true))}
-      </Group>
-    );
-  });
-  if (!isQuestion) return parts;
-  const isInGroup = (index: number) => shown[index]?.field.group !== undefined;
-  const question = parts.filter((_, index) => !isInGroup(index));
+  const settings = shown.filter((s) => s !== valuesSetting);
+  if (!isQuestion)
+    return settings
+      .filter((s) => Boolean(s.field.group) === optionsOnly)
+      .map((s) => show(s, false));
+  const options = settings.filter((s) => s.field.group);
   return (
     <>
-      <div
-        className={cn(
-          "grid items-start gap-2",
-          question.length > 2
-            ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
-            : "grid-cols-2",
-        )}
+      {settings.filter((s) => s.name === "name").map((s) => show(s, false))}
+      <Question
+        places={options.map((s) => placeIn(place, s.name))}
+        changed={options.some((s) => isChanged(s, form.values[s.name]))}
+        options={options.map((s) => show(s, true))}
+        remove={remove}
       >
-        {question}
-      </div>
-      {parts.filter((_, index) => isInGroup(index))}
+        {settings
+          .filter((s) => !s.field.group && s.name !== "name")
+          .map((s) => show(s, false))}
+      </Question>
     </>
+  );
+}
+
+export function isComparison(schema: DescribedSchema) {
+  return (
+    schema.properties?.operator?.field?.kind === "choice" &&
+    !!schema.properties.compareTo
+  );
+}
+
+function Question({
+  places,
+  changed,
+  children,
+  options,
+  remove,
+}: {
+  places: string[];
+  changed: boolean;
+  children: ReactNode;
+  options: ReactNode;
+  remove: ReactNode;
+}) {
+  const [opened, setOpened] = useState(false);
+  const { problems } = usePanel();
+  const open = opened || places.some((place) => problems.has(place));
+  return (
+    <div className="question">
+      <div className="question-line">
+        <div className="question-fields">{children}</div>
+        {places.length > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="relative mt-1 size-8"
+            aria-label="Comparison options"
+            aria-expanded={open}
+            onClick={() => setOpened(!open)}
+          >
+            <Ellipsis />
+            {changed ? (
+              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+            ) : null}
+          </Button>
+        ) : null}
+        {remove}
+      </div>
+      {places.length > 0 && open ? (
+        <div className="mt-4 space-y-4 border-t pt-4">{options}</div>
+      ) : null}
+    </div>
   );
 }
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
 
 /** Whether a folded setting has anything in it that a person may want to know. */
-function isChanged({ schema }: Setting, value: FormValue | undefined) {
+export function isChanged({ schema }: Setting, value: FormValue | undefined) {
   if (Array.isArray(value)) return value.length > 0;
   if (value !== null && typeof value === "object") {
     return value.rows.length > 0 || value.text !== "";
@@ -224,7 +254,7 @@ function SettingField({
       ? ofValues
       : []
     : messages;
-  const help = WITH_OWN_HELP.includes(kind) ? undefined : description;
+  const help = description?.replaceAll("{ } button", "+ Field button");
 
   // The items of such a list say what they are: “Case 1”.
   const isGroupList =
@@ -232,11 +262,12 @@ function SettingField({
   const label =
     WITHOUT_LABEL.includes(kind) || isGroupList ? null : (
       <Label
+        id={id + "-label"}
         htmlFor={id}
         data-error={messages.length > 0}
         className={cn(
           "data-[error=true]:text-destructive",
-          isSmall && "font-normal text-xs",
+          "text-muted-foreground font-normal text-[13px]",
           isLabelHidden && "sr-only",
         )}
       >
@@ -261,119 +292,20 @@ function SettingField({
       }}
     />
   );
-  const texts = (
-    <>
-      {help ? (
-        <p
-          id={`${id}-help`}
-          className={cn(
-            "text-muted-foreground",
-            isSmall ? "text-[11px]" : "text-sm",
-          )}
-        >
-          <WithBraces text={help} />
-        </p>
-      ) : null}
-      <Messages id={`${id}-messages`} messages={shownBelow} />
-    </>
-  );
-
-  if (kind === "yes-no" && !isSmall) {
-    return (
-      <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-        <div className="space-y-1">
-          {label}
-          {texts}
-        </div>
-        {field}
-      </div>
-    );
-  }
-  if (isSmall && ["yes-no", "text", "number"].includes(kind)) {
-    return (
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          {label}
-          <div className="shrink-0">{field}</div>
-        </div>
-        {texts}
-      </div>
-    );
-  }
   return (
-    <div
+    <Help
+      id={id + "-help"}
+      text={help}
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)] gap-2",
+        "setting grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5",
+        kind === "yes-no" && "step-toggle",
         isProgram(kind) && "gap-4",
       )}
     >
       {label}
       {field}
-      {texts}
-    </div>
-  );
-}
-
-/** The help texts name the button with braces, which looks like code. */
-const WithBraces = ({ text }: { text: string }) =>
-  text.split("{ }").map((part, index) => (
-    // biome-ignore lint/suspicious/noArrayIndexKey: a part is only its place
-    <span key={index}>
-      {index > 0 ? <span className="font-mono">{"{ }"}</span> : null}
-      {part}
-    </span>
-  ));
-
-/** Settings that start folded, such as “Restraints”. */
-function Group({
-  title,
-  places,
-  summary,
-  children,
-}: {
-  title: string;
-  places: string[];
-  summary: string;
-  children: ReactNode;
-}) {
-  const [isOpened, setIsOpened] = useState(false);
-  const { problems } = usePanel();
-  const hasProblems = [...problems.keys()].some((problem) =>
-    places.some(
-      (place) => problem === place || problem?.startsWith(`${place}.`),
-    ),
-  );
-  // A message must never stay folded away.
-  const isOpen = isOpened || hasProblems;
-  return (
-    <Collapsible open={isOpen} onOpenChange={setIsOpened}>
-      <div className="relative flex items-center gap-1.5 py-1 text-muted-foreground text-xs">
-        {/* A click anywhere on the line opens it, except on the dots. */}
-        <CollapsibleTrigger className="flex shrink-0 items-center gap-1.5 rounded-sm text-left font-medium transition-colors after:absolute after:inset-0 hover:text-foreground">
-          <ChevronRight
-            className={cn(
-              "size-3.5 shrink-0 transition-transform",
-              isOpen && "rotate-90",
-            )}
-          />
-          {title}
-        </CollapsibleTrigger>
-        {!isOpen && summary ? (
-          <LongText
-            label="Changed settings"
-            whole={summary}
-            className="text-muted-foreground/70"
-          >
-            → {summary}
-          </LongText>
-        ) : null}
-      </div>
-      <CollapsibleContent className="pt-1.5">
-        <div className="space-y-2.5 rounded-md border bg-muted/30 p-3">
-          {children}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+      <Messages id={id + "-messages"} messages={shownBelow} />
+    </Help>
   );
 }
 
@@ -417,7 +349,10 @@ function ListField({
     >
       {value.map((item, index) =>
         isGroups ? (
-          <div key={item.key} className="space-y-4 rounded-lg border p-4">
+          <div
+            key={item.key}
+            className="space-y-4 border-t pt-4 first:border-0 first:pt-0"
+          >
             <div className="flex items-center justify-between">
               <span className="font-medium text-sm">
                 {capitalized(itemName)} {index + 1}
@@ -480,25 +415,28 @@ function RowMatchField({
           key={item.key}
           role="group"
           aria-label={`Condition ${index + 1}`}
-          className="space-y-3 rounded-lg border p-3"
+          className="space-y-3"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground text-xs">
-              Condition {index + 1}
-            </span>
-            {value.length > Number(schema.minItems ?? 0) ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onChange(value.filter((one) => one !== item))}
-                aria-label={`Remove condition ${index + 1}`}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            ) : null}
-          </div>
+          {index > 0 ? (
+            <div className="flex items-center gap-3 font-semibold text-muted-foreground text-xs before:flex-1 before:border-t after:flex-1 after:border-t">
+              AND
+            </div>
+          ) : null}
           <SettingsForm
+            remove={
+              value.length > Number(schema.minItems ?? 0) ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="mt-1 size-8"
+                  onClick={() => onChange(value.filter((one) => one !== item))}
+                  aria-label={"Remove condition " + (index + 1)}
+                >
+                  <X />
+                </Button>
+              ) : null
+            }
             schema={schema.items ?? {}}
             form={item.form}
             onChange={(form) =>
@@ -513,7 +451,8 @@ function RowMatchField({
       ))}
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
+        className="px-0 text-primary"
         size="sm"
         onClick={() => onChange([...value, newItem(schema, field)])}
       >
@@ -548,7 +487,7 @@ function SingleItem({
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">
-        <Label htmlFor={id} className="sr-only">
+        <Label id={id + "-label"} htmlFor={id} className="sr-only">
           {label}
         </Label>
         <div className="min-w-0 flex-1">

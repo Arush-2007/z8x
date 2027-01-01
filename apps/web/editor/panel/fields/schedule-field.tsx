@@ -132,9 +132,6 @@ export function ScheduleField({
             value={value}
             onChange={(event) => onChange(event.target.value)}
           />
-          <p className="text-muted-foreground text-xs">
-            {setting.schema.description}
-          </p>
         </div>
       ) : null}
     </div>

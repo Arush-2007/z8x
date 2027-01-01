@@ -43,6 +43,19 @@ test("a spreadsheet has the name that the panel saw, not its id", () => {
   });
 });
 
+test("the panel and the dashboard use the same comparison labels", () => {
+  expect(
+    setup("condition", { operator: "before", compareTo: "today" }),
+  ).toMatchObject({ Operator: "Before (date)" });
+  expect(
+    setup("condition", {
+      operator: "equals",
+      asNumbers: true,
+      ignoreCharacters: ",",
+    }),
+  ).toHaveProperty("Ignore characters", ",");
+});
+
 test("questions are sentences", () => {
   const cases: JsonObject[] = [
     { name: "Delhi", value: "@<form.city>@", operator: "equals", compareTo: 1 },

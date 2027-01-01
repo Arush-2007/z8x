@@ -2,6 +2,7 @@
 
 import type { JsonObject } from "@z8x/core/contracts";
 import type { DraftProblem } from "@z8x/core/references";
+import { Info, SlidersHorizontal, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertDialog,
@@ -18,11 +19,11 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
-  DialogHeader,
+  DialogTitle,
 } from "../../components/ui/dialog";
 import { textOfAnswer, textOfMissing } from "../../credentials/login-answers";
 import { loginAddress } from "../../credentials/requests";
+import { StepIcon } from "../step-icon";
 import type { StepPanelProps } from "../step-panel-props";
 import { Account } from "./account";
 import {
@@ -32,16 +33,19 @@ import {
   placesOf,
   problemsInForm,
   saveForm,
+  shownSettings,
   sortProblems,
 } from "./form";
+import { Help } from "./help";
 import { Messages } from "./message";
 import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
-import { SettingsForm } from "./settings-form";
+import { isChanged, isComparison, SettingsForm } from "./settings-form";
 import { SheetProvider } from "./sheet/sheet-context";
 import { tableSettingsOf } from "./sheet/table-settings";
-import { isTitleInput, StepTitle } from "./step-title";
+import { SideContext, SidePanel } from "./side-panel";
+import { StepTitle } from "./step-title";
 import { TriggerPart } from "./trigger";
 import { useAccount } from "./use-account";
 
@@ -71,7 +75,7 @@ export function StepPanel({
     ),
   }));
   const [name, setName] = useState(opened.name);
-  const [nameProblem, setNameProblem] = useState<string | null>(null);
+
   const [connectionId, setConnectionId] = useState(
     returned?.connectionId ?? opened.connectionId,
   );
@@ -92,7 +96,18 @@ export function StepPanel({
   const [loginProblem, setLoginProblem] = useState(
     textOfAnswer(returned?.answer ?? null),
   );
-  const headerRef = useRef<HTMLDivElement>(null);
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const onEscape = useRef<(() => void) | null>(null);
+  const [options, setOptions] = useState(false);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  const groups = isComparison(node.input)
+    ? []
+    : shownSettings(node.input, form).filter((s) => s.field.group);
+  const closeOptions = () => {
+    setOptions(false);
+    optionsButton.current?.focus();
+  };
   const contentRef = useRef<HTMLFormElement>(null);
   /** Counts the tries to save. An answer to an older one comes too late. */
   const tries = useRef(0);
@@ -114,9 +129,8 @@ export function StepPanel({
     hidden: table ? { ...hidden, [table.seen]: null } : hidden,
   });
   const hasChanges =
-    nameProblem !== null ||
     JSON.stringify([name, connectionId, typed(form)]) !==
-      JSON.stringify([opened.name, opened.connectionId, typed(opened.form)]);
+    JSON.stringify([opened.name, opened.connectionId, typed(opened.form)]);
 
   /** The form as it is now, also for what was started before. */
   const latest = useRef(form);
@@ -162,8 +176,15 @@ export function StepPanel({
 
   const refuse = (found: FormProblem[]) => {
     setProblems(found);
+    const inOptions = found.some((problem) =>
+      groups.some(
+        ({ name }) =>
+          problem.setting === name || problem.setting?.startsWith(name + "."),
+      ),
+    );
+    setOptions(inOptions);
     requestAnimationFrame(() =>
-      contentRef.current
+      (inOptions ? host : contentRef.current)
         ?.querySelector('[data-slot="form-message"]')
         ?.scrollIntoView({ block: "center" }),
     );
@@ -220,6 +241,7 @@ export function StepPanel({
         </p>
       ) : null}
       <Account
+        header={header}
         account={account}
         onLogIn={() => (hasChanges ? setLeavingFor("app") : void logIn())}
       />
@@ -231,10 +253,6 @@ export function StepPanel({
     // The dialogs inside are not inside this form on the page, but React still
     // tells it about them.
     if (event.target !== event.currentTarget || isSaving) return;
-    if (nameProblem) {
-      headerRef.current?.querySelector("input")?.focus();
-      return;
-    }
     const found = problemsInForm(node.input, form);
     if (found.length > 0) return refuse(found);
 
@@ -280,75 +298,176 @@ export function StepPanel({
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent
-        className="max-h-[85vh]"
+        showCloseButton={false}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          contentRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+        }}
+        className="step-frame"
+        onPointerDownOutside={(event) => {
+          if (onEscape.current || options) {
+            event.preventDefault();
+            (onEscape.current ?? closeOptions)();
+          }
+        }}
         onEscapeKeyDown={(event) => {
-          // There it ends only the renaming. The dialog hears the key first.
-          if (isTitleInput(event.target)) event.preventDefault();
+          if (onEscape.current || options) {
+            event.preventDefault();
+            (onEscape.current ?? closeOptions)();
+          }
         }}
       >
-        <DialogHeader ref={headerRef} inert={isSaving}>
-          <StepTitle
-            name={name}
-            usedNames={usedNames}
-            onRename={setName}
-            problem={nameProblem}
-            onProblem={setNameProblem}
-          />
-          <DialogDescription>{node.input.description}</DialogDescription>
-        </DialogHeader>
-        <PanelProvider
-          workflowId={workflowId}
-          earlierSteps={earlierSteps}
-          problems={sorted}
-          account={account}
-        >
-          <form
-            ref={contentRef}
-            onSubmit={save}
-            noValidate
-            inert={isSaving}
-            // Nothing in it may make the whole panel scroll sideways.
-            className="mt-4 min-w-0 space-y-8"
-          >
-            {node.connection?.optional ? null : accountPart}
-            {account?.hidesSettings ? null : (
-              <>
-                <TriggerPart
-                  start={node.start}
-                  workflowId={workflowId}
-                  stepId={step.id}
-                />
-                <SheetProvider
-                  node={node}
-                  form={form}
-                  onChange={changeBySheet}
-                  readingRef={reading}
+        <div className="step-head flex items-center gap-3 border-b">
+          <DialogTitle className="sr-only">{name}</DialogTitle>
+          <DialogDescription className="sr-only">{node.name}</DialogDescription>
+          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary/10 text-primary">
+            <StepIcon node={node} className="size-6" />
+          </span>
+          <div inert={isSaving} className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <h2 className="wrap-anywhere font-bold text-lg leading-tight">
+                {node.name}
+              </h2>
+              <Help
+                text={node.input.description || node.description}
+                id="node-info"
+                alwaysFloat
+              >
+                <button
+                  type="button"
+                  aria-label="About this node"
+                  aria-describedby="node-info"
+                  className="grid size-6 place-items-center rounded text-muted-foreground hover:text-primary"
                 >
-                  <SettingsForm
-                    schema={node.input}
-                    form={form}
-                    onChange={changeByPerson}
+                  <Info className="size-4" />
+                </button>
+              </Help>
+            </div>
+            <StepTitle name={name} usedNames={usedNames} onRename={setName} />
+          </div>
+          <div
+            className="step-account empty:hidden"
+            inert={isSaving}
+            ref={setHeader}
+          />
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Close"
+            onClick={close}
+          >
+            <X />
+          </Button>
+        </div>
+        <SideContext value={{ host, onEscape }}>
+          <PanelProvider
+            neverFilled={node.neverFilled}
+            workflowId={workflowId}
+            earlierSteps={earlierSteps}
+            problems={sorted}
+            account={account}
+          >
+            <form
+              ref={contentRef}
+              onSubmit={save}
+              noValidate
+              inert={isSaving}
+              // Nothing in it may make the whole panel scroll sideways.
+              className="step-body themed-scrollbar min-h-0 min-w-0 space-y-5 overflow-y-auto"
+              id="step-settings"
+            >
+              {node.connection?.optional ? null : accountPart}
+              {account?.hidesSettings ? null : (
+                <>
+                  <TriggerPart
+                    start={node.start}
+                    workflowId={workflowId}
+                    stepId={step.id}
                   />
-                </SheetProvider>
-                {node.start === "schedule" ? (
-                  <NextRuns schema={node.input} form={form} />
-                ) : null}
-                {node.connection?.optional ? accountPart : null}
-                <Messages messages={sorted.get(null) ?? []} />
-                {failure ? (
-                  <p role="alert" className="text-destructive text-sm">
-                    {failure}
-                  </p>
-                ) : null}
-                <DialogFooter className="mt-4">
-                  <Button type="submit" disabled={isSaving}>
-                    Save
-                  </Button>
-                </DialogFooter>
-              </>
-            )}
-          </form>
-        </PanelProvider>
+                  <SheetProvider
+                    node={node}
+                    form={form}
+                    onChange={changeBySheet}
+                    readingRef={reading}
+                  >
+                    <SettingsForm
+                      schema={node.input}
+                      form={form}
+                      onChange={changeByPerson}
+                    />
+                  </SheetProvider>
+                  {node.start === "schedule" ? (
+                    <NextRuns schema={node.input} form={form} />
+                  ) : null}
+                  {node.connection?.optional ? accountPart : null}
+                  <Messages messages={sorted.get(null) ?? []} />
+                  {failure ? (
+                    <p role="alert" className="text-destructive text-sm">
+                      {failure}
+                    </p>
+                  ) : null}
+
+                  {options && groups.length > 0 ? (
+                    <SidePanel title="Options" onClose={closeOptions}>
+                      <div className="themed-scrollbar space-y-5 overflow-y-auto p-5">
+                        <SettingsForm
+                          schema={node.input}
+                          form={form}
+                          onChange={changeByPerson}
+                          optionsOnly
+                        />
+                      </div>
+                    </SidePanel>
+                  ) : null}
+                </>
+              )}
+            </form>
+            <div className="step-foot flex shrink-0 items-center gap-2 border-t">
+              {!account?.hidesSettings && groups.length > 0 ? (
+                <Button
+                  ref={optionsButton}
+                  type="button"
+                  variant="outline"
+                  aria-pressed={options}
+                  disabled={isSaving}
+                  onClick={() => (options ? closeOptions() : setOptions(true))}
+                >
+                  <SlidersHorizontal /> Options
+                  {groups.some((s) => isChanged(s, form.values[s.name])) ? (
+                    <span
+                      className="size-1.5 rounded-full bg-primary"
+                      title="Changed"
+                    />
+                  ) : null}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                className="ml-auto text-muted-foreground"
+                onClick={close}
+              >
+                Cancel
+              </Button>
+              {account?.hidesSettings ? null : (
+                <Button
+                  form="step-settings"
+                  type="submit"
+                  disabled={isSaving}
+                  className="min-w-20"
+                >
+                  Save
+                </Button>
+              )}
+            </div>
+            <div
+              inert={isSaving}
+              ref={setHost}
+              className="step-sides empty:hidden"
+            />
+          </PanelProvider>
+        </SideContext>
         <AlertDialog
           open={leavingFor !== null}
           onOpenChange={(open) => !open && setLeavingFor(null)}

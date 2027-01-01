@@ -1,9 +1,9 @@
 "use client";
 
-import { Loader2Icon } from "lucide-react";
+import { CircleAlert, Loader2Icon } from "lucide-react";
 import { type KeyboardEvent, useId, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../../components/ui/button";
-import { Label } from "../../components/ui/label";
 import {
   Select,
   SelectContent,
@@ -30,9 +30,11 @@ const NEW = "new";
  */
 export function Account({
   account,
+  header,
   onLogIn,
 }: {
   account: AccountState;
+  header: HTMLElement | null;
   /** Leaves for the app's own login page. */
   onLogIn: () => void;
 }) {
@@ -52,7 +54,7 @@ export function Account({
   const isGone = connectionId !== null && account.chosen === null;
   const isFirst = answer.saved.length === 0 && !need.optional;
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 empty:hidden">
       {isGone && isFirst ? <Gone /> : null}
       {isFirst ? (
         <NewLogin choice={answer} account={account} onLogIn={onLogIn} />
@@ -61,6 +63,7 @@ export function Account({
           choice={answer}
           account={account}
           isGone={isGone}
+          header={header}
           onLogIn={onLogIn}
         />
       )}
@@ -79,11 +82,13 @@ function Choice({
   choice,
   account,
   isGone,
+  header,
   onLogIn,
 }: {
   choice: LoginChoice;
   account: AccountState;
   isGone: boolean;
+  header: HTMLElement | null;
   onLogIn: () => void;
 }) {
   const id = useId();
@@ -99,40 +104,60 @@ function Choice({
     choose(value === NONE ? null : value);
   };
 
+  const pill = saved.length > 0 && header;
+  const address = chosen?.accountName || chosen?.name;
+  const menu = (
+    <Select value={isAdding ? NEW : (chosen?.id ?? none)} onValueChange={pick}>
+      <SelectTrigger
+        id={id}
+        aria-label={need.optional ? "Login" : "Account"}
+        className={pill ? "account-pill max-w-full" : "w-full"}
+        aria-invalid={isGone}
+        aria-describedby={isGone ? `${id}-gone` : undefined}
+      >
+        {pill && address && !isAdding ? (
+          <>
+            <span
+              aria-hidden
+              className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-500/10 font-semibold text-emerald-700 text-xs dark:text-emerald-300"
+            >
+              <span
+                data-initial={address.charAt(0).toUpperCase()}
+                className="before:content-[attr(data-initial)]"
+              />
+            </span>
+            <span className="min-w-0 wrap-anywhere">{address}</span>
+          </>
+        ) : (
+          <SelectValue placeholder="Choose an account" />
+        )}
+      </SelectTrigger>
+      <SelectContent>
+        {need.optional ? <SelectItem value={NONE}>No login</SelectItem> : null}
+        {saved.map((login) => (
+          <SelectItem key={login.id} value={login.id}>
+            {titleOf(login)}
+          </SelectItem>
+        ))}
+        {!isApp || login.isAvailable ? (
+          <SelectItem value={NEW}>
+            {need.optional ? "New login…" : "Use another…"}
+          </SelectItem>
+        ) : null}
+      </SelectContent>
+    </Select>
+  );
   return (
     <>
-      <div className="grid gap-2">
-        <Label htmlFor={id}>{need.optional ? "Login" : "Account"}</Label>
-        <Select
-          value={isAdding ? NEW : (chosen?.id ?? none)}
-          onValueChange={pick}
-        >
-          <SelectTrigger
-            id={id}
-            className="w-full"
-            aria-invalid={isGone}
-            aria-describedby={isGone ? `${id}-gone` : undefined}
-          >
-            <SelectValue placeholder="Choose an account" />
-          </SelectTrigger>
-          <SelectContent>
-            {need.optional ? (
-              <SelectItem value={NONE}>No login</SelectItem>
-            ) : null}
-            {saved.map((login) => (
-              <SelectItem key={login.id} value={login.id}>
-                {titleOf(login)}
-              </SelectItem>
-            ))}
-            {!isApp || login.isAvailable ? (
-              <SelectItem value={NEW}>
-                {need.optional ? "New login…" : "Use another…"}
-              </SelectItem>
-            ) : null}
-          </SelectContent>
-        </Select>
-        {isGone ? <Gone id={`${id}-gone`} /> : null}
-      </div>
+      {pill ? (
+        createPortal(menu, pill)
+      ) : (
+        <div className="grid gap-2">
+          <span className="text-muted-foreground text-sm">Login</span>
+          {menu}
+        </div>
+      )}
+      {isGone ? <Gone id={`${id}-gone`} /> : null}
       {isAdding ? (
         <NewKey
           login={login}
@@ -198,13 +223,19 @@ function Repair({
   if (!chosen.isRefused && missing.length === 0) return null;
   const isKey = login.kind === "key";
   return (
-    <div className="space-y-3 rounded-md border border-destructive/50 p-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
       {chosen.isRefused ? (
-        <p>
-          {isKey
-            ? "This login was not accepted the last time. The key may be wrong or expired."
-            : `${login.name} no longer accepts this login.`}
-        </p>
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <CircleAlert className="size-4 shrink-0 text-destructive" />
+          <div className="wrap-anywhere">
+            <strong>{login.name} account disconnected</strong>
+            <p className="text-muted-foreground">
+              {isKey
+                ? "This login was not accepted the last time. The key may be wrong or expired."
+                : `${login.name} no longer accepts this login.`}
+            </p>
+          </div>
+        </div>
       ) : (
         <>
           <p>This step needs more than you have allowed:</p>
@@ -230,11 +261,7 @@ function Repair({
           disabled={!login.isAvailable}
           onClick={() => (isKey ? setIsReplacing(true) : onLogIn())}
         >
-          {isKey
-            ? "Replace the key"
-            : chosen.isRefused
-              ? "Connect again"
-              : "Allow"}
+          {isKey ? "Replace the key" : chosen.isRefused ? "Reconnect" : "Allow"}
         </Button>
       )}
     </div>

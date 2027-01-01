@@ -65,9 +65,9 @@ async function changeStep(
   // Its name is the name of the step, which this may change.
   const panel = page.locator('[data-slot="dialog-content"]');
   if (change.name) {
-    await panel.getByTitle("Click to rename").click();
-    await panel.getByLabel("Node name").fill(change.name);
-    await panel.getByLabel("Node name").press("Enter");
+    await panel.getByRole("button", { name: "Rename step" }).click();
+    await page.getByLabel("Step name", { exact: true }).fill(change.name);
+    await page.getByLabel("Step name", { exact: true }).press("Enter");
   }
   if (change.text) {
     await panel.getByLabel("Text", { exact: true }).fill(change.text);

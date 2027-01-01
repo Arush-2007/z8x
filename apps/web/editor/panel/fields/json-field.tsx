@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Label } from "../../../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
 import { inMode, type JsonValue, withText } from "../form";
-import { VariableTextarea } from "../picker/variable-input";
+import { JsonText } from "../picker/variable-input";
 import type { FieldProps } from "./field-props";
 import { Rows } from "./rows-field";
 
@@ -61,7 +61,7 @@ export function JsonField({
           onChange={(rows) => change({ ...value, rows })}
         />
       ) : (
-        <VariableTextarea
+        <JsonText
           {...control}
           placeholder={field.placeholder}
           className="min-h-[120px] font-mono text-sm"

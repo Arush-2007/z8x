@@ -24,6 +24,8 @@ export const people = [
   "bruno",
   "canvas",
   "carla",
+  "chip-edit",
+  "side-edit",
   "cases",
   "chitra",
   "closed",

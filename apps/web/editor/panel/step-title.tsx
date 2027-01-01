@@ -1,109 +1,134 @@
 "use client";
 
 import { cleanStepName } from "@z8x/core/references";
-import { useEffect, useRef, useState } from "react";
-import { DialogTitle } from "../../components/ui/dialog";
+import { Pencil } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { LongText } from "../../components/long-text";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { Label } from "../../components/ui/label";
 
-const TITLE_INPUT = "step-title-input";
-
-export const isTitleInput = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement && target.dataset.slot === TITLE_INPUT;
-
-/**
- * The step's name, as the title of the panel. Clicking it renames the step.
- * References hold the step's id, so a new name changes nothing else.
- */
 export function StepTitle({
   name,
   usedNames,
   onRename,
-  problem,
-  onProblem: setProblem,
 }: {
   name: string;
   usedNames: string[];
   onRename: (name: string) => void;
-  /** Why the typed name was refused. While there is one, nothing is saved. */
-  problem: string | null;
-  onProblem: (problem: string | null) => void;
 }) {
-  // Null while nobody is renaming. It starts empty, so there is nothing to clear.
-  const [typed, setTyped] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const isEditing = typed !== null;
-
-  useEffect(() => {
-    if (isEditing) inputRef.current?.focus();
-  }, [isEditing]);
-
-  const stop = () => {
-    setTyped(null);
-    setProblem(null);
-  };
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState(name);
+  const [problem, setProblem] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const id = useId();
   const finish = () => {
-    const wanted = (typed ?? "").trim();
-    if (wanted === "") return stop();
-    const cleaned = cleanStepName(wanted);
-    if (cleaned === "") {
-      return setProblem(
-        "A name can have the letters A to Z, digits and _. Other letters cannot be used.",
+    const cleaned = cleanStepName(typed.trim());
+    if (
+      typed.trim() &&
+      (!cleaned || (cleaned !== name && usedNames.includes(cleaned)))
+    ) {
+      setProblem(
+        !cleaned
+          ? "A name can have the letters A to Z, digits and _. Other letters cannot be used."
+          : "You can't name two nodes the same",
       );
+      input.current?.focus();
+      return;
     }
-    if (cleaned !== name) {
-      if (usedNames.includes(cleaned)) {
-        return setProblem("You can't name two nodes the same");
-      }
-      onRename(cleaned);
-    }
-    stop();
+    if (cleaned) onRename(cleaned);
+    setOpen(false);
   };
-
-  if (!isEditing) {
-    return (
-      <DialogTitle asChild>
-        <button
-          type="button"
-          onClick={() => setTyped("")}
-          title="Click to rename"
-          className="mx-auto cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted/60"
-        >
-          {name}
-        </button>
-      </DialogTitle>
-    );
-  }
   return (
-    <>
-      <DialogTitle className="sr-only">{name}</DialogTitle>
-      <Input
-        ref={inputRef}
-        value={typed}
-        onChange={(event) => {
-          setTyped(event.target.value);
+    <div className="flex items-center gap-1 text-muted-foreground text-sm">
+      <LongText label="Step name">{name}</LongText>
+      <Dialog
+        open={open}
+        onOpenChange={(show) => {
+          setOpen(show);
+          setTyped(name);
           setProblem(null);
         }}
-        onBlur={finish}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            finish();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            stop();
-          }
-        }}
-        className="mx-auto h-8 w-auto min-w-[8rem] max-w-full text-center font-semibold text-lg"
-        data-slot={TITLE_INPUT}
-        aria-label="Node name"
-        aria-invalid={problem !== null}
-        placeholder={name}
-      />
-      {problem ? (
-        <p role="alert" className="text-destructive text-sm">
-          {problem}
-        </p>
-      ) : null}
-    </>
+      >
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            aria-label="Rename step"
+            title="Rename step"
+          >
+            <Pencil className="size-3.5" />
+          </Button>
+        </DialogTrigger>
+        <DialogContent
+          showCloseButton={false}
+          className="step-rename rounded-2xl border-border bg-card sm:max-w-[426px]"
+          aria-describedby={undefined}
+        >
+          <DialogTitle>Rename step</DialogTitle>
+          <form
+            className="space-y-5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              finish();
+            }}
+          >
+            <div className="space-y-2">
+              <Label htmlFor={id}>Step name</Label>
+              <Input
+                ref={input}
+                id={id}
+                value={typed}
+                onChange={(event) => {
+                  setTyped(event.target.value);
+                  setProblem(null);
+                }}
+                aria-invalid={!!problem}
+                aria-describedby={problem ? id + "-error" : undefined}
+              />
+              {problem ? (
+                <p
+                  role="alert"
+                  id={id + "-error"}
+                  className="text-destructive text-sm"
+                >
+                  {problem}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex justify-end gap-3">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" className="min-w-22">
+                Done
+              </Button>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="absolute top-3 right-3"
+              aria-label="Close"
+              onClick={() => setOpen(false)}
+            >
+              ×
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

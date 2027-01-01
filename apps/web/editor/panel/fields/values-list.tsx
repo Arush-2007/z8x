@@ -45,7 +45,6 @@ export function ValuesList({
           <div className="min-w-0 flex-1">
             <VariableInput
               aria-label={`Value of ${row.name}`}
-              className="h-8 font-mono text-xs md:text-xs"
               value={row.value}
               onChange={(value) =>
                 onChange(

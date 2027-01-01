@@ -3,7 +3,7 @@ import type { Database } from "@z8x/adapters/postgres";
 import { postgresTableStore } from "@z8x/adapters/postgres/tables";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import { googleChoice, LEADS, playGoogle } from "./google-page";
-import { pickerOf, save } from "./panels";
+import { expectText, pickerOf, save } from "./panels";
 import { addWorkflow, draftOf, expect, test } from "./setup";
 
 /** A form, two branches that come together again, and a step after them. */
@@ -66,11 +66,11 @@ test("the picker offers the steps that run before this one", async ({
   );
   await page.goto(path);
   const offered = () =>
-    pickerOf(page).getByRole("listitem").locator("span.text-foreground");
+    pickerOf(page).getByRole("listitem").locator("span.step-source");
 
   // Not the other branch, which never runs together with this one.
   let panel = await open(page, "FORMAT_TEXT_1");
-  await textOf(panel).click();
+  await panel.getByRole("button", { name: "Select field" }).click();
   await expect(offered()).toHaveText(["GOOGLE_FORM_1", "CONDITION_1"]);
   await page.keyboard.press("Escape");
   await panel.getByRole("button", { name: "Close", exact: true }).click();
@@ -78,6 +78,7 @@ test("the picker offers the steps that run before this one", async ({
 
   panel = await open(page, "FORMAT_TEXT_3");
   await textOf(panel).fill("");
+  await panel.getByRole("button", { name: "Select field" }).click();
   await expect(offered()).toHaveText([
     "GOOGLE_FORM_1",
     "CONDITION_1",
@@ -120,21 +121,21 @@ test("a new name shows in every panel, and undo takes it back", async ({
   );
   await page.goto(path);
   const panel = await open(page, "FORMAT_TEXT_1");
-  await panel.getByTitle("Click to rename").click();
-  await panel.getByLabel("Node name").fill("WELCOME");
-  await panel.getByLabel("Node name").press("Enter");
+  await panel.getByRole("button", { name: "Rename step" }).click();
+  await page.getByLabel("Step name", { exact: true }).fill("WELCOME");
+  await page.getByLabel("Step name", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(step(page, "WELCOME")).toBeVisible();
 
   const last = await open(page, "FORMAT_TEXT_3");
-  await expect(textOf(last)).toHaveValue("@<WELCOME.text>@");
+  await expectText(textOf(last), "@<WELCOME.text>@");
   // Nothing was changed, so closing does not ask.
   await last.getByRole("button", { name: "Close", exact: true }).click();
   await expect(last).toBeHidden();
   await page.keyboard.press("Control+z");
   await expect(step(page, "FORMAT_TEXT_1")).toBeVisible();
   await open(page, "FORMAT_TEXT_3");
-  await expect(textOf(last)).toHaveValue("@<FORMAT_TEXT_1.text>@");
+  await expectText(textOf(last), "@<FORMAT_TEXT_1.text>@");
   expect(await settingsIn(database, workflowId, "last")).toEqual({
     text: "@<yes.text>@",
   });

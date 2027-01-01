@@ -38,8 +38,12 @@ const input = z
       .meta(
         shown({
           title: "Model",
-          description: `Fast and cheap is enough for sorting, short answers and finding details in a text (${modelNames("fast")}). Better writing can cost 20 times as much (${modelNames("better")}). Your account decides which one is used.`,
+          description: "Your account decides which model is used.",
           field: {
+            helps: {
+              fast: `For sorting, short answers and finding details in a text (${modelNames("fast")}).`,
+              better: `Better writing can cost 20 times as much (${modelNames("better")}).`,
+            },
             kind: "choice",
             names: { fast: "Fast and cheap", better: "Better writing" },
           },

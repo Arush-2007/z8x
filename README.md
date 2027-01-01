@@ -4,7 +4,13 @@ z8x is a workflow automation platform. A workflow starts when something happens,
 
 Each published workflow is a version that never changes. Each run is a row in Postgres, and its results are saved around every outside action, so a crash continues the run instead of repeating it.
 
-Built by Arav Jain, with help from Claude.
+Built by Arav Jain, with help from Claude and Codex.
+
+## Edit a step
+
+Open a step and use the pencil to rename it. Choose **+ Field** or type `@<` to search earlier steps. The purple chips show the step and field names. Copying a chip gives its reference as text. A red chip means the step or field could not be found.
+
+**Options** opens extra settings. The three dots beside a comparison open its options. **Escape** closes the innermost panel first. **Save** applies the whole step, including its options. **Cancel** lets you discard changes.
 
 ## Start it on a new computer
 
