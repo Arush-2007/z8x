@@ -125,7 +125,7 @@ export class FakeGoogle {
       : ({
           "": holds(request.query, "conditionalFormats")
             ? "rules"
-            : holds(request.query, "tables")
+            : holds(request.query, "tables.range")
               ? "table"
               : "tabs",
           "/values:batchGetByDataFilter": "read",
@@ -178,7 +178,7 @@ export class FakeGoogle {
     if (what === "tabs") {
       return ok({
         properties: { title: this.names.get(id) ?? "Our leads" },
-        sheets: tabs.map(({ sheetId, title, sheetType, ...grid }) => ({
+        sheets: tabs.map(({ sheetId, title, sheetType, tables, ...grid }) => ({
           properties: {
             sheetId,
             title,
@@ -188,6 +188,7 @@ export class FakeGoogle {
               columnCount: grid.columnCount,
             },
           },
+          ...(tables.length > 0 && { tables }),
         })),
       });
     }
@@ -530,7 +531,7 @@ const CHANGES: Record<string, Change> = {
     return {};
   },
   updateTable(tabs, { table, fields }) {
-    if (fields !== "columnProperties") {
+    if (!["columnProperties", "range"].includes(fields)) {
       throw new Error(`It would also change ${fields}`);
     }
     for (const { tables } of tabs.values()) {
@@ -538,7 +539,8 @@ const CHANGES: Record<string, Change> = {
         (one) => (one as JsonObject).tableId === table.tableId,
       );
       if (at === -1) continue;
-      for (const { columnType, dataValidationRule } of table.columnProperties) {
+      for (const one of table.columnProperties ?? []) {
+        const { columnType, dataValidationRule } = one;
         if ((columnType === "DROPDOWN") !== Boolean(dataValidationRule)) {
           return { refused: "updateTable: Only a dropdown has a rule" };
         }
