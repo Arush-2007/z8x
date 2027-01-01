@@ -186,7 +186,7 @@ export interface ShowWhen {
 /** What `.meta()` holds for a setting, or for a field of the output. */
 export type Shown = {
   title: string;
-  /** The help text below it. */
+  /** Its help text, which shows in a small box beside it. */
   description?: string;
   /** Every setting has one. A field of the output has none. */
   field?: Field;

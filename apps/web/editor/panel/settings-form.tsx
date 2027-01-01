@@ -37,7 +37,7 @@ import {
   settingsOf,
   shownSettings,
 } from "./form";
-import { Help } from "./help";
+import { Help, HelpButton } from "./help";
 import { ListField, RowMatchField } from "./lists";
 import { Messages } from "./message";
 import { usePanel, useProblems } from "./panel-context";
@@ -475,6 +475,7 @@ function SettingField({
         {title}
       </Label>
     );
+  const name = title ?? setting.name;
   const field = (
     <Field
       setting={setting}
@@ -504,7 +505,14 @@ function SettingField({
         isProgram(kind) && "gap-4",
       )}
     >
-      {label}
+      <div className="setting-label">
+        {label}
+        <HelpButton
+          name={name}
+          title={label ? undefined : name}
+          text={withOptions(help, setting)}
+        />
+      </div>
       {field}
       {note ? <p className="step-note">{note}</p> : null}
       {warnings.map((text) => (
@@ -516,4 +524,16 @@ function SettingField({
       <Messages id={`${id}-messages`} messages={shownBelow} />
     </Help>
   );
+}
+
+/** On a touch screen, the help text of a choice also explains its options. */
+function withOptions(
+  help: string | undefined,
+  { field }: Setting,
+): string | undefined {
+  if (field.kind !== "choice") return help;
+  const options = Object.entries(field.helps ?? {}).map(
+    ([option, text]) => `${field.names[option] ?? option}: ${text}`,
+  );
+  return [help, ...options].filter(Boolean).join("\n\n");
 }

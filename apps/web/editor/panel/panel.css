@@ -48,6 +48,10 @@
 .step-body:empty {
   padding: 0;
 }
+/* The account stands in the header when there is nothing to say about it. */
+.step-body > div:empty {
+  display: none;
+}
 .step-frame
   :is(.step-head, .step-foot, .step-side)
   button[aria-label^="Close"] {
@@ -112,16 +116,24 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
-.step-toggle :is(.step-help, [data-slot="form-message"]) {
+.step-toggle [data-slot="form-message"] {
   grid-column: 1 / -1;
 }
 .step-toggle [role="switch"] {
   grid-area: 1 / 2;
 }
-.setting > label {
+.setting-label {
+  display: flex;
+  align-items: center;
+}
+.setting-label:empty,
+.setting-label:has(> .sr-only:only-child) {
+  display: contents;
+}
+.setting-label > label {
   line-height: 1.45;
 }
-.step-frame .step-toggle > label {
+.step-frame .step-toggle > .setting-label > label {
   font-size: 14px;
   color: var(--foreground);
   line-height: 1.5;
@@ -385,11 +397,10 @@
   .step-side {
     width: 100%;
   }
-  .step-help {
-    grid-row: 2;
-  }
-  .question-fields .step-help {
-    grid-row: auto;
+}
+@media (max-width: 499px), (hover: none) {
+  .question-fields .setting-label:has(> .sr-only) {
+    display: flex;
   }
   .question-fields label.sr-only {
     position: static;

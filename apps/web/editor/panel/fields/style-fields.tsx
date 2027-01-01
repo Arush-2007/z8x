@@ -18,7 +18,7 @@ import {
   PopoverTrigger,
 } from "../../../components/ui/popover";
 import type { FormValue, Setting } from "../form";
-import { Help } from "../help";
+import { Help, HelpButton } from "../help";
 import { isColour } from "../summary";
 import type { FieldProps } from "./field-props";
 
@@ -40,21 +40,22 @@ export function StyleBar({
   values: Record<string, FormValue>;
   onChange: (name: string, isOn: boolean) => void;
 }) {
+  const about = settings.flatMap(({ schema: { title, description } }) =>
+    description ? `${title}: ${description}` : [],
+  );
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-2 font-semibold text-sm">Style</legend>
+      <legend className="mb-2 flex items-center font-semibold text-sm">
+        Style
+        <HelpButton name="Style" text={about.join("\n\n")} />
+      </legend>
       <div className="style-bar">
         {settings.map(({ name, schema, field }) => {
           if (field.kind !== "text-style") return null;
           const Icon = ICONS[field.style];
           const isOn = values[name] === true;
           return (
-            <Help
-              key={name}
-              id={`style-${name}`}
-              text={schema.description}
-              isAlwaysInBox
-            >
+            <Help key={name} id={`style-${name}`} text={schema.description}>
               <button
                 type="button"
                 aria-label={schema.title}

@@ -32,7 +32,7 @@ import {
   type Setting,
   settingsOf,
 } from "./form";
-import { Help } from "./help";
+import { Help, HelpButton } from "./help";
 import { Messages } from "./message";
 import { usePanel, useProblems } from "./panel-context";
 import { SidePanel, useSide } from "./side-panel";
@@ -111,7 +111,13 @@ export function ListField({
         <>
           <div className="flex items-center justify-between gap-3">
             <Help id={`${control.id}-about`} text={schema.description}>
-              <h3 className="font-semibold">{schema.title}</h3>
+              <div className="setting-label">
+                <h3 className="font-semibold">{schema.title}</h3>
+                <HelpButton
+                  name={schema.title ?? itemName}
+                  text={schema.description}
+                />
+              </div>
             </Help>
             {add}
           </div>

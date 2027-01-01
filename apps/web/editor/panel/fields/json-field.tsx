@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Label } from "../../../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
 import { inMode, type JsonValue, withText } from "../form";
-import { Help } from "../help";
+import { Help, HelpButton } from "../help";
 import { JsonText } from "../picker/variable-input";
 import type { FieldProps } from "./field-props";
 import { Rows } from "./rows-field";
@@ -51,6 +51,9 @@ export function JsonField({
         <Label className="flex items-center gap-2 font-normal">
           <RadioGroupItem value="text" /> Text
         </Label>
+        {mode === "text" && !isData ? (
+          <HelpButton name="writing it as text" text={AS_TEXT} />
+        ) : null}
       </RadioGroup>
       {refusal ? (
         <p role="alert" className="text-destructive text-sm">

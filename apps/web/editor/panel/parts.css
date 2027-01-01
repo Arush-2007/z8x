@@ -4,12 +4,12 @@
   padding-top: 0;
 }
 /* What a group of settings is about, such as “Match all conditions”. */
-.setting:is(.kind-row-match, .kind-list) > label {
+.setting:is(.kind-row-match, .kind-list) > .setting-label > label {
   font-size: 15px;
   font-weight: 600;
   color: var(--foreground);
 }
-.setting > label[data-error="true"] {
+.setting-label > label[data-error="true"] {
   color: var(--destructive);
 }
 .step-note {
@@ -39,19 +39,17 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
 }
-.step-frame .step-inline > label {
+.step-frame .step-inline > .setting-label > label {
   color: var(--foreground);
   font-size: 14px;
 }
-.step-side .setting:is(.kind-row-match, .kind-list) > label {
+.step-side .setting:is(.kind-row-match, .kind-list) > .setting-label > label {
   font-size: 14px;
 }
-.step-inline > :not(label, .step-help:not(.sr-only)) {
+.step-inline > :not(.setting-label) {
   grid-column: 2;
 }
-.step-frame
-  .step-inline
-  > :is(.step-warning, .step-note, .step-help, [id$="-messages"]) {
+.step-frame .step-inline > :is(.step-warning, .step-note, [id$="-messages"]) {
   grid-column: 1 / -1;
 }
 .step-frame .step-inline.kind-stepper {
@@ -416,7 +414,7 @@
   .step-frame .step-inline:not(.kind-stepper) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .step-frame .step-inline > :not(label) {
+  .step-frame .step-inline > :not(.setting-label) {
     grid-column: 1;
   }
   .sheet-column {
