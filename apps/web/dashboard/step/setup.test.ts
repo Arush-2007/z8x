@@ -73,6 +73,13 @@ test("questions are sentences", () => {
   );
 });
 
+test("the columns have the title that the panel gives them", () => {
+  const values = { Status: "Paid" };
+  const titled = (action: string) => setup("google-sheets", { action, values });
+  expect(titled("add")).toHaveProperty("Match the columns", "Status: Paid");
+  expect(titled("update")).toHaveProperty("Columns to update", "Status: Paid");
+});
+
 test("each entry of a list says what is set in it", () => {
   const columnFormats: JsonObject[] = [
     { column: "Price", type: "currency", bold: true },
@@ -81,7 +88,7 @@ test("each entry of a list says what is set in it", () => {
   expect(
     setup("google-sheets", { action: "format", columnFormats }),
   ).toMatchObject({
-    Action: "Format sheet",
+    Action: "Format Sheet",
     "Format columns":
       "Column: Price, Type: Currency, Show as: Rupees, Bold: Yes\nColumn: Status, Type: Text",
   });
@@ -106,12 +113,12 @@ test("what a choice hides is left out, and so is what is empty", () => {
   ];
   const kept = { position: "under-group", groupConditions };
   expect(setup("google-sheets", { action: "add", ...kept })).toHaveProperty(
-    "Group",
+    "Match all conditions",
   );
   expect(setup("google-sheets", { action: "find", ...kept })).toEqual({
-    Action: "Find rows",
+    Action: "Find Rows",
     "Heading row": "1",
-    "If several match": "All",
+    "If several rows match": "Return all rows",
   });
 });
 

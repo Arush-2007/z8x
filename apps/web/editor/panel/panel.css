@@ -25,7 +25,6 @@
   padding: 0;
 }
 .step-frame,
-.column-frame,
 .step-rename {
   --pad: 23px;
   --input: var(--step-outline);
@@ -59,7 +58,12 @@
   border-radius: 8px;
   padding-inline: 18px;
 }
-.step-frame :is([data-slot="input"], [data-slot="select-trigger"]),
+.step-frame
+  :is(
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    .kind-google-sheet > div > button
+  ),
 .step-rename input,
 .variable-box {
   min-height: 42px;
@@ -127,7 +131,6 @@
   border-top: 1px solid var(--border);
   padding-top: 16px;
 }
-
 .variable-box:has([aria-invalid="true"]) {
   border-color: var(--destructive);
 }
@@ -200,7 +203,6 @@
   color: var(--destructive);
 }
 .step-frame .chip-editor [data-missing="true"] strong,
-.column-frame .chip-editor [data-missing="true"] strong,
 .dark .chip-editor [data-missing="true"] strong {
   color: inherit;
 }
@@ -282,12 +284,28 @@
 .question-fields[data-about-column="true"]:has(> :nth-child(3)) {
   grid-template-columns: 142px 142px minmax(0, 1fr);
 }
+/* In a narrow place, the value has the whole next line to itself. */
 @container (max-width: 520px) {
-  .question-fields:has(> :nth-child(3)),
-  .question-fields[data-about-column="true"]:has(> :nth-child(3)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .question-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .question-line:has(> button) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .question-line:has(> button + button) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  }
+  .question-fields {
+    display: contents;
+  }
+  .question-line > button,
+  .question-fields > * {
+    grid-row: 1;
   }
   .question-fields > :nth-child(3) {
+    grid-row: 2;
     grid-column: 1 / -1;
   }
 }
@@ -329,24 +347,6 @@
     left: calc(50% - 168px);
   }
 }
-@media (min-width: 1140px) {
-  .column-frame:has(.step-side) {
-    left: calc(50% - 168px);
-  }
-}
-@media (max-width: 1139px) {
-  .column-frame .step-side {
-    left: auto;
-    right: 0;
-  }
-  .column-frame .side-shade {
-    position: absolute;
-    inset: 0;
-    background: #16263c52;
-    z-index: 1;
-    border-radius: inherit;
-  }
-}
 @media (max-width: 991px) {
   .step-side {
     left: auto;
@@ -378,6 +378,9 @@
   .step-foot button {
     padding-inline: 11px;
     min-width: 0;
+  }
+  .step-foot svg {
+    display: none;
   }
   .step-side {
     width: 100%;

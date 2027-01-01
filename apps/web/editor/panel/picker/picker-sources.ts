@@ -18,7 +18,9 @@ export interface PickerField {
 export interface PickerSource {
   key: string;
   label: string;
-  /** The name of the node, unless the label says the same. */
+  /** What the step does, such as “Find Rows”, or else the name of the node. */
+  title: string;
+  /** The same, unless the label says it. */
   sublabel?: string;
   /** For its icon. */
   node: NodeDescription;
@@ -49,16 +51,30 @@ export function pickerSources(
       blocked: whyNotReferable(field.path),
     }));
     if (fields.length === 0) return [];
+    const title = actionOf(node.input, step.settings) ?? node.name;
     return {
       key: step.id,
       label: step.name,
-      sublabel: node.name === step.name ? undefined : node.name,
+      title,
+      sublabel: title === step.name ? undefined : title,
       node,
       fields,
       isComplete: given?.[step.id]?.isTooLarge === false,
       note: noteFor(step.id, given),
     };
   });
+}
+
+/** What a step does, for a node that shows this in the title of its panel. */
+function actionOf(
+  { properties = {} }: DescribedSchema,
+  settings: JsonObject,
+): string | undefined {
+  for (const [name, { field }] of Object.entries(properties)) {
+    if (field?.kind === "choice" && field.look === "title") {
+      return field.names[String(settings[name])];
+    }
+  }
 }
 
 function noteFor(
@@ -195,26 +211,14 @@ export function filterSources(
   });
 }
 
-/**
- * The field that fits a name best, for filling in columns by their names. The
- * same name comes first, wherever it is. A name inside another one counts only
- * after that, or “Name” would get “Sender first name” from the trigger.
- */
-export function fieldNamed(
-  sources: PickerSource[],
-  name: string,
-): PickerField | undefined {
-  const wanted = normalized(name);
-  if (wanted === "") return undefined;
-  const fields = sources
-    .flatMap(({ fields }) => fields)
-    .filter(({ blocked }) => blocked === null)
-    .map((field) => ({ field, label: normalized(field.label) }))
-    .filter(({ label }) => label !== "");
-  const found =
-    fields.find(({ label }) => label === wanted) ??
-    fields.find(
-      ({ label }) => label.includes(wanted) || wanted.includes(label),
-    );
-  return found?.field;
-}
+/** Whether two names differ only in capitals, spaces and signs. */
+export const isSameName = (a: string, b: string): boolean =>
+  normalized(a) !== "" && normalized(a) === normalized(b);
+
+/** The fields that hold one value each, and not what stands around others. */
+export const singleFields = ({ fields }: PickerSource): PickerField[] =>
+  fields.filter(
+    ({ path, blocked }) =>
+      blocked === null &&
+      !fields.some((other) => other.path.startsWith(`${path}.`)),
+  );

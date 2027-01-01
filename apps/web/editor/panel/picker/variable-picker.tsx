@@ -179,7 +179,7 @@ export function VariablePicker({
         <SidePanel
           picker
           typing={typing}
-          title={opened?.node.name ?? "Select field"}
+          title={opened?.title ?? "Select field"}
           onBack={openedKey ? () => show(null) : undefined}
           onClose={() => close("button")}
         >
@@ -323,7 +323,7 @@ const SourceRow = ({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block break-words text-sm font-medium text-foreground">
-          {source.node.name}
+          {source.title}
         </span>
         {source.sublabel ? (
           <span className="block break-words text-xs text-muted-foreground step-source">

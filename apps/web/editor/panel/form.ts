@@ -1,5 +1,5 @@
 import type { Json, JsonObject } from "@z8x/core/contracts";
-import type { DescribedSchema, Field } from "@z8x/core/node-format";
+import type { DescribedSchema, Field, ShowWhen } from "@z8x/core/node-format";
 import { asText, withStepIds, withStepNames } from "@z8x/core/references";
 
 /** One line of a name-and-value field. */
@@ -118,6 +118,7 @@ function startValue(
 ): FormValue {
   switch (field.kind) {
     case "yes-no":
+    case "text-style":
       return saved === true;
     case "choice":
       return asText(saved ?? (schema.enum as Json[] | undefined)?.[0]);
@@ -245,6 +246,10 @@ function isRecord(value: unknown): value is JsonObject {
 
 // ----------------------------------------------------------------- Showing
 
+/** Whether another setting has one of these values now. */
+export const holds = ({ setting, values }: ShowWhen, form: Form): boolean =>
+  values.some((wanted) => String(wanted) === String(form.values[setting]));
+
 /** The settings that the others allow to be seen right now. */
 export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
   const settings = settingsOf(schema);
@@ -253,11 +258,7 @@ export function shownSettings(schema: DescribedSchema, form: Form): Setting[] {
     if (!showWhen) return true;
     const other = settings.find(({ name }) => name === showWhen.setting);
     if (!other || asking.includes(other.name)) return true;
-    const value = form.values[other.name];
-    return (
-      isShown(other, [...asking, other.name]) &&
-      showWhen.values.some((wanted) => String(wanted) === String(value))
-    );
+    return isShown(other, [...asking, other.name]) && holds(showWhen, form);
   };
   return settings.filter((setting) => isShown(setting));
 }
@@ -343,7 +344,9 @@ function savedValue(
 ): Json | undefined {
   switch (field.kind) {
     case "yes-no":
+    case "text-style":
       return value === true;
+    case "stepper":
     case "number": {
       const text = toIds(String(value).trim());
       return /^-?(\d+\.?\d*|\.\d+)$/.test(text)

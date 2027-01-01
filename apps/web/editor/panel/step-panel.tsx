@@ -3,7 +3,14 @@
 import type { JsonObject } from "@z8x/core/contracts";
 import type { DraftProblem } from "@z8x/core/references";
 import { Info, SlidersHorizontal, X } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,6 +33,7 @@ import { loginAddress } from "../../credentials/requests";
 import { StepIcon } from "../step-icon";
 import type { StepPanelProps } from "../step-panel-props";
 import "./panel.css";
+import "./parts.css";
 import { Account } from "./account";
 import {
   type Form,
@@ -34,18 +42,28 @@ import {
   placesOf,
   problemsInForm,
   saveForm,
+  shownSettings,
   sortProblems,
 } from "./form";
 import { Help, HelpLayer } from "./help";
+import { Done } from "./lists";
 import { Messages } from "./message";
 import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
 import { inOptions, isChanged, SettingsForm } from "./settings-form";
+import { RowPreview } from "./sheet/row-preview";
 import { SheetProvider } from "./sheet/sheet-context";
-import { tableSettingsOf } from "./sheet/table-settings";
-import { SideContext, SidePanel } from "./side-panel";
+import { seenIn, tableSettingsOf } from "./sheet/table-settings";
+import {
+  cardOf,
+  OPTIONS,
+  SideContext,
+  SidePanel,
+  titleOfCard,
+} from "./side-panel";
 import { StepTitle } from "./step-title";
+import { TitleMenu, titleSettingOf } from "./title-menu";
 import { TriggerPart } from "./trigger";
 import { useAccount } from "./use-account";
 
@@ -101,28 +119,58 @@ export function StepPanel({
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const closePicker = useRef<(() => void) | null>(null);
   const options = inOptions(node.input, form);
-  const isAboutOptions = ({ setting }: FormProblem) =>
-    options.some(
-      ({ name }) => setting === name || setting?.startsWith(`${name}.`),
+  /** The card in which a message is shown, or null if that is the panel itself. */
+  const cardWith = ({ setting }: FormProblem): string | null => {
+    const [name = "", index] = setting?.split(".") ?? [];
+    const found = shownSettings(node.input, form).find(
+      (one) => one.name === name,
     );
-  // A message must never stay out of sight.
-  const [hasOptionsOpen, setHasOptionsOpen] = useState(() =>
-    problems.some(isAboutOptions),
-  );
-  const optionsButton = useRef<HTMLButtonElement>(null);
-  const closeOptions = () => {
-    setHasOptionsOpen(false);
-    optionsButton.current?.focus();
+    if (!found) return null;
+    const { field } = found;
+    if (field.card !== undefined) return cardOf(field.card);
+    if (options.some((one) => one.name === name)) return OPTIONS;
+    return field.kind === "list" && field.inCards && index !== undefined
+      ? `${name}.${index}`
+      : null;
   };
+  const firstCardWith = (found: FormProblem[]): string | null =>
+    found.map(cardWith).find((card) => card !== null) ?? null;
+  // A message must never stay out of sight.
+  const [side, setSide] = useState(() => firstCardWith(problems));
+  const isInOptions =
+    options.length > 0 && (side === OPTIONS || titleOfCard(side) !== null);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  /** What opened the card, which gets the focus back. */
+  const opener = useRef<HTMLElement | null>(null);
+  const open = useCallback((card: string | null) => {
+    if (card === null) {
+      const { current } = opener;
+      (current?.isConnected && !current.closest(".step-side")
+        ? current
+        : optionsButton.current
+      )?.focus();
+    } else if (document.activeElement instanceof HTMLElement) {
+      opener.current = document.activeElement;
+    }
+    setSide(card);
+  }, []);
   /** Closes the card beside the panel, if there is one, instead of the panel. */
   const closeSideFirst = (event: Event) => {
     const closeSide =
-      closePicker.current ?? (hasOptionsOpen ? closeOptions : null);
+      closePicker.current ??
+      (titleOfCard(side) !== null
+        ? () => open(OPTIONS)
+        : side !== null
+          ? () => open(null)
+          : null);
     if (!closeSide) return;
     event.preventDefault();
     closeSide();
   };
-  const side = useMemo(() => ({ host, onEscape: closePicker }), [host]);
+  const sideContext = useMemo(
+    () => ({ host, onEscape: closePicker, opened: side, open }),
+    [host, side, open],
+  );
   const contentRef = useRef<HTMLFormElement>(null);
   /** Counts the tries to save. An answer to an older one comes too late. */
   const tries = useRef(0);
@@ -191,10 +239,10 @@ export function StepPanel({
 
   const refuse = (found: FormProblem[]) => {
     setProblems(found);
-    const isInOptions = found.some(isAboutOptions);
-    setHasOptionsOpen(isInOptions);
+    const card = firstCardWith(found);
+    setSide(card);
     requestAnimationFrame(() =>
-      (isInOptions ? host : contentRef.current)
+      (card === null ? contentRef.current : host)
         ?.querySelector('[data-slot="form-message"]')
         ?.scrollIntoView({ block: "center" }),
     );
@@ -305,6 +353,11 @@ export function StepPanel({
     onClose();
   };
 
+  const titleSetting = titleSettingOf(node.input);
+  // Until a row with names is found, there is nothing that could be saved.
+  const hasNoColumns =
+    table !== null && seenIn(form.hidden[table.seen])?.columns?.length === 0;
+  const card = titleOfCard(side);
   const hasChangedOptions = options.some((setting) =>
     isChanged(setting, form.values[setting.name]),
   );
@@ -331,7 +384,19 @@ export function StepPanel({
           <div inert={isSaving} className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <h2 className="wrap-anywhere font-bold text-lg leading-tight">
-                {node.name}
+                {titleSetting ? (
+                  <TitleMenu
+                    setting={titleSetting}
+                    form={form}
+                    onChange={(next, changed) => {
+                      // A card may belong to what the step no longer does.
+                      setSide(null);
+                      changeByPerson(next, changed);
+                    }}
+                  />
+                ) : (
+                  node.name
+                )}
               </h2>
               <Help
                 text={node.input.description || node.description}
@@ -366,7 +431,7 @@ export function StepPanel({
             <X />
           </Button>
         </div>
-        <SideContext value={side}>
+        <SideContext value={sideContext}>
           <PanelProvider
             neverFilled={node.neverFilled}
             workflowId={workflowId}
@@ -403,35 +468,47 @@ export function StepPanel({
                       onChange={changeByPerson}
                       part="panel"
                     />
-                  </SheetProvider>
-                  {node.start === "schedule" ? (
-                    <NextRuns schema={node.input} form={form} />
-                  ) : null}
-                  {node.connection?.optional ? accountPart : null}
-                  <Messages messages={sorted.get(null) ?? []} />
-                  {failure ? (
-                    <p role="alert" className="text-destructive text-sm">
-                      {failure}
-                    </p>
-                  ) : null}
+                    {node.start === "schedule" ? (
+                      <NextRuns schema={node.input} form={form} />
+                    ) : null}
+                    {node.connection?.optional ? accountPart : null}
+                    <Messages messages={sorted.get(null) ?? []} />
+                    {failure ? (
+                      <p role="alert" className="text-destructive text-sm">
+                        {failure}
+                      </p>
+                    ) : null}
 
-                  {hasOptionsOpen && options.length > 0 ? (
-                    <SidePanel title="Options" onClose={closeOptions}>
-                      <div className="themed-scrollbar space-y-5 overflow-y-auto p-5">
-                        <SettingsForm
-                          schema={node.input}
-                          form={form}
-                          onChange={changeByPerson}
-                          part="options"
-                        />
-                      </div>
-                    </SidePanel>
-                  ) : null}
+                    {isInOptions && !hasNoColumns ? (
+                      <SidePanel
+                        key={side}
+                        title={card ?? "Options"}
+                        onBack={card === null ? undefined : () => open(OPTIONS)}
+                        onClose={() => open(null)}
+                        foot={
+                          card === null ? null : (
+                            <Done onClick={() => open(OPTIONS)} />
+                          )
+                        }
+                      >
+                        <div className="option-settings">
+                          <SettingsForm
+                            schema={node.input}
+                            form={form}
+                            onChange={changeByPerson}
+                            part={card === null ? "options" : { card }}
+                          />
+                        </div>
+                      </SidePanel>
+                    ) : null}
+                  </SheetProvider>
                 </>
               )}
             </form>
             <div className="step-foot flex shrink-0 items-center gap-2 border-t">
-              {!account?.hidesSettings && options.length > 0 ? (
+              {!account?.hidesSettings &&
+              !hasNoColumns &&
+              options.length > 0 ? (
                 <Button
                   ref={optionsButton}
                   type="button"
@@ -440,11 +517,9 @@ export function StepPanel({
                   aria-description={
                     hasChangedOptions ? "Some were changed" : undefined
                   }
-                  aria-pressed={hasOptionsOpen}
+                  aria-pressed={isInOptions}
                   disabled={isSaving}
-                  onClick={() =>
-                    hasOptionsOpen ? closeOptions() : setHasOptionsOpen(true)
-                  }
+                  onClick={() => open(isInOptions ? null : OPTIONS)}
                 >
                   <SlidersHorizontal /> Options
                   {hasChangedOptions ? (
@@ -455,6 +530,9 @@ export function StepPanel({
                   ) : null}
                 </Button>
               ) : null}
+              {account?.hidesSettings ? null : (
+                <RowPreview node={node} form={form} disabled={isSaving} />
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -467,7 +545,7 @@ export function StepPanel({
                 <Button
                   form="step-settings"
                   type="submit"
-                  disabled={isSaving}
+                  disabled={isSaving || hasNoColumns}
                   className="min-w-20"
                 >
                   Save

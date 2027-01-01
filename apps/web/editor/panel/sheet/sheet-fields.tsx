@@ -1,13 +1,19 @@
 "use client";
 
 import { findColumn } from "@z8x/core/columns";
-import { FileSpreadsheetIcon, Loader2Icon, RefreshCwIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  FileSpreadsheetIcon,
+  Loader2Icon,
+  Table2Icon,
+} from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "../../../components/ui/select";
@@ -22,8 +28,7 @@ export function GoogleSheetField({
   value,
   control,
 }: FieldProps<string>) {
-  const { seen, isReading, isChoosing, problem, isOtherAccount, choose } =
-    useSheet();
+  const { seen, isChoosing, problem, isOtherAccount, choose } = useSheet();
   const email = usePanel().account?.chosen?.accountName;
   const name = value === "" ? "" : seen?.spreadsheet || value;
   return (
@@ -40,14 +45,15 @@ export function GoogleSheetField({
           !name && "text-muted-foreground",
         )}
       >
-        <span className="wrap-anywhere min-w-0">
+        {isChoosing ? (
+          <Loader2Icon className="size-4 animate-spin" />
+        ) : (
+          <FileSpreadsheetIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
+        )}
+        <span className="wrap-anywhere min-w-0 flex-1">
           {name || "Select a spreadsheet"}
         </span>
-        {isReading ? (
-          <Loader2Icon className="size-4 animate-spin opacity-50" />
-        ) : (
-          <FileSpreadsheetIcon className="size-4 opacity-50" />
-        )}
+        <ChevronDownIcon className="size-4 opacity-50" />
       </Button>
       {problem ? (
         <p role="alert" className="break-words text-destructive text-sm">
@@ -66,12 +72,12 @@ export function GoogleSheetField({
 }
 
 /** Not a tab's id, which is a number. */
-const OTHERS = "others";
+const RELOAD = "reload";
 
-/** The tabs of the chosen spreadsheet, and what was found in the chosen one. */
+/** The tabs of the chosen spreadsheet. */
 export function SheetTabField({ value, control }: FieldProps<string>) {
   const sheet = useSheet();
-  const { seen, tabs, isReading } = sheet;
+  const { seen, tabs, isReading, isChoosing } = sheet;
   const chosen =
     value === "" ? [] : [{ id: value, name: seen?.tab || `Tab ${value}` }];
   // One that is gone stays in the list, or nobody would see what was chosen.
@@ -82,13 +88,22 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
       <Select
         value={value}
         onValueChange={(id) => {
-          if (id === OTHERS) return sheet.reload();
+          if (id === RELOAD) return sheet.reload();
           const tab = shown.find((tab) => tab.id === id);
           if (tab) sheet.chooseTab(tab);
         }}
         disabled={!seen && value === ""}
       >
-        <SelectTrigger {...control} className="w-full">
+        <SelectTrigger
+          {...control}
+          aria-busy={isReading}
+          className="w-full [&>span]:flex-1"
+        >
+          {isReading && !isChoosing ? (
+            <Loader2Icon className="size-4 animate-spin" />
+          ) : (
+            <Table2Icon className="size-4" />
+          )}
           <SelectValue placeholder="Select a tab" />
         </SelectTrigger>
         <SelectContent>
@@ -97,54 +112,48 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
               {name}
             </SelectItem>
           ))}
-          {tabs ? null : <SelectItem value={OTHERS}>Show all tabs…</SelectItem>}
+          <SelectSeparator />
+          <SelectItem value={RELOAD} className="text-primary">
+            {tabs ? "Reload columns" : "Show all tabs…"}
+          </SelectItem>
         </SelectContent>
       </Select>
-      {value === "" ? null : (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-muted-foreground text-sm">
-            {isReading ? "Loading columns…" : foundIn(seen?.columns ?? null)}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isReading}
-            onClick={sheet.reload}
-          >
-            <RefreshCwIcon className="size-4" />
-            Reload columns
-          </Button>
-        </div>
-      )}
+      {value !== "" && (seen?.columns ?? null) === null ? (
+        <p className="text-muted-foreground text-sm">
+          {isReading
+            ? "Loading columns…"
+            : "The columns of this tab were not read."}
+        </p>
+      ) : null}
     </div>
   );
-}
-
-function foundIn(columns: string[] | null): string {
-  if (!columns) return "The columns of this tab were not read.";
-  if (columns.length === 0) {
-    return "No column names found in the heading row of this tab.";
-  }
-  return columns.length === 1 ? "1 column" : `${columns.length} columns`;
 }
 
 /** Not the name of any column, because names have no spaces around them. */
 const MISSING = " missing ";
 
 /** One column of the chosen tab. */
-export function SheetColumnField({
-  setting,
+export const SheetColumnField = ({ setting, ...props }: FieldProps<string>) => (
+  <ColumnSelect {...props} placeholder={setting.schema.title} />
+);
+
+export function ColumnSelect({
   value,
   onChange,
   control,
-}: FieldProps<string>) {
+  placeholder,
+}: {
+  value: string;
+  onChange: (name: string) => void;
+  control: Partial<FieldProps["control"]> & { "aria-label"?: string };
+  placeholder?: string;
+}) {
   const columns = useSheet().seen?.columns ?? [];
   if (columns.length === 0) {
     return (
       <Input
         {...control}
-        placeholder={setting.schema.title}
+        placeholder={placeholder}
         autoComplete="off"
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -164,7 +173,7 @@ export function SheetColumnField({
         aria-invalid={isMissing || control["aria-invalid"]}
         className="w-full"
       >
-        <SelectValue placeholder={setting.schema.title} />
+        <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
         {isMissing ? (

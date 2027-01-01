@@ -1,6 +1,7 @@
 "use client";
 
 import { Input } from "../../../components/ui/input";
+import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -16,13 +17,18 @@ import { VariableInput, VariableTextarea } from "../picker/variable-input";
 import type { FieldProps } from "./field-props";
 import { COMMON_TIMEZONES } from "./schedule-presets";
 
+/** Whether the engine fills no references in there, also deep inside a list. */
+const useIsNeverFilled = (place: string): boolean =>
+  usePanel().neverFilled.includes(place.split(".", 1)[0] ?? "");
+
 export const TextField = ({
   setting,
   value,
   onChange,
+  place,
   control,
 }: FieldProps<string>) =>
-  usePanel().neverFilled?.includes(setting.name) ? (
+  useIsNeverFilled(place) ? (
     <Input
       {...control}
       value={value}
@@ -42,9 +48,10 @@ export const LongTextField = ({
   setting,
   value,
   onChange,
+  place,
   control,
 }: FieldProps<string>) =>
-  usePanel().neverFilled?.includes(setting.name) ? (
+  useIsNeverFilled(place) ? (
     <Textarea
       {...control}
       value={value}
@@ -66,9 +73,10 @@ export const NumberField = ({
   setting,
   value,
   onChange,
+  place,
   control,
 }: FieldProps<string>) =>
-  usePanel().neverFilled?.includes(setting.name) ? (
+  useIsNeverFilled(place) ? (
     <Input
       {...control}
       value={value}
@@ -100,6 +108,28 @@ export function ChoiceField({
   control,
 }: FieldProps<string>) {
   const names = field.kind === "choice" ? field.names : {};
+  if (field.kind === "choice" && field.look === "radio") {
+    return (
+      <RadioGroup
+        {...control}
+        aria-labelledby={`${control.id}-label`}
+        className="gap-1"
+        value={value}
+        onValueChange={onChange}
+      >
+        {Object.entries(names).map(([option, name]) => (
+          <label
+            key={option}
+            htmlFor={`${control.id}-${option}`}
+            className="radio-line"
+          >
+            <RadioGroupItem id={`${control.id}-${option}`} value={option} />
+            {name}
+          </label>
+        ))}
+      </RadioGroup>
+    );
+  }
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger {...control} className="w-full">

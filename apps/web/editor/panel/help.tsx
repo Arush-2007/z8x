@@ -201,7 +201,7 @@ const within = (at: number, most: number) =>
 /** From its left end to its right end, with the card that is open beside it. */
 function cardAround(anchor: HTMLElement): { left: number; right: number } {
   const card = anchor.closest(
-    ".step-side, .step-frame, .column-frame, [data-slot=select-content]",
+    ".step-side, .step-frame, [data-slot=select-content]",
   );
   const { left, right } = (card ?? anchor).getBoundingClientRect();
   const sides = [...(card?.querySelectorAll(".step-side") ?? [])].map(

@@ -45,7 +45,7 @@ export const tabSettings = {
       shown({
         title: "Heading row",
         description: "The row that names the columns.",
-        field: { kind: "number" },
+        field: { kind: "stepper", inline: true, group: "Options" },
       }),
     ),
   /** Only for the panel. A step always reads the columns as they are now. */

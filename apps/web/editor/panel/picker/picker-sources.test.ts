@@ -1,12 +1,13 @@
 import type { WorkflowStep } from "@z8x/core/contracts";
-import type { NodeDescription } from "@z8x/core/node-format";
+import type { Field, NodeDescription } from "@z8x/core/node-format";
 import { describe, expect, test } from "vitest";
 import {
-  fieldNamed,
   filterSources,
   isMissing,
+  isSameName,
   type PickerSource,
   pickerSources,
+  singleFields,
   stepAndField,
 } from "./picker-sources";
 
@@ -17,7 +18,12 @@ const earlier = (
   nodeName = "Google Form Trigger",
 ) => ({
   step: { id, name, settings: {} } as unknown as WorkflowStep,
-  node: { name: nodeName, icon: "circle", output } as NodeDescription,
+  node: {
+    name: nodeName,
+    icon: "circle",
+    input: {},
+    output,
+  } as unknown as NodeDescription,
 });
 
 const form = earlier("s1", "GOOGLE_FORM_1", {
@@ -197,6 +203,7 @@ describe("filterSources", () => {
   const source = (label: string, paths: string[]): PickerSource => ({
     key: label,
     label,
+    title: label,
     node: {} as NodeDescription,
     isComplete: false,
     note: null,
@@ -245,23 +252,56 @@ describe("filterSources", () => {
   });
 });
 
-test("a name finds the same name first, and then one that holds it", () => {
-  const field = (label: string, blocked: string | null = null) => ({
-    label,
-    path: `S.${label}`,
+test("names are the same without their capitals, spaces and signs", () => {
+  expect(isSameName("PHONE no.", "phone_no")).toBe(true);
+  expect(isSameName("फ़ोन", "फ़ोन ")).toBe(true);
+  expect(isSameName("Name", "First name")).toBe(false);
+  expect(isSameName("--", "")).toBe(false);
+});
+
+test("what stands around other fields, or cannot be picked, is no single field", () => {
+  const field = (path: string, blocked: string | null = null) => ({
+    label: path,
+    path,
     example: "",
     blocked,
   });
-  const sources = [
-    {
-      fields: [field("Sender first name"), field("कुल"), field("<Total>", "no")],
-    },
-    { fields: [field("Name"), field("फ़ोन")] },
-  ] as PickerSource[];
-  const found = (name: string) => fieldNamed(sources, name)?.label;
-  expect(found("NAME")).toBe("Name");
-  expect(found("first_name")).toBe("Sender first name");
-  expect(found("फ़ोन")).toBe("फ़ोन");
-  expect(found("Total")).toBeUndefined();
-  expect(found("--")).toBeUndefined();
+  const source = {
+    fields: [
+      field("S.row"),
+      field("S.row.Name"),
+      field("S.row.a>b", "no"),
+      field("S.rowNumber"),
+    ],
+  } as PickerSource;
+  expect(singleFields(source).map(({ path }) => path)).toEqual([
+    "S.row.Name",
+    "S.rowNumber",
+  ]);
+});
+
+test("a step is called what it does, if its panel has that in the title", () => {
+  const { step, node } = earlier("s1", "READ", {
+    properties: { row: { title: "Row" } },
+  });
+  const action: Field = {
+    kind: "choice",
+    look: "title",
+    names: { find: "Find Rows" },
+  };
+  const [source] = pickerSources(
+    [
+      {
+        step: { ...step, settings: { action: "find" } },
+        node: {
+          ...node,
+          input: {
+            properties: { action: { field: action } },
+          } as unknown as NodeDescription["input"],
+        },
+      },
+    ],
+    undefined,
+  );
+  expect(source).toMatchObject({ title: "Find Rows", sublabel: "Find Rows" });
 });
