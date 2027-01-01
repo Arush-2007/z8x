@@ -297,3 +297,12 @@
     scrollbar-color: var(--primary) transparent;
   }
 }
+
+/* The borders of the controls in the settings panel, which are clearer than the
+   others. Its other rules are in editor/panel/panel.css. */
+:root {
+  --step-outline: #c9ced4;
+}
+.dark {
+  --step-outline: #525864;
+}

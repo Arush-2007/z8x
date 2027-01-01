@@ -76,7 +76,17 @@ export function useVariableField<T extends Control>({
      */
     insert: (text: string, save = onChange) => {
       const control = controlRef.current;
-      const result = applyPicked(value, text, caretIn(control, value), trigger);
+      const result = applyPicked(
+        value,
+        text,
+        control?.selectionStart != null
+          ? {
+              start: control.selectionStart,
+              end: control.selectionEnd ?? control.selectionStart,
+            }
+          : caretIn(control, value),
+        trigger,
+      );
       const write = () => {
         setTrigger(null);
         save(result.value);

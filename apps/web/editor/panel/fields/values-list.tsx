@@ -27,12 +27,8 @@ export function ValuesList({
   if (values.length === 0) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
-    <div
-      role="group"
-      aria-label={title}
-      className="space-y-2.5 rounded-md border bg-muted/30 p-3"
-    >
-      <p className="font-medium text-muted-foreground text-xs">{title}</p>
+    <div role="group" aria-label={title} className="space-y-2.5">
+      <p className="text-[13px] text-muted-foreground">{title}</p>
       {values.map((row) => (
         <div key={row.key} className="flex items-start gap-2">
           <ValueName
@@ -45,7 +41,6 @@ export function ValuesList({
           <div className="min-w-0 flex-1">
             <VariableInput
               aria-label={`Value of ${row.name}`}
-              className="h-8 font-mono text-xs md:text-xs"
               value={row.value}
               onChange={(value) =>
                 onChange(

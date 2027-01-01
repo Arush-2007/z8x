@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../../components/ui/select";
+import { Help } from "../help";
 import type { FieldProps } from "./field-props";
 import {
   buildCron,
@@ -46,7 +47,12 @@ export function ScheduleField({
   };
   const numberInput = (name: "minute" | "hour", label: string, max: number) => (
     <div className="space-y-1">
-      <Label htmlFor={`${control.id}-${name}`}>{label}</Label>
+      <Label
+        className="font-normal text-[13px] text-muted-foreground"
+        htmlFor={`${control.id}-${name}`}
+      >
+        {label}
+      </Label>
       <Input
         id={`${control.id}-${name}`}
         type="number"
@@ -97,7 +103,12 @@ export function ScheduleField({
         <div className="flex flex-wrap items-end gap-2">
           {kind === "weekly" ? (
             <div className="space-y-1">
-              <Label htmlFor={`${control.id}-day`}>Day</Label>
+              <Label
+                className="font-normal text-[13px] text-muted-foreground"
+                htmlFor={`${control.id}-day`}
+              >
+                Day
+              </Label>
               <Select
                 value={String(weekday)}
                 onValueChange={(day) => change({ weekday: Number(day) })}
@@ -122,20 +133,34 @@ export function ScheduleField({
       ) : null}
 
       {kind === "custom" ? (
-        <div className="space-y-1">
-          <Label htmlFor={control.id}>{setting.schema.title}</Label>
+        <Help
+          id={`${control.id}-help`}
+          text={setting.schema.description}
+          className="grid gap-1.5"
+        >
+          <Label
+            className="font-normal text-[13px] text-muted-foreground"
+            htmlFor={control.id}
+          >
+            {setting.schema.title}
+          </Label>
           <Input
             {...control}
+            aria-describedby={
+              [
+                setting.schema.description && `${control.id}-help`,
+                control["aria-describedby"],
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             placeholder={setting.field.placeholder}
             className="font-mono"
             autoComplete="off"
             value={value}
             onChange={(event) => onChange(event.target.value)}
           />
-          <p className="text-muted-foreground text-xs">
-            {setting.schema.description}
-          </p>
-        </div>
+        </Help>
       ) : null}
     </div>
   );

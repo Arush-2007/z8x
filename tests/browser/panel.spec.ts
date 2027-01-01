@@ -4,6 +4,7 @@ import {
   addPublished,
   addRun,
   aStep,
+  expectText,
   openPage,
   openPanel,
   pickerOf,
@@ -52,7 +53,7 @@ test("the picker shows what the latest runs gave, and writes it", async ({
   const panel = await openPanel(page, "CONDITION_1");
   const picker = pickerOf(page);
   const field = panel.getByLabel("Field", { exact: true });
-  await field.click();
+  await panel.getByRole("button", { name: "Select field" }).first().click();
   await expect(
     picker.getByRole("button", { name: /GOOGLE_FORM_1/ }),
   ).toBeVisible();
@@ -92,12 +93,12 @@ test("the picker shows what the latest runs gave, and writes it", async ({
   await field.pressSequentially("onses.ph");
   await expect(picker.getByText("98200", { exact: true })).toBeVisible();
   await field.press("Enter");
-  await expect(field).toHaveValue("Call @<GOOGLE_FORM_1.responses.Phone no.>@");
+  await expectText(field, "Call @<GOOGLE_FORM_1.responses.Phone no.>@");
   await expect(field).toBeFocused();
 
   // With the mouse, into another field.
   const value = panel.getByLabel("Value", { exact: true });
-  await value.click();
+  await panel.getByRole("button", { name: "Select field" }).last().click();
   await expect(picker).toHaveCount(1);
   // Reading a long example picks nothing, and the picker stays.
   await picker.getByRole("button", { name: /GOOGLE_FORM_1/ }).click();
@@ -109,7 +110,7 @@ test("the picker shows what the latest runs gave, and writes it", async ({
   await expect(popup.getByText(/^Please call .* tomorrow$/)).toBeVisible();
   await popup.getByRole("button", { name: "Close" }).first().click();
   await expect(popup).toHaveCount(0);
-  await expect(value).toHaveValue("");
+  await expectText(value, "");
   await picker
     .getByRole("button", { name: "Back to the list of nodes" })
     .click();
@@ -118,12 +119,12 @@ test("the picker shows what the latest runs gave, and writes it", async ({
     picker.getByText("The last output is too large to show here."),
   ).toBeVisible();
   await picker.getByRole("button", { name: /^Result/ }).click();
-  await expect(value).toHaveValue("@<CODE_1.result>@");
+  await expectText(value, "@<CODE_1.result>@");
   // An input cannot hold the line break of this question, so it shows a sign.
   await value.pressSequentially(" @<google_form_1.responses.bill");
   await value.press("Enter");
   await value.pressSequentially("!");
-  await expect(value).toHaveValue(/Bill↵no\.>@!$/);
+  await expectText(value, /Bill↵no\.>@!$/);
 
   await save(panel);
   // The ids are saved, so a new name of a step changes nothing.
@@ -165,7 +166,8 @@ test("a formula and code get the values they use by a short name", async ({
   // The same field twice is one value.
   await expect(formula).toHaveValue("body * 2 + body");
   const values = panel.getByRole("group", { name: "Values" });
-  await expect(values.getByLabel("Value of body")).toHaveValue(
+  await expectText(
+    values.getByLabel("Value of body"),
     "@<WEBHOOK_TRIGGER_1.body>@",
   );
 
@@ -194,6 +196,7 @@ test("a formula and code get the values they use by a short name", async ({
   panel = await openPanel(page, "CODE_1");
   const code = panel.getByRole("textbox", { name: "Code" });
   await code.fill("return ");
+  await panel.getByRole("button", { name: /^Insert a field/ }).click();
   await pickBody();
   await expect(code).toHaveValue("return input.body");
   await save(panel);
@@ -211,26 +214,32 @@ test("the title renames the step", async ({ signedIn }) => {
   ];
   await openPage(page, { steps });
   const panel = await openPanel(page, "FORMAT_TEXT_1");
+  const dialog = page.getByRole("dialog", { name: "Rename step" });
   const rename = async (name: string) => {
-    if (await panel.getByTitle("Click to rename").isVisible()) {
-      await panel.getByTitle("Click to rename").click();
+    if (!(await dialog.isVisible())) {
+      await panel.getByRole("button", { name: "Rename step" }).click();
     }
-    await panel.getByLabel("Node name").fill(name);
-    await panel.getByLabel("Node name").press("Enter");
+    await page.getByLabel("Step name", { exact: true }).fill(name);
+    await page.getByLabel("Step name", { exact: true }).press("Enter");
   };
   await rename("नाम");
   await expect(
-    panel.getByText(
+    dialog.getByText(
       "A name can have the letters A to Z, digits and _. Other letters cannot be used.",
     ),
   ).toBeVisible();
   await rename("START");
   await expect(
-    panel.getByText("You can't name two nodes the same"),
+    dialog.getByText("You can't name two nodes the same"),
   ).toBeVisible();
   // Escape ends only the renaming.
-  await panel.getByLabel("Node name").press("Escape");
-  await expect(panel.getByTitle("Click to rename")).toHaveText("FORMAT_TEXT_1");
+  await page.getByLabel("Step name", { exact: true }).press("Escape");
+  await expect(
+    panel.getByRole("button", { name: "Rename step" }),
+  ).toBeFocused();
+  await expect(
+    panel.getByText("FORMAT_TEXT_1", { exact: true }).last(),
+  ).toBeVisible();
 
   await rename("Welcome text");
   const renamed = page.getByRole("dialog", { name: "Welcome_text" });
@@ -253,7 +262,7 @@ test("closing asks before it throws changes away", async ({ signedIn }) => {
   await close.click();
   const question = page.getByRole("alertdialog");
   await question.getByRole("button", { name: "Keep editing" }).click();
-  await expect(panel.getByLabel("Text", { exact: true })).toHaveValue("b");
+  await expectText(panel.getByLabel("Text", { exact: true }), "b");
   await close.click();
   await question.getByRole("button", { name: "Close without saving" }).click();
   await expect(panel).toBeHidden();
@@ -302,7 +311,7 @@ test("what is wrong is said under its field, and the panel stays open", async ({
   await page.context().clearCookies();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(panel.getByRole("alert")).toContainText("You are signed out.");
-  await expect(url).toHaveValue("https://example.com");
+  await expectText(url, "https://example.com");
 });
 
 test("nothing changes while the panel saves, and closing stops it", async ({
@@ -340,7 +349,7 @@ test("nothing changes while the panel saves, and closing stops it", async ({
   const answered = page.waitForResponse("**/api/settings-check");
   answers[0]?.();
   await answered;
-  await expect(field).toHaveValue("typed here");
+  await expectText(field, "typed here");
   expect((await savedStep(page, "one")).settings).toMatchObject({
     text: "old",
   });
@@ -355,14 +364,15 @@ test("a refused name keeps the panel open", async ({ signedIn }) => {
     ],
   });
   const panel = await openPanel(page, "FORMAT_TEXT_1");
-  await panel.getByTitle("Click to rename").click();
-  const name = panel.getByLabel("Node name");
+  await panel.getByRole("button", { name: "Rename step" }).click();
+  const name = page.getByLabel("Step name", { exact: true });
   await name.fill("TAKEN");
-  await panel.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await expect(name).toBeFocused();
-  await expect(panel.getByRole("alert")).toContainText("two nodes the same");
+  await expect(page.getByRole("alert")).toContainText("two nodes the same");
   await name.fill("FREE");
-  await panel.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("button", { name: "Open FREE" })).toBeVisible();
 });
 
@@ -547,4 +557,90 @@ test("the routes of the panel keep to the person's own workspace", async ({
     `${address}/api/next-times?cron=0+0+31+2+*`,
   );
   expect(never.status()).toBe(400);
+});
+
+test("chips preserve text, selection, undo, clipboard and missing paths", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("chip-edit");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openPage(page, {
+    steps: [
+      { ...aStep("start", "webhook-trigger"), name: "Hook" },
+      aStep("message", "format-text"),
+    ],
+  });
+  const panel = await openPanel(page, "FORMAT_TEXT_1");
+  const text = panel.getByLabel("Text", { exact: true });
+  await text.pressSequentially("Hello @<Hook.body>@");
+  const chip = text.locator("[data-reference]");
+  await expect(chip).toHaveAttribute("data-missing", "false");
+  await text.press("Backspace");
+  await expectText(text, "Hello ");
+  await text.press("Control+z");
+  await expect(chip).toHaveCount(1);
+  await text.press("Control+y");
+  await expectText(text, "Hello ");
+  await text.press("Control+z");
+  await text.press("ArrowLeft");
+  await text.press("Delete");
+  await expectText(text, "Hello ");
+  await text.press("Control+z");
+  await text.press("End");
+  await text.pressSequentially(", welcome");
+  const message = "Hello @<Hook.body>@, welcome";
+  await text.press("Control+a");
+  await text.press("Control+c");
+  await expect.poll(() => clipboard(page)).toBe(message);
+  await text.fill("");
+  await text.press("Control+v");
+  await expectText(text, message);
+  await expect(chip).toHaveCount(1);
+  await chip.getByRole("button").click();
+  await expectText(text, "Hello , welcome");
+  await text.fill("@<Gone.name>@ @<Hook.unknown>@");
+  await expect(text.locator('[data-missing="true"]')).toHaveCount(2);
+  await text.fill(message);
+  await save(panel);
+  expect((await savedStep(page, "message")).settings.text).toBe(
+    "Hello @<start.body>@, welcome",
+  );
+});
+
+test("search from Options returns to the field and Cancel discards edits", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("side-edit");
+  await openPage(page, {
+    steps: [
+      aStep("start", "webhook-trigger"),
+      aStep("message", "format-text", { text: "Before", change: "none" }),
+    ],
+  });
+  const panel = await openPanel(page, "FORMAT_TEXT_1");
+  const options = panel.getByRole("button", { name: "Options", exact: true });
+  await options.click();
+  const side = panel.getByRole("dialog", { name: "Options" });
+  const field = side.getByLabel("If the result is empty");
+  await side.getByRole("button", { name: "Select field" }).click();
+  const picker = pickerOf(page);
+  await expect(side).toBeHidden();
+  const search = picker.getByLabel("Search fields");
+  await search.fill("Request body");
+  await search.press("Enter");
+  await search.press("Enter");
+  await expectText(field, "@<WEBHOOK_TRIGGER_1.body>@");
+  await expect(field).toBeFocused();
+  // The person goes on behind the chip.
+  await page.keyboard.type(".");
+  await expectText(field, "@<WEBHOOK_TRIGGER_1.body>@.");
+  await page.keyboard.press("Escape");
+  await expect(options).toBeFocused();
+  await expect(options.getByTitle("Changed")).toBeVisible();
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Close without saving" }).click();
+  expect((await savedStep(page, "message")).settings).toEqual({
+    text: "Before",
+    change: "none",
+  });
 });

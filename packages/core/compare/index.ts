@@ -3,7 +3,7 @@ import { PermanentError, shown, z } from "../node-format";
 
 /** The restraints do nothing for the operators that are left out. */
 const restraint = (...values: string[]) => ({
-  group: "Restraints",
+  group: "Options",
   showWhen: { setting: "operator", values },
 });
 
@@ -21,7 +21,7 @@ export const comparison = z.object({
       title: "Field",
       field: {
         kind: "text",
-        placeholder: "A fixed value, or @<HTTP_REQUEST_1.body>@",
+        placeholder: "Enter a value",
       },
     }),
   ),
@@ -55,8 +55,8 @@ export const comparison = z.object({
             not_equals: "Does not equal",
             greater_than: "Greater than",
             less_than: "Less than",
-            before: "Is before the date",
-            after: "Is after the date",
+            before: "Before (date)",
+            after: "After (date)",
             is_empty: "Is empty",
             is_not_empty: "Is not empty",
           },
@@ -72,7 +72,7 @@ export const comparison = z.object({
         description: COMPARE_TO_HELP,
         field: {
           kind: "text",
-          placeholder: "A fixed value, or @<HTTP_REQUEST_1.body>@",
+          placeholder: "Enter a value",
           showWhen: {
             setting: "operator",
             values: [
@@ -108,7 +108,7 @@ export const comparison = z.object({
     .default(false)
     .meta(
       shown({
-        title: "Compare as number",
+        title: "Compare as numbers",
         description: "(0001 = 1)",
         field: { kind: "yes-no", ...restraint("equals", "not_equals") },
       }),
@@ -119,7 +119,7 @@ export const comparison = z.object({
     .default("")
     .meta(
       shown({
-        title: "Neglect characters",
+        title: "Ignore characters",
         description:
           "Any character typed here (a space included) is stripped from both sides before comparing.",
         field: {

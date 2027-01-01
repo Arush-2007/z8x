@@ -1,7 +1,7 @@
 "use client";
 
 import { Trash2, Wand2 } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { LongText } from "../../../components/long-text";
 import { Button } from "../../../components/ui/button";
 import {
@@ -23,6 +23,7 @@ import type { FieldProps } from "../fields/field-props";
 import type { Row } from "../form";
 import { usePanel } from "../panel-context";
 import { VariableInput } from "../picker/variable-input";
+import { SideContext } from "../side-panel";
 import {
   isFilled,
   matchByName,
@@ -38,6 +39,7 @@ export function SheetColumnsField({
   onChange,
   control,
 }: FieldProps<Row[]>) {
+  const onEscape = useRef<(() => void) | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const columns = useSheet().seen?.columns ?? [];
   const { sources } = usePanel();
@@ -78,12 +80,20 @@ export function SheetColumnsField({
         </p>
       ) : null}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-h-[80vh] sm:max-w-3xl">
+        <DialogContent
+          className="column-frame max-h-[80vh] sm:max-w-3xl"
+          onEscapeKeyDown={(event) => {
+            if (onEscape.current) {
+              event.preventDefault();
+              onEscape.current();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <ColumnFields onEscape={onEscape}>
             <div className="flex items-center justify-between gap-3">
               <p className="text-muted-foreground text-xs">
                 Match each column to a value or an upstream field.
@@ -130,15 +140,31 @@ export function SheetColumnsField({
                 }
               />
             ))}
-          </div>
-          <div className="mt-6 flex justify-end">
-            <Button type="button" onClick={() => setIsOpen(false)}>
-              Done
-            </Button>
-          </div>
+            <div className="mt-6 flex justify-end">
+              <Button type="button" onClick={() => setIsOpen(false)}>
+                Done
+              </Button>
+            </div>
+          </ColumnFields>
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function ColumnFields({
+  children,
+  onEscape,
+}: {
+  children: ReactNode;
+  onEscape: React.RefObject<(() => void) | null>;
+}) {
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  return (
+    <SideContext value={{ host, onEscape }}>
+      <div className="space-y-3">{children}</div>
+      <div ref={setHost} className="step-sides empty:hidden" />
+    </SideContext>
   );
 }
 
@@ -157,7 +183,11 @@ function Column({
   return (
     <div className={ROW}>
       <LongText label="Column" whole={name} className="text-sm">
-        <Label htmlFor={id} className="inline leading-normal">
+        <Label
+          id={`${id}-label`}
+          htmlFor={id}
+          className="inline leading-normal"
+        >
           {name}
         </Label>
       </LongText>

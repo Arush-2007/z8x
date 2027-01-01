@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { listLogins } from "@z8x/adapters/postgres";
+import { expectText } from "./panels";
 import {
   addWorkflow,
   draftOf,
@@ -240,7 +241,7 @@ test("a login is made and chosen in a step, and the workflow says when it is gon
   await page.goto(path);
   const panel = await openStep(page, "CALL");
   // It works without a login, so the settings are there at once.
-  await expect(panel.getByLabel("URL")).toHaveValue(CALL.url);
+  await expectText(panel.getByLabel("URL"), CALL.url);
   const choice = panel.getByRole("combobox", { name: "Login" });
   await expect(choice).toHaveText("No login");
   await choice.click();

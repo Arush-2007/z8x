@@ -11,6 +11,7 @@ import {
   addPublished,
   aStep,
   choose,
+  expectText,
   openPage,
   openPanel,
   pickerOf,
@@ -110,16 +111,19 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   await match.getByLabel("Status").fill("New");
   await match.getByRole("button", { name: "Auto-map by name" }).click();
   // The columns of an earlier step are known before anything has run.
-  await expect(match.getByLabel("Name", { exact: true })).toHaveValue(
+  await expectText(
+    match.getByLabel("Name", { exact: true }),
     "@<GOOGLE_SHEETS_1.row.Name>@",
   );
-  await expect(match.getByLabel("Status")).toHaveValue("New");
-  await match.getByLabel("Phone no.").fill("");
-  await match.getByLabel("Phone no.").pressSequentially("@<google_sheets_1");
+  await expectText(match.getByLabel("Status"), "New");
+  await match.getByRole("textbox", { name: "Phone no." }).fill("");
+  await match
+    .getByRole("textbox", { name: "Phone no." })
+    .pressSequentially("@<google_sheets_1");
   await expect(
-    pickerOf(page).getByText("@<GOOGLE_SHEETS_1.row.Phone no.>@"),
+    pickerOf(page).getByTitle("@<GOOGLE_SHEETS_1.row.Phone no.>@"),
   ).toBeVisible();
-  await match.getByLabel("Phone no.").fill("");
+  await match.getByRole("textbox", { name: "Phone no." }).fill("");
   await match.getByRole("button", { name: "Done" }).click();
   await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
   await save(panel);

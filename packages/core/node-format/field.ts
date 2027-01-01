@@ -10,7 +10,7 @@ export type Field = FieldKind & {
   placeholder?: string;
   showWhen?: ShowWhen;
   /**
-   * A heading that starts folded, such as “Restraints”. Settings with the same
+   * A heading that starts folded, such as “Options”. Settings with the same
    * heading are shown together, in the place of the first one.
    */
   group?: string;
@@ -50,6 +50,7 @@ type FieldKind =
       kind: "choice";
       /** What people read for each option, in the order they are listed. */
       names: Record<string, string>;
+      helps?: Record<string, string>;
     }
   | {
       /**

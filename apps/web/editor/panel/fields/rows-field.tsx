@@ -42,7 +42,7 @@ export function Rows({
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
     <div role="group" {...control} aria-label={title} className="space-y-2">
       {rows.map(({ key, name, value }, index) => (
-        <div key={key} className="flex items-center gap-2">
+        <div key={key} className="step-pair flex items-center gap-2">
           <Input
             className="w-2/5"
             placeholder="Name"
@@ -73,9 +73,8 @@ export function Rows({
       ))}
       <Button
         type="button"
-        variant="outline"
-        size="sm"
-        className="w-full"
+        variant="link"
+        className="add-button"
         aria-label={`${title}: add`}
         onClick={() => onChange([...rows, newRow()])}
       >

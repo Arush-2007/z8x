@@ -18,6 +18,7 @@ import { LEADS, playGoogle } from "./google-page";
 import {
   aStep,
   choose,
+  expectText,
   filledIn,
   openPage,
   openPanel,
@@ -114,13 +115,13 @@ const filled: Record<
         .getByLabel("Field", { exact: true })
         .fill("@<WEBHOOK_TRIGGER_1.body.state>@");
       await panel.getByLabel("Value", { exact: true }).fill("un-paid");
-      await panel.getByRole("button", { name: "Restraints" }).click();
+      await panel.getByRole("button", { name: "Comparison options" }).click();
       await panel.getByRole("switch", { name: "Ignore case" }).click();
-      await panel.getByLabel("Neglect characters").fill("- ");
+      await panel.getByLabel("Ignore characters").fill("- ");
       // It has no number to compare, so this setting goes, and is not saved.
-      await expect(panel.getByLabel("Compare as number")).toBeVisible();
+      await expect(panel.getByLabel("Compare as numbers")).toBeVisible();
       await choose(panel, "Operator", "Contains");
-      await expect(panel.getByLabel("Compare as number")).toBeHidden();
+      await expect(panel.getByLabel("Compare as numbers")).toBeHidden();
     },
     settings: {
       value: "@<hook.body.state>@",
@@ -139,7 +140,7 @@ const filled: Record<
       await choose(panel, "Change", "Find and replace");
       await panel.getByLabel("Find").fill("thank you");
       await panel.getByLabel("Replace with").fill("thanks");
-      await panel.getByRole("button", { name: "More options" }).click();
+      await panel.getByRole("button", { name: "Options", exact: true }).click();
       await panel.getByLabel("If the result is empty").fill("Hi");
     },
     settings: {
@@ -216,7 +217,7 @@ const filled: Record<
         .getByLabel("Request Body: value 1")
         .fill("@<WEBHOOK_TRIGGER_1.body.amount>@");
       await panel.getByLabel("Timeout (seconds)").fill("60");
-      await panel.getByRole("button", { name: "More options" }).click();
+      await panel.getByRole("button", { name: "Options", exact: true }).click();
       await panel.getByRole("button", { name: "Headers: add" }).click();
       await panel.getByLabel("Headers: name 1").fill("X-Shop");
       await panel.getByLabel("Headers: value 1").fill("42");
@@ -487,7 +488,7 @@ test("a node that nobody has seen before gets a panel that works", async ({
   await panel.getByRole("button", { name: "Add person" }).click();
   await panel.getByLabel("Called").fill("Asha");
   await panel.getByRole("textbox", { name: "Program" }).fill("return 1;");
-  await panel.getByRole("button", { name: "More" }).click();
+  await panel.getByRole("button", { name: "Options", exact: true }).click();
   await panel.getByRole("textbox", { name: "Sum" }).fill("1 + 1");
   const seen = await filledIn(panel);
   await save(panel);
@@ -629,7 +630,7 @@ test("the only account is chosen already, and is no change by itself", async ({
   await accounts.click();
   await page.getByRole("option", { name: "Use another…" }).click();
   await page.getByRole("button", { name: "Keep editing" }).click();
-  await expect(panel.getByLabel("Short text")).toHaveValue("changed");
+  await expectText(panel.getByLabel("Short text"), "changed");
   await accounts.click();
   await page.getByRole("option", { name: "Use another…" }).click();
   await leaving(page, () =>
@@ -662,9 +663,7 @@ test("of several accounts one is chosen before the settings show", async ({
   await expect(
     panel.getByText("Google no longer accepts this login."),
   ).toBeVisible();
-  await expect(
-    panel.getByRole("button", { name: "Connect again" }),
-  ).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Reconnect" })).toBeVisible();
   await choose(panel, "Account", "carla@example.com");
   await expect(panel.getByRole("button", { name: "Allow" })).toBeHidden();
   await save(panel);

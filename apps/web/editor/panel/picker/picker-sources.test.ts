@@ -4,8 +4,10 @@ import { describe, expect, test } from "vitest";
 import {
   fieldNamed,
   filterSources,
+  isMissing,
   type PickerSource,
   pickerSources,
+  stepAndField,
 } from "./picker-sources";
 
 const earlier = (
@@ -133,11 +135,70 @@ describe("pickerSources", () => {
   });
 });
 
+describe("isMissing", () => {
+  const ran = {
+    s1: {
+      isTooLarge: false,
+      fields: [
+        { path: "responses", name: "responses", example: "{…}" },
+        { path: "responses.list", name: "list", example: "[…]" },
+        { path: "responses.list.0", name: "0", example: "a" },
+      ],
+    },
+  };
+  const isMissingAfter = (
+    given: Parameters<typeof pickerSources>[1],
+    path: string,
+  ) => isMissing(path, pickerSources([form], given));
+
+  test("a step that is gone, and a field that it never gives", () => {
+    expect(isMissingAfter({}, "GONE_1.formId")).toBe(true);
+    expect(isMissingAfter({}, "GOOGLE_FORM_1.unknown")).toBe(true);
+    expect(isMissingAfter({}, "GOOGLE_FORM_1.formId")).toBe(false);
+    expect(isMissingAfter({}, "GOOGLE_FORM_1")).toBe(false);
+  });
+
+  test("a field inside another one is only known after a run", () => {
+    const inner = "GOOGLE_FORM_1.responses.Phone";
+    expect(isMissingAfter({}, inner)).toBe(false);
+    expect(
+      isMissingAfter({ s1: { fields: [], isTooLarge: true } }, inner),
+    ).toBe(false);
+    expect(isMissingAfter(ran, inner)).toBe(true);
+  });
+
+  test("every entry of a list is there when the first one is", () => {
+    expect(isMissingAfter(ran, "GOOGLE_FORM_1.responses.list.4")).toBe(false);
+  });
+
+  test("the workflow's own inputs are not listed, so they are never missing", () => {
+    expect(isMissingAfter(ran, "inputs.city")).toBe(false);
+  });
+});
+
+test("a chip says the step and the last name of the path", () => {
+  const sources = pickerSources([form], {});
+  expect(stepAndField("GOOGLE_FORM_1.formId", sources)).toEqual({
+    step: "GOOGLE_FORM_1",
+    field: "Form ID",
+  });
+  expect(stepAndField("GOOGLE_FORM_1.responses.a.City", sources)).toEqual({
+    step: "GOOGLE_FORM_1",
+    field: "City",
+  });
+  const gone = "0b6e5f0a-9d0c-4a51-8a55-3f4d5a6b7c8d";
+  expect(stepAndField(`${gone}.total`, sources)).toEqual({
+    step: "Missing step",
+    field: "total",
+  });
+});
+
 describe("filterSources", () => {
   const source = (label: string, paths: string[]): PickerSource => ({
     key: label,
     label,
     node: {} as NodeDescription,
+    isComplete: false,
     note: null,
     fields: paths.map((path) => ({
       label: path,
