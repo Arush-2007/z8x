@@ -184,7 +184,7 @@ function Column({
     <div className={ROW}>
       <LongText label="Column" whole={name} className="text-sm">
         <Label
-          id={id + "-label"}
+          id={`${id}-label`}
           htmlFor={id}
           className="inline leading-normal"
         >

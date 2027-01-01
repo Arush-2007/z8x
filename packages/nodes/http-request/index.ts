@@ -56,7 +56,7 @@ const input = z
         shown({
           title: "Endpoint URL",
           description:
-            "Type a fixed URL, or insert references to previous nodes with the { } button.",
+            "Type a fixed URL, or insert references to previous nodes with the button “+ Field”.",
           field: {
             kind: "text",
             placeholder:
@@ -76,7 +76,7 @@ const input = z
         shown({
           title: "Request Body",
           description:
-            "JSON with values from previous nodes, inserted with the { } button.",
+            "JSON with values from previous nodes, inserted with the button “+ Field”.",
           field: {
             kind: "json",
             placeholder:

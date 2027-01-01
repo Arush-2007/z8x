@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../../components/ui/select";
+import { Help } from "../help";
 import type { FieldProps } from "./field-props";
 import {
   buildCron,
@@ -122,17 +123,29 @@ export function ScheduleField({
       ) : null}
 
       {kind === "custom" ? (
-        <div className="space-y-1">
+        <Help
+          id={`${control.id}-help`}
+          text={setting.schema.description}
+          className="grid gap-1.5"
+        >
           <Label htmlFor={control.id}>{setting.schema.title}</Label>
           <Input
             {...control}
+            aria-describedby={
+              [
+                setting.schema.description && `${control.id}-help`,
+                control["aria-describedby"],
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             placeholder={setting.field.placeholder}
             className="font-mono"
             autoComplete="off"
             value={value}
             onChange={(event) => onChange(event.target.value)}
           />
-        </div>
+        </Help>
       ) : null}
     </div>
   );

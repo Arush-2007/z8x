@@ -13,15 +13,20 @@ import {
 import { createPortal } from "react-dom";
 import { Button } from "../../components/ui/button";
 
-type Side = {
+interface Side {
+  /** Where the cards beside the panel are drawn. */
   host: HTMLDivElement | null;
+  /** What Escape does while “Select field” is open. */
   onEscape: RefObject<(() => void) | null>;
-};
+}
 
 export const SideContext = createContext<Side | null>(null);
 
-/** A field in Options can open the picker in the same space. Keep its editor
- * mounted so that its selection and undo stack survive the trip. */
+/**
+ * A card beside the panel: “Options” or “Select field”. Only one shows at a time.
+ * When a field in Options opens “Select field”, Options is only hidden, so that
+ * the field keeps its caret and what can be undone.
+ */
 export function SidePanel({
   title,
   onBack,
@@ -34,7 +39,9 @@ export function SidePanel({
   onBack?: () => void;
   onClose: () => void;
   children: ReactNode;
+  /** It is “Select field”. */
   picker?: boolean;
+  /** The person goes on typing in the field, so the focus stays there. */
   typing?: boolean;
 }) {
   const side = use(SideContext);
@@ -58,6 +65,7 @@ export function SidePanel({
     }
   }, [host, typing, picker]);
 
+  // Where the card lies over the panel, Tab stays in it.
   useEffect(() => {
     if (!host) return;
     const contain = (event: KeyboardEvent) => {

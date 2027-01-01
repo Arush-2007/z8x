@@ -1,19 +1,22 @@
-import type { PickerSource } from "./picker-sources";
+import { isMissing, type PickerSource, stepAndField } from "./picker-sources";
 import { splitReferences, withLineBreaks } from "./variable-field";
 
+/** In the saved text, where a chip is as long as its whole reference. */
 export interface SelectionRange {
   start: number;
   end: number;
 }
 
-/** DOM offsets count a chip once. Our offsets always count its entire reference. */
+/** The text that is saved for a part of the field. */
 export function raw(node: Node): string {
-  if (node instanceof HTMLElement && node.dataset.reference)
+  if (node instanceof HTMLElement && node.dataset.reference) {
     return node.dataset.reference;
+  }
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
   return Array.from(node.childNodes, raw).join("");
 }
 
+/** What is selected in the field. Its end, while the person is somewhere else. */
 export function selected(editor: HTMLElement): SelectionRange {
   const selection = window.getSelection();
   if (
@@ -32,33 +35,42 @@ export function selected(editor: HTMLElement): SelectionRange {
 }
 
 export function select(editor: HTMLElement, { start, end }: SelectionRange) {
-  function point(offset: number): [Node, number] {
-    let index = 0;
-    for (const child of Array.from(editor.childNodes)) {
-      const length = raw(child).length;
-      if (child.nodeType === Node.TEXT_NODE && offset <= length)
-        return [child, offset];
-      if (offset < length) return [editor, index + (offset > 0 ? 1 : 0)];
-      offset -= length;
-      index++;
+  const pointAt = (offset: number): [Node, number] => {
+    let left = offset;
+    for (const [index, child] of [...editor.childNodes].entries()) {
+      const { length } = raw(child);
+      if (child.nodeType === Node.TEXT_NODE && left <= length) {
+        return [child, left];
+      }
+      if (left < length) return [editor, left > 0 ? index + 1 : index];
+      left -= length;
     }
-    return [editor, index];
-  }
-  window.getSelection()?.setBaseAndExtent(...point(start), ...point(end));
+    return [editor, editor.childNodes.length];
+  };
+  window.getSelection()?.setBaseAndExtent(...pointAt(start), ...pointAt(end));
 }
 
-/** Only intercept keys at a chip boundary. The browser handles graphemes in text. */
-export function adjacent(value: string, offset: number, back: boolean) {
+/**
+ * The chip right before or after the caret. Keys go past it as a whole. Inside a
+ * text the browser handles them, because a letter may be several signs.
+ */
+export function chipBeside(
+  value: string,
+  caret: number,
+  isBefore: boolean,
+): SelectionRange | null {
   let start = 0;
-  for (const part of splitReferences(value)) {
-    const end = start + part.text.length;
-    if (part.isReference && offset === (back ? end : start))
+  for (const { text, isReference } of splitReferences(value)) {
+    const end = start + text.length;
+    if (isReference && caret === (isBefore ? end : start)) {
       return { start, end };
+    }
     start = end;
   }
   return null;
 }
 
+/** Draws the text again, with a chip for each reference. */
 export function draw(
   editor: HTMLElement,
   value: string,
@@ -66,31 +78,63 @@ export function draw(
   remove: (range: SelectionRange) => void,
 ) {
   let start = 0;
-  const children = splitReferences(value).map(({ text, isReference }) => {
+  const parts: Node[] = splitReferences(value).map(({ text, isReference }) => {
     const range = { start, end: start + text.length };
     start = range.end;
-    if (!isReference) return document.createTextNode(text);
-    const path = withLineBreaks(text.slice(2, -2));
-    const [step] = path.split(".");
-    const source = sources.find((source) => source.label === step);
-    const field = source?.fields.find((field) => field.path === path);
-    const chip = document.createElement("span");
-    chip.contentEditable = "false";
-    chip.dataset.reference = text;
-    chip.dataset.missing = String(!field || !!field.blocked);
-    chip.title = path;
-    const name = document.createElement("strong");
-    name.textContent = step ?? "";
-    const label = document.createElement("span");
-    label.textContent = field?.label ?? path.split(".").at(-1) ?? path;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.setAttribute("aria-label", "Remove " + path);
-    button.textContent = "×";
-    button.onmousedown = (event) => event.preventDefault();
-    button.onclick = () => remove(range);
-    chip.append(name, " › ", label, button);
-    return chip;
+    return isReference
+      ? chipFor(text, sources, () => remove(range))
+      : document.createTextNode(text);
   });
-  editor.replaceChildren(...children);
+  // Without something after it, a browser shows neither an empty last line nor
+  // the caret behind a chip.
+  if (value.endsWith("\n")) parts.push(document.createElement("br"));
+  else if (value.endsWith(">@")) parts.push(document.createTextNode(""));
+  editor.replaceChildren(...parts);
 }
+
+function chipFor(
+  reference: string,
+  sources: PickerSource[],
+  remove: () => void,
+): HTMLElement {
+  const path = withLineBreaks(reference.slice(2, -2)).trim();
+  const { step, field } = stepAndField(path, sources);
+  const chip = document.createElement("span");
+  chip.contentEditable = "false";
+  chip.dataset.reference = reference;
+  chip.dataset.missing = String(isMissing(path, sources));
+  chip.title = path;
+
+  const stepName = document.createElement("strong");
+  stepName.append(...breakable(step));
+  chip.append(stepName);
+  if (field !== "") {
+    const fieldName = document.createElement("span");
+    fieldName.append(...breakable(field));
+    const both = document.createElement("span");
+    both.append("› ", fieldName);
+    chip.append(both);
+  }
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute(
+    "aria-label",
+    `Remove ${[step, field].filter(Boolean).join(" › ")}`,
+  );
+  button.title = "Remove";
+  button.textContent = "×";
+  // The caret stays in the text.
+  button.onmousedown = (event) => event.preventDefault();
+  button.onclick = remove;
+  chip.append(button);
+  return chip;
+}
+
+/** Names of steps have no spaces, so a long one may go on after a “_”. */
+const breakable = (name: string): (string | Node)[] =>
+  name
+    .split(/(?<=_)/)
+    .flatMap((part, index) =>
+      index === 0 ? [part] : [document.createElement("wbr"), part],
+    );

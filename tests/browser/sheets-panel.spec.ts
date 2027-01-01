@@ -115,12 +115,14 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
     "@<GOOGLE_SHEETS_FIND_1.row.Name>@",
   );
   await expectText(match.getByLabel("Status"), "New");
-  await match.getByLabel("Phone no.").fill("");
-  await match.getByLabel("Phone no.").pressSequentially("@<google_sheets_f");
+  await match.getByRole("textbox", { name: "Phone no." }).fill("");
+  await match
+    .getByRole("textbox", { name: "Phone no." })
+    .pressSequentially("@<google_sheets_f");
   await expect(
     pickerOf(page).getByTitle("@<GOOGLE_SHEETS_FIND_1.row.Phone no.>@"),
   ).toBeVisible();
-  await match.getByLabel("Phone no.").fill("");
+  await match.getByRole("textbox", { name: "Phone no." }).fill("");
   await match.getByRole("button", { name: "Done" }).click();
   await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
   await save(panel);

@@ -196,6 +196,7 @@ test("a formula and code get the values they use by a short name", async ({
   panel = await openPanel(page, "CODE_1");
   const code = panel.getByRole("textbox", { name: "Code" });
   await code.fill("return ");
+  await panel.getByRole("button", { name: /^Insert a field/ }).click();
   await pickBody();
   await expect(code).toHaveValue("return input.body");
   await save(panel);
@@ -630,6 +631,9 @@ test("search from Options returns to the field and Cancel discards edits", async
   await search.press("Enter");
   await expectText(field, "@<WEBHOOK_TRIGGER_1.body>@");
   await expect(field).toBeFocused();
+  // The person goes on behind the chip.
+  await page.keyboard.type(".");
+  await expectText(field, "@<WEBHOOK_TRIGGER_1.body>@.");
   await page.keyboard.press("Escape");
   await expect(options).toBeFocused();
   await expect(options.getByTitle("Changed")).toBeVisible();

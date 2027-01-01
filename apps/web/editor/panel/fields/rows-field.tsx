@@ -73,9 +73,8 @@ export function Rows({
       ))}
       <Button
         type="button"
-        variant="outline"
-        size="sm"
-        className="w-full"
+        variant="link"
+        className="add-button"
         aria-label={`${title}: add`}
         onClick={() => onChange([...rows, newRow()])}
       >

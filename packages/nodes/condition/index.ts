@@ -13,10 +13,10 @@ export default defineNode({
   input: comparison
     .extend({
       value: value.describe(
-        "The value to test. Type a fixed value, or insert a reference to a previous node with the { } button.",
+        "The value to test. Type a fixed value, or insert a reference to a previous node with the button “+ Field”.",
       ),
       compareTo: compareTo.describe(
-        `Type a fixed value, or insert a reference to a previous node with the { } button. Compared as string unless both sides are valid numbers for greater/less than. ${COMPARE_TO_HELP}`,
+        `Type a fixed value, or insert a reference to a previous node with the button “+ Field”. Compared as string unless both sides are valid numbers for greater/less than. ${COMPARE_TO_HELP}`,
       ),
     })
     .describe(

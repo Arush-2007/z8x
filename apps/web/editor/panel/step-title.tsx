@@ -1,7 +1,7 @@
 "use client";
 
 import { cleanStepName } from "@z8x/core/references";
-import { Pencil } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { LongText } from "../../components/long-text";
 import { Button } from "../../components/ui/button";
@@ -14,6 +14,10 @@ import {
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 
+/**
+ * The step's own name, with a pencil that opens a small window for a new one.
+ * References hold the step's id, so a new name changes nothing else.
+ */
 export function StepTitle({
   name,
   usedNames,
@@ -23,35 +27,37 @@ export function StepTitle({
   usedNames: string[];
   onRename: (name: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
   const [typed, setTyped] = useState(name);
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
+  const refuse = (why: string) => {
+    setProblem(why);
+    input.current?.focus();
+  };
   const finish = () => {
-    const cleaned = cleanStepName(typed.trim());
-    if (
-      typed.trim() &&
-      (!cleaned || (cleaned !== name && usedNames.includes(cleaned)))
-    ) {
-      setProblem(
-        !cleaned
-          ? "A name can have the letters A to Z, digits and _. Other letters cannot be used."
-          : "You can't name two nodes the same",
+    const wanted = typed.trim();
+    if (wanted === "") return setIsOpen(false);
+    const cleaned = cleanStepName(wanted);
+    if (cleaned === "") {
+      return refuse(
+        "A name can have the letters A to Z, digits and _. Other letters cannot be used.",
       );
-      input.current?.focus();
-      return;
     }
-    if (cleaned) onRename(cleaned);
-    setOpen(false);
+    if (cleaned !== name && usedNames.includes(cleaned)) {
+      return refuse("You can't name two nodes the same");
+    }
+    onRename(cleaned);
+    setIsOpen(false);
   };
   return (
     <div className="flex items-center gap-1 text-muted-foreground text-sm">
       <LongText label="Step name">{name}</LongText>
       <Dialog
-        open={open}
-        onOpenChange={(show) => {
-          setOpen(show);
+        open={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open);
           setTyped(name);
           setProblem(null);
         }}
@@ -82,7 +88,12 @@ export function StepTitle({
             }}
           >
             <div className="space-y-2">
-              <Label htmlFor={id}>Step name</Label>
+              <Label
+                htmlFor={id}
+                className="font-normal text-[13px] text-muted-foreground"
+              >
+                Step name
+              </Label>
               <Input
                 ref={input}
                 id={id}
@@ -91,13 +102,13 @@ export function StepTitle({
                   setTyped(event.target.value);
                   setProblem(null);
                 }}
-                aria-invalid={!!problem}
-                aria-describedby={problem ? id + "-error" : undefined}
+                aria-invalid={problem !== null}
+                aria-describedby={problem ? `${id}-error` : undefined}
               />
               {problem ? (
                 <p
                   role="alert"
-                  id={id + "-error"}
+                  id={`${id}-error`}
                   className="text-destructive text-sm"
                 >
                   {problem}
@@ -108,7 +119,8 @@ export function StepTitle({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setOpen(false)}
+                className="text-muted-foreground"
+                onClick={() => setIsOpen(false)}
               >
                 Cancel
               </Button>
@@ -116,17 +128,17 @@ export function StepTitle({
                 Done
               </Button>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="absolute top-3 right-3"
-              aria-label="Close"
-              onClick={() => setOpen(false)}
-            >
-              ×
-            </Button>
           </form>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute top-3 right-3 text-muted-foreground"
+            aria-label="Close"
+            onClick={() => setIsOpen(false)}
+          >
+            <X />
+          </Button>
         </DialogContent>
       </Dialog>
     </div>

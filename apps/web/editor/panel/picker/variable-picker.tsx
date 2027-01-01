@@ -23,6 +23,14 @@ import {
   written,
 } from "./picker-sources";
 
+/**
+ * “Select field”, in two lists: the earlier steps, and the fields of the one that
+ * was opened. It stands beside the panel, and closes after a pick.
+ *
+ * The button puts the person into its search. After `@<` they stay in the field
+ * and go on typing, which narrows the lists, and the arrow keys and Enter belong
+ * to the picker.
+ */
 export function VariablePicker({
   isOpen,
   onOpenChange,
@@ -30,6 +38,7 @@ export function VariablePicker({
   query,
   fieldRef,
   buttonClassName,
+  buttonText,
   fieldButton = false,
 }: {
   isOpen: boolean;
@@ -43,11 +52,11 @@ export function VariablePicker({
   query: string | null;
   /** The field it writes into. */
   fieldRef: RefObject<HTMLElement | null>;
-  /**
-   * Shows a button that opens it, for the keypad of a formula. It then closes
-   * after each pick. Without a button it stays, so that several can be picked.
-   */
+  /** Shows a button that opens it, such as in the keypad of a formula. */
   buttonClassName?: string;
+  /** What the button says, instead of showing only braces. */
+  buttonText?: string;
+  /** Shows the button “+ Field” at the end of a field. */
   fieldButton?: boolean;
 }) {
   const { sources: allSources, sourcesProblem } = usePanel();
@@ -78,24 +87,26 @@ export function VariablePicker({
     JSON.stringify([query, search, opened?.key]),
     count,
   );
-  const close = (restore = true) => {
+  /** @param focus where the person goes on: where they were, or nowhere new */
+  const close = (focus: "button" | "field" | "none") => {
     setSearch("");
     setOpenedKey(null);
     onOpenChange(false);
-    if (restore)
-      requestAnimationFrame(() =>
-        (query === null && button.current
-          ? button.current
-          : fieldRef.current?.querySelector<HTMLElement>(
-              "[role=textbox],input,textarea",
-            )
-        )?.focus({ preventScroll: true }),
-      );
+    if (focus === "none") return;
+    // Only then, because Options is hidden for as long as this shows.
+    requestAnimationFrame(() =>
+      (focus === "button" && query === null && button.current
+        ? button.current
+        : fieldRef.current?.querySelector<HTMLElement>(
+            "[role=textbox],input,textarea",
+          )
+      )?.focus({ preventScroll: true }),
+    );
   };
   const pick = (field?: PickerField) => {
     if (!field || field.blocked) return;
     onPick(field.path);
-    close(false);
+    close("field");
   };
   const show = (key: string | null) => {
     setOpenedKey(key);
@@ -124,7 +135,7 @@ export function VariablePicker({
         target.closest('[data-slot="dialog-content"]') ===
         fieldRef.current?.closest('[data-slot="dialog-content"]')
       )
-        close(false);
+        close("none");
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside, true);
@@ -139,15 +150,17 @@ export function VariablePicker({
       {fieldButton || buttonClassName ? (
         <Button
           type="button"
-          variant={fieldButton ? "ghost" : "outline"}
+          variant={fieldButton ? "ghost" : buttonText ? "link" : "outline"}
           ref={button}
           className={fieldButton ? "field-button" : buttonClassName}
           aria-label={
-            fieldButton ? "Select field" : "Insert a field from upstream nodes"
+            fieldButton
+              ? "Select field"
+              : (buttonText ?? "Insert a field from upstream nodes")
           }
           aria-pressed={isOpen}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => (isOpen ? close() : onOpenChange(true))}
+          onClick={() => (isOpen ? close("button") : onOpenChange(true))}
         >
           {fieldButton ? (
             <>
@@ -155,7 +168,10 @@ export function VariablePicker({
               <span>Field</span>
             </>
           ) : (
-            <Braces />
+            <>
+              <Braces />
+              {buttonText}
+            </>
           )}
         </Button>
       ) : null}
@@ -165,7 +181,7 @@ export function VariablePicker({
           typing={typing}
           title={opened?.node.name ?? "Select field"}
           onBack={openedKey ? () => show(null) : undefined}
-          onClose={() => close()}
+          onClose={() => close("button")}
         >
           <div ref={list} className="flex min-h-0 flex-col gap-4 p-5">
             <div className="relative">
@@ -357,15 +373,18 @@ const FieldRow = ({
           <span className="min-w-0 break-words font-medium text-foreground">
             {label}
           </span>
-          <Plus aria-hidden className="ml-auto size-4 shrink-0 text-primary" />
           {example ? (
             <LongText
               label="Example"
-              className="max-w-[55%] shrink-0 text-muted-foreground text-xs"
+              className="ml-auto max-w-[55%] shrink-0 text-muted-foreground text-xs"
             >
               {example}
             </LongText>
           ) : null}
+          <Plus
+            aria-hidden
+            className="size-4 shrink-0 self-center text-primary"
+          />
         </span>
 
         {blocked ? (

@@ -79,6 +79,7 @@ const FIELDS = {
 const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule"];
 /** These show their messages or their help text in a place of their own. */
 const WITH_OWN_MESSAGES: Kind[] = ["formula"];
+const WITH_OWN_HELP: Kind[] = ["schedule"];
 
 /** The setting that holds what a formula or code uses, in every node with one. */
 const VALUES = "values";
@@ -89,8 +90,7 @@ export function SettingsForm({
   form,
   onChange,
   place = "",
-  isQuestion = isComparison(schema),
-  optionsOnly = false,
+  part = "all",
   remove,
 }: {
   schema: DescribedSchema;
@@ -98,12 +98,13 @@ export function SettingsForm({
   onChange: (form: Form, changed: string) => void;
   /** Where these settings are, such as `cases.0`. */
   place?: string;
-  /** Shows them beside each other and without labels, as one question. */
-  isQuestion?: boolean;
-  optionsOnly?: boolean;
+  /** The settings of a step that stand in Options are left out of its panel. */
+  part?: "all" | "panel" | "options";
+  /** The button that removes a question, at the end of its line. */
   remove?: ReactNode;
 }) {
   const shown = shownSettings(schema, form);
+  const line = lineOf(schema);
   const program = shown.find(({ field }) => isProgram(field.kind));
   // Shown together with the formula or code that uses them.
   const valuesSetting =
@@ -118,15 +119,14 @@ export function SettingsForm({
       placeIn(place, changed),
     );
 
-  const show = (setting: Setting, isSmall: boolean) => (
+  const show = (setting: Setting) => (
     <SettingField
       key={setting.name}
       setting={setting}
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
-      isSmall={isSmall}
-      isLabelHidden={isQuestion && !isSmall && setting.name !== "name"}
+      isLabelHidden={line.includes(setting.name)}
       values={
         setting === program && valuesSetting
           ? {
@@ -144,56 +144,88 @@ export function SettingsForm({
     />
   );
 
-  const settings = shown.filter((s) => s !== valuesSetting);
-  if (!isQuestion)
+  const settings = shown.filter((setting) => setting !== valuesSetting);
+  if (line.length === 0) {
     return settings
-      .filter((s) => Boolean(s.field.group) === optionsOnly)
-      .map((s) => show(s, false));
-  const options = settings.filter((s) => s.field.group);
-  return (
-    <>
-      {settings.filter((s) => s.name === "name").map((s) => show(s, false))}
+      .filter(
+        ({ field }) =>
+          part === "all" ||
+          (field.group !== undefined) === (part === "options"),
+      )
+      .map(show);
+  }
+  const inLine = settings.filter(({ name }) => line.includes(name));
+  const options = settings.filter(({ field }) => field.group !== undefined);
+  return settings.map((setting) => {
+    if (options.includes(setting)) return null;
+    if (!inLine.includes(setting)) return show(setting);
+    // The whole question is shown in the place of its first setting.
+    if (setting !== inLine[0]) return null;
+    return (
       <Question
-        places={options.map((s) => placeIn(place, s.name))}
-        changed={options.some((s) => isChanged(s, form.values[s.name]))}
-        options={options.map((s) => show(s, true))}
+        key="question"
+        isAboutColumn={setting.field.kind === "sheet-column"}
+        places={options.map(({ name }) => placeIn(place, name))}
+        isChanged={options.some((one) => isChanged(one, form.values[one.name]))}
+        options={options.map(show)}
         remove={remove}
       >
-        {settings
-          .filter((s) => !s.field.group && s.name !== "name")
-          .map((s) => show(s, false))}
+        {inLine.map(show)}
       </Question>
-    </>
-  );
+    );
+  });
 }
 
-export function isComparison(schema: DescribedSchema) {
-  return (
-    schema.properties?.operator?.field?.kind === "choice" &&
-    !!schema.properties.compareTo
-  );
+/**
+ * The settings of a `comparison` that stand in one line: what it is about, which
+ * is the setting before the operator, the operator, and the value. Empty for
+ * settings that ask no question.
+ */
+function lineOf({ properties = {} }: DescribedSchema): string[] {
+  const names = Object.keys(properties);
+  const at = names.indexOf("operator");
+  const isQuestion =
+    at > 0 &&
+    properties.operator?.field?.kind === "choice" &&
+    names.includes("compareTo");
+  return isQuestion ? [names[at - 1] ?? "", "operator", "compareTo"] : [];
 }
+
+/** The settings of a step that stand in Options, beside the panel. */
+export const inOptions = (schema: DescribedSchema, form: Form): Setting[] =>
+  // A question has them below its line.
+  lineOf(schema).length > 0
+    ? []
+    : shownSettings(schema, form).filter(
+        ({ field }) => field.group !== undefined,
+      );
 
 function Question({
+  isAboutColumn,
   places,
-  changed,
+  isChanged,
   children,
   options,
   remove,
 }: {
+  /** A list of columns needs less room than a text. */
+  isAboutColumn: boolean;
   places: string[];
-  changed: boolean;
+  isChanged: boolean;
   children: ReactNode;
   options: ReactNode;
   remove: ReactNode;
 }) {
-  const [opened, setOpened] = useState(false);
+  const [isOpened, setIsOpened] = useState(false);
   const { problems } = usePanel();
-  const open = opened || places.some((place) => problems.has(place));
+  // A message must never stay folded away.
+  const isOpen = isOpened || places.some((place) => problems.has(place));
   return (
     <div className="question">
       <div className="question-line">
-        <div className="question-fields">{children}</div>
+        <div className="question-fields" data-about-column={isAboutColumn}>
+          {children}
+        </div>
         {places.length > 0 ? (
           <Button
             type="button"
@@ -201,18 +233,19 @@ function Question({
             size="icon"
             className="relative mt-1 size-8"
             aria-label="Comparison options"
-            aria-expanded={open}
-            onClick={() => setOpened(!open)}
+            aria-description={isChanged ? "Some are on" : undefined}
+            aria-expanded={isOpen}
+            onClick={() => setIsOpened(!isOpen)}
           >
             <Ellipsis />
-            {changed ? (
+            {isChanged ? (
               <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
             ) : null}
           </Button>
         ) : null}
         {remove}
       </div>
-      {places.length > 0 && open ? (
+      {places.length > 0 && isOpen ? (
         <div className="mt-4 space-y-4 border-t pt-4">{options}</div>
       ) : null}
     </div>
@@ -235,7 +268,6 @@ function SettingField({
   place,
   value,
   onChange,
-  isSmall,
   isLabelHidden,
   values,
 }: Omit<FieldProps, "control"> & {
@@ -254,7 +286,7 @@ function SettingField({
       ? ofValues
       : []
     : messages;
-  const help = description?.replaceAll("{ } button", "+ Field button");
+  const help = WITH_OWN_HELP.includes(kind) ? undefined : description;
 
   // The items of such a list say what they are: “Case 1”.
   const isGroupList =
@@ -262,7 +294,7 @@ function SettingField({
   const label =
     WITHOUT_LABEL.includes(kind) || isGroupList ? null : (
       <Label
-        id={id + "-label"}
+        id={`${id}-label`}
         htmlFor={id}
         data-error={messages.length > 0}
         className={cn(
@@ -280,7 +312,6 @@ function SettingField({
       place={place}
       value={value}
       onChange={onChange}
-      isSmall={isSmall}
       values={values}
       control={{
         id,
@@ -294,7 +325,7 @@ function SettingField({
   );
   return (
     <Help
-      id={id + "-help"}
+      id={`${id}-help`}
       text={help}
       className={cn(
         "setting grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5",
@@ -304,7 +335,7 @@ function SettingField({
     >
       {label}
       {field}
-      <Messages id={id + "-messages"} messages={shownBelow} />
+      <Messages id={`${id}-messages`} messages={shownBelow} />
     </Help>
   );
 }
@@ -381,12 +412,11 @@ function ListField({
       )}
       <Button
         type="button"
-        variant="outline"
-        size={isGroups ? "default" : "sm"}
-        className="w-full"
+        variant="link"
+        className="add-button"
         onClick={() => onChange([...value, newItem(schema, field)])}
       >
-        <Plus className={cn("size-4", isGroups && "mr-2")} />
+        <Plus className="size-4" />
         Add {itemName}
       </Button>
     </div>
@@ -418,7 +448,7 @@ function RowMatchField({
           className="space-y-3"
         >
           {index > 0 ? (
-            <div className="flex items-center gap-3 font-semibold text-muted-foreground text-xs before:flex-1 before:border-t after:flex-1 after:border-t">
+            <div className="flex items-center gap-3 font-semibold text-muted-foreground text-xs before:flex-1 before:border-border before:border-t after:flex-1 after:border-border after:border-t">
               AND
             </div>
           ) : null}
@@ -431,7 +461,7 @@ function RowMatchField({
                   size="icon"
                   className="mt-1 size-8"
                   onClick={() => onChange(value.filter((one) => one !== item))}
-                  aria-label={"Remove condition " + (index + 1)}
+                  aria-label={`Remove condition ${index + 1}`}
                 >
                   <X />
                 </Button>
@@ -445,18 +475,16 @@ function RowMatchField({
               )
             }
             place={placeIn(place, index)}
-            isQuestion
           />
         </div>
       ))}
       <Button
         type="button"
-        variant="ghost"
-        className="px-0 text-primary"
-        size="sm"
+        variant="link"
+        className="add-button"
         onClick={() => onChange([...value, newItem(schema, field)])}
       >
-        <Plus className="mr-1.5 size-3.5" />
+        <Plus className="size-4" />
         Add condition
       </Button>
     </div>
@@ -487,7 +515,7 @@ function SingleItem({
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">
-        <Label id={id + "-label"} htmlFor={id} className="sr-only">
+        <Label id={`${id}-label`} htmlFor={id} className="sr-only">
           {label}
         </Label>
         <div className="min-w-0 flex-1">
@@ -498,7 +526,6 @@ function SingleItem({
             onChange={(value) =>
               onChange({ ...item.form, values: { [ITSELF]: value } })
             }
-            isSmall={false}
             values={null}
             control={{
               id,

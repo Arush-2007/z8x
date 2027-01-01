@@ -51,7 +51,8 @@ const settingsIn = async (database: Database, id: string, stepId: string) => {
   const { steps } = draft as WorkflowDraft;
   return steps.find((step) => step.id === stepId)?.settings;
 };
-const textOf = (panel: Locator) => panel.getByLabel("Text", { exact: true });
+const textOf = (panel: Locator) =>
+  panel.getByRole("textbox", { name: "Text", exact: true });
 const saveState = (page: Page) => page.locator("header").getByRole("status");
 
 test("the picker offers the steps that run before this one", async ({

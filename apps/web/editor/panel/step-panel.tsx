@@ -25,6 +25,7 @@ import { textOfAnswer, textOfMissing } from "../../credentials/login-answers";
 import { loginAddress } from "../../credentials/requests";
 import { StepIcon } from "../step-icon";
 import type { StepPanelProps } from "../step-panel-props";
+import "./panel.css";
 import { Account } from "./account";
 import {
   type Form,
@@ -33,15 +34,14 @@ import {
   placesOf,
   problemsInForm,
   saveForm,
-  shownSettings,
   sortProblems,
 } from "./form";
-import { Help } from "./help";
+import { Help, HelpLayer } from "./help";
 import { Messages } from "./message";
 import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
-import { isChanged, isComparison, SettingsForm } from "./settings-form";
+import { inOptions, isChanged, SettingsForm } from "./settings-form";
 import { SheetProvider } from "./sheet/sheet-context";
 import { tableSettingsOf } from "./sheet/table-settings";
 import { SideContext, SidePanel } from "./side-panel";
@@ -75,7 +75,6 @@ export function StepPanel({
     ),
   }));
   const [name, setName] = useState(opened.name);
-
   const [connectionId, setConnectionId] = useState(
     returned?.connectionId ?? opened.connectionId,
   );
@@ -96,18 +95,34 @@ export function StepPanel({
   const [loginProblem, setLoginProblem] = useState(
     textOfAnswer(returned?.answer ?? null),
   );
+  /** Where the account is drawn. */
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  /** Where the cards beside the panel are drawn. */
   const [host, setHost] = useState<HTMLDivElement | null>(null);
-  const onEscape = useRef<(() => void) | null>(null);
-  const [options, setOptions] = useState(false);
+  const closePicker = useRef<(() => void) | null>(null);
+  const options = inOptions(node.input, form);
+  const isAboutOptions = ({ setting }: FormProblem) =>
+    options.some(
+      ({ name }) => setting === name || setting?.startsWith(`${name}.`),
+    );
+  // A message must never stay out of sight.
+  const [hasOptionsOpen, setHasOptionsOpen] = useState(() =>
+    problems.some(isAboutOptions),
+  );
   const optionsButton = useRef<HTMLButtonElement>(null);
-  const groups = isComparison(node.input)
-    ? []
-    : shownSettings(node.input, form).filter((s) => s.field.group);
   const closeOptions = () => {
-    setOptions(false);
+    setHasOptionsOpen(false);
     optionsButton.current?.focus();
   };
+  /** Closes the card beside the panel, if there is one, instead of the panel. */
+  const closeSideFirst = (event: Event) => {
+    const closeSide =
+      closePicker.current ?? (hasOptionsOpen ? closeOptions : null);
+    if (!closeSide) return;
+    event.preventDefault();
+    closeSide();
+  };
+  const side = useMemo(() => ({ host, onEscape: closePicker }), [host]);
   const contentRef = useRef<HTMLFormElement>(null);
   /** Counts the tries to save. An answer to an older one comes too late. */
   const tries = useRef(0);
@@ -176,15 +191,10 @@ export function StepPanel({
 
   const refuse = (found: FormProblem[]) => {
     setProblems(found);
-    const inOptions = found.some((problem) =>
-      groups.some(
-        ({ name }) =>
-          problem.setting === name || problem.setting?.startsWith(name + "."),
-      ),
-    );
-    setOptions(inOptions);
+    const isInOptions = found.some(isAboutOptions);
+    setHasOptionsOpen(isInOptions);
     requestAnimationFrame(() =>
-      (inOptions ? host : contentRef.current)
+      (isInOptions ? host : contentRef.current)
         ?.querySelector('[data-slot="form-message"]')
         ?.scrollIntoView({ block: "center" }),
     );
@@ -295,28 +305,23 @@ export function StepPanel({
     onClose();
   };
 
+  const hasChangedOptions = options.some((setting) =>
+    isChanged(setting, form.values[setting.name]),
+  );
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent
         showCloseButton={false}
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
+        onOpenAutoFocus={(event) => {
+          // Not to the first button, whose help text would show at once.
+          event.preventDefault();
           contentRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
         }}
         className="step-frame"
-        onPointerDownOutside={(event) => {
-          if (onEscape.current || options) {
-            event.preventDefault();
-            (onEscape.current ?? closeOptions)();
-          }
-        }}
-        onEscapeKeyDown={(event) => {
-          if (onEscape.current || options) {
-            event.preventDefault();
-            (onEscape.current ?? closeOptions)();
-          }
-        }}
+        onPointerDownOutside={closeSideFirst}
+        onEscapeKeyDown={closeSideFirst}
       >
+        <HelpLayer />
         <div className="step-head flex items-center gap-3 border-b">
           <DialogTitle className="sr-only">{name}</DialogTitle>
           <DialogDescription className="sr-only">{node.name}</DialogDescription>
@@ -331,10 +336,11 @@ export function StepPanel({
               <Help
                 text={node.input.description || node.description}
                 id="node-info"
-                alwaysFloat
+                isAlwaysInBox
               >
                 <button
                   type="button"
+                  data-help-button
                   aria-label="About this node"
                   aria-describedby="node-info"
                   className="grid size-6 place-items-center rounded text-muted-foreground hover:text-primary"
@@ -360,7 +366,7 @@ export function StepPanel({
             <X />
           </Button>
         </div>
-        <SideContext value={{ host, onEscape }}>
+        <SideContext value={side}>
           <PanelProvider
             neverFilled={node.neverFilled}
             workflowId={workflowId}
@@ -395,6 +401,7 @@ export function StepPanel({
                       schema={node.input}
                       form={form}
                       onChange={changeByPerson}
+                      part="panel"
                     />
                   </SheetProvider>
                   {node.start === "schedule" ? (
@@ -408,14 +415,14 @@ export function StepPanel({
                     </p>
                   ) : null}
 
-                  {options && groups.length > 0 ? (
+                  {hasOptionsOpen && options.length > 0 ? (
                     <SidePanel title="Options" onClose={closeOptions}>
                       <div className="themed-scrollbar space-y-5 overflow-y-auto p-5">
                         <SettingsForm
                           schema={node.input}
                           form={form}
                           onChange={changeByPerson}
-                          optionsOnly
+                          part="options"
                         />
                       </div>
                     </SidePanel>
@@ -424,17 +431,23 @@ export function StepPanel({
               )}
             </form>
             <div className="step-foot flex shrink-0 items-center gap-2 border-t">
-              {!account?.hidesSettings && groups.length > 0 ? (
+              {!account?.hidesSettings && options.length > 0 ? (
                 <Button
                   ref={optionsButton}
                   type="button"
                   variant="outline"
-                  aria-pressed={options}
+                  aria-label="Options"
+                  aria-description={
+                    hasChangedOptions ? "Some were changed" : undefined
+                  }
+                  aria-pressed={hasOptionsOpen}
                   disabled={isSaving}
-                  onClick={() => (options ? closeOptions() : setOptions(true))}
+                  onClick={() =>
+                    hasOptionsOpen ? closeOptions() : setHasOptionsOpen(true)
+                  }
                 >
                   <SlidersHorizontal /> Options
-                  {groups.some((s) => isChanged(s, form.values[s.name])) ? (
+                  {hasChangedOptions ? (
                     <span
                       className="size-1.5 rounded-full bg-primary"
                       title="Changed"

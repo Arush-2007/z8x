@@ -4,7 +4,7 @@ z8x is a workflow automation platform. A workflow starts when something happens,
 
 Each published workflow is a version that never changes. Each run is a row in Postgres, and its results are saved around every outside action, so a crash continues the run instead of repeating it.
 
-Built by Arav Jain, with help from Claude and Codex.
+Built by Arav Jain, with help from Claude.
 
 ## Edit a step
 

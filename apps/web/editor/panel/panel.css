@@ -1,0 +1,388 @@
+/* The look of the settings panel and of the cards beside it, for every node. */
+.variable-box {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  border-width: 1px;
+  container-type: inline-size;
+}
+.step-frame[data-slot="dialog-content"] {
+  width: min(624px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(90dvh, calc(100dvh - 32px));
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow:
+    0 4px 0 #1d386010,
+    0 12px 38px #14284d12;
+}
+.step-frame > .themed-scrollbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: visible;
+  padding: 0;
+}
+.step-frame,
+.column-frame,
+.step-rename {
+  --pad: 23px;
+  --input: var(--step-outline);
+}
+.step-head,
+.step-foot {
+  padding: 14px var(--pad);
+  flex-shrink: 0;
+}
+.step-head {
+  padding-block: 11px;
+}
+.step-account {
+  max-width: 39%;
+  min-width: 0;
+}
+.step-body {
+  padding: 18px var(--pad) 22px;
+  overscroll-behavior: contain;
+}
+.step-body:empty {
+  padding: 0;
+}
+.step-frame
+  :is(.step-head, .step-foot, .step-side)
+  button[aria-label^="Close"] {
+  color: var(--muted-foreground);
+}
+.step-foot button {
+  height: 40px;
+  border-radius: 8px;
+  padding-inline: 18px;
+}
+.step-foot button[aria-pressed="true"],
+.field-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.step-frame
+  :is(
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    [data-slot="textarea"]
+  ),
+.step-rename input,
+.variable-box {
+  min-height: 42px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: none;
+  font-size: 14px;
+}
+.step-frame
+  :is(
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    [data-slot="textarea"]
+  ):not([aria-invalid="true"]),
+.step-rename input:not([aria-invalid="true"]),
+.variable-box {
+  border-color: var(--step-outline);
+}
+.step-frame .account-pill[data-slot="select-trigger"] {
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.step-frame
+  :is(
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    [data-slot="textarea"]
+  ):focus-visible,
+.step-rename input:focus-visible,
+.variable-box:focus-within,
+.variable-box:has([aria-pressed="true"]) {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.step-frame .step-toggle {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.step-toggle :is(.step-help, [data-slot="form-message"]) {
+  grid-column: 1 / -1;
+}
+.step-toggle [role="switch"] {
+  grid-area: 1 / 2;
+}
+.setting > label {
+  line-height: 1.45;
+}
+.step-frame .step-toggle > label {
+  font-size: 14px;
+  color: var(--foreground);
+  line-height: 1.5;
+}
+
+.step-frame .setting:has(> [role="group"]):not(:first-child) {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.variable-box:has([aria-invalid="true"]) {
+  border-color: var(--destructive);
+}
+.variable-box > .chip-editor,
+.variable-box > textarea[data-slot] {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 10px;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 28px;
+  min-height: 40px;
+  cursor: text;
+}
+.variable-box > .chip-editor[aria-multiline="true"] {
+  min-height: 112px;
+}
+.chip-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.chip-editor:has(> [data-reference]) {
+  padding-block: 5px;
+}
+.chip-editor [data-reference] {
+  display: inline-flex;
+  position: relative;
+  /* In a narrow field, the two names stand below each other. */
+  flex-wrap: wrap;
+  column-gap: 5px;
+  vertical-align: middle;
+  max-width: 100%;
+  padding: 3px 24px 3px 8px;
+  margin-block: 1px;
+  border-radius: 6px;
+  cursor: default;
+  /* Breaks a word only if it is longer than the line. */
+  overflow-wrap: break-word;
+  background: #f0ecff;
+  color: #58408f;
+  font-size: 13px;
+  line-height: 21px;
+}
+.chip-editor [data-reference] > :is(strong, span) {
+  min-width: 0;
+  max-width: 100%;
+}
+.chip-editor [data-reference] strong {
+  color: #6739bc;
+}
+.dark .chip-editor [data-reference] {
+  background: #392861;
+  color: #e4d9ff;
+}
+.dark .chip-editor [data-reference] strong {
+  color: #d3baff;
+}
+.chip-editor [data-missing="true"],
+.dark .chip-editor [data-missing="true"] {
+  background: color-mix(in srgb, var(--destructive) 13%, var(--card));
+  color: var(--destructive);
+}
+.step-frame .chip-editor [data-missing="true"] strong,
+.column-frame .chip-editor [data-missing="true"] strong,
+.dark .chip-editor [data-missing="true"] strong {
+  color: inherit;
+}
+.chip-editor [data-reference] button {
+  position: absolute;
+  inset-block: 3px;
+  right: 3px;
+  width: 20px;
+  border-radius: 4px;
+  font-size: 17px;
+  cursor: pointer;
+}
+.chip-editor [data-reference] button:hover {
+  background: #6739bc20;
+}
+.variable-box .field-button {
+  height: 26px;
+  margin-top: 7px;
+  padding: 0 12px;
+  gap: 4px;
+  border-radius: 0 5px 5px 0;
+  border-left: 1px solid var(--border);
+  color: var(--primary);
+  font-weight: 400;
+}
+/* Beside two other fields, a chip needs the room of the word “Field”. */
+@container (max-width: 215px) {
+  .variable-box .field-button {
+    padding-inline: 8px;
+  }
+  .variable-box .field-button span {
+    display: none;
+  }
+}
+/* Adds an entry to a list, such as “+ Add condition”. */
+.add-button[data-slot="button"] {
+  height: 32px;
+  padding-inline: 0;
+  justify-content: flex-start;
+  font-weight: 400;
+}
+.add-button[data-slot="button"]:hover {
+  box-shadow: none;
+}
+.step-frame :is(.step-body, .step-foot, .step-side) .border.bg-background {
+  background: var(--card);
+  border-color: var(--step-outline);
+}
+
+.question {
+  container-type: inline-size;
+}
+.question-line {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+}
+.question-fields {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: 8px;
+}
+.question-fields:has(> :nth-child(3)) {
+  grid-template-columns: minmax(0, 1fr) 142px minmax(0, 1fr);
+}
+.question-fields[data-about-column="true"]:has(> :nth-child(3)) {
+  grid-template-columns: 142px 142px minmax(0, 1fr);
+}
+@container (max-width: 480px) {
+  .question-fields:has(> :nth-child(3)),
+  .question-fields[data-about-column="true"]:has(> :nth-child(3)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .question-fields > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+.step-side {
+  position: absolute;
+  left: calc(100% + 16px);
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-height: min(90dvh, calc(100dvh - 32px));
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow:
+    0 4px 0 #1d386010,
+    0 8px 22px #14284d12;
+}
+.step-side > :first-child {
+  flex-shrink: 0;
+}
+.step-sides:has([data-picker="true"]) [data-picker="false"],
+.step-sides:has([data-picker="true"]) .side-shade:first-child {
+  display: none;
+}
+.step-side .step-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.step-side .step-pair input {
+  width: 100%;
+}
+.step-side .step-pair > div {
+  grid-area: 2 / 1 / 3 / 3;
+}
+@media (min-width: 992px) {
+  .step-frame:has(.step-side) {
+    left: calc(50% - 168px);
+  }
+}
+@media (min-width: 1140px) {
+  .column-frame:has(.step-side) {
+    left: calc(50% - 168px);
+  }
+}
+@media (max-width: 1139px) {
+  .column-frame .step-side {
+    left: auto;
+    right: 0;
+  }
+  .column-frame .side-shade {
+    position: absolute;
+    inset: 0;
+    background: #16263c52;
+    z-index: 1;
+    border-radius: inherit;
+  }
+}
+@media (max-width: 991px) {
+  .step-side {
+    left: auto;
+    right: 0;
+  }
+  .side-shade {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: #16263c52;
+    border-radius: 16px;
+  }
+}
+@media (max-width: 499px) {
+  .step-frame[data-slot="dialog-content"] {
+    --pad: 14px;
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 20px);
+  }
+  .step-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .step-account {
+    order: 1;
+    max-width: 100%;
+    width: 100%;
+  }
+  .step-foot button {
+    padding-inline: 11px;
+    min-width: 0;
+  }
+  .step-side {
+    width: 100%;
+  }
+  .step-help {
+    grid-row: 2;
+  }
+  .question-fields {
+    align-items: start;
+  }
+  .question-fields .step-help {
+    grid-row: auto;
+  }
+  .question-fields label.sr-only {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    margin: 0;
+    white-space: normal;
+  }
+}

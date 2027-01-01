@@ -1,6 +1,6 @@
 import type { JsonObject, WorkflowStep } from "@z8x/core/contracts";
 import type { DescribedSchema, NodeDescription } from "@z8x/core/node-format";
-import { fieldOf } from "@z8x/core/references";
+import { fieldOf, INPUTS } from "@z8x/core/references";
 import { type GivenByStep, whyNotReferable } from "./given-fields";
 
 /** A field that can be picked. */
@@ -23,6 +23,8 @@ export interface PickerSource {
   /** For its icon. */
   node: NodeDescription;
   fields: PickerField[];
+  /** Whether a run has shown all that it gives. Until then, more is possible. */
+  isComplete: boolean;
   /** Said below the fields, such as that the workflow has never run. */
   note: string | null;
 }
@@ -53,6 +55,7 @@ export function pickerSources(
       sublabel: node.name === step.name ? undefined : node.name,
       node,
       fields,
+      isComplete: given?.[step.id]?.isTooLarge === false,
       note: noteFor(step.id, given),
     };
   });
@@ -120,6 +123,53 @@ function promisedIn(
       ...promisedIn(inner, settings, `${path}.`),
     ];
   });
+}
+
+/** Like `orders.0.name`: the picker lists only the first entry of a list. */
+const ofFirstEntry = (path: string): string =>
+  path.replace(/\.\d+(?=\.|$)/g, ".0");
+
+/**
+ * Whether a reference finds nothing, as far as the editor can tell: its step does
+ * not run before this one, or the step gives no such field. A field that only a
+ * run can show counts as there until one has.
+ *
+ * @param path with the step's name in front
+ */
+export function isMissing(path: string, sources: PickerSource[]): boolean {
+  const [step = ""] = path.split(".", 1);
+  if (step === INPUTS) return false;
+  const source = sources.find(({ label }) => label === step);
+  if (!source) return true;
+  if (path === step) return false;
+  const wanted = ofFirstEntry(path);
+  const isThere = source.fields.some(
+    (field) => ofFirstEntry(field.path) === wanted,
+  );
+  return (
+    !isThere &&
+    (source.isComplete ||
+      !source.fields.some((field) => wanted.startsWith(`${field.path}.`)))
+  );
+}
+
+/** A step that is gone has only its id left, which says nothing to a person. */
+const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+/** What a chip says: the step, and the last name of the path. */
+export function stepAndField(
+  path: string,
+  sources: PickerSource[],
+): { step: string; field: string } {
+  const [step = ""] = path.split(".", 1);
+  const field = sources
+    .flatMap(({ fields }) => fields)
+    .find((field) => field.path === path);
+  return {
+    step: ID.test(step) ? "Missing step" : step,
+    field:
+      field?.label ?? (path === step ? "" : (path.split(".").at(-1) ?? "")),
+  };
 }
 
 /** “OG_Sheets.Job No” and “og_sheets.jobno” are the same. */

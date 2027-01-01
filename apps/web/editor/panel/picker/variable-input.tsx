@@ -1,11 +1,17 @@
 "use client";
 
-import { type ComponentProps, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
 import { usePanel } from "../panel-context";
 import {
-  adjacent,
+  chipBeside,
   draw,
   raw,
   type SelectionRange,
@@ -37,6 +43,7 @@ type Props = Pick<
   onChange: (value: string) => void;
 };
 
+/** A line of text that can hold references to earlier steps. */
 export function VariableInput(props: Props) {
   return (
     <Editor
@@ -47,11 +54,12 @@ export function VariableInput(props: Props) {
   );
 }
 
+/** The same with several lines. */
 export function VariableTextarea(props: Props) {
   return <Editor {...props} multiline />;
 }
 
-/** JSON stays editable as source, even when it includes references. */
+/** JSON, which shows its references as they are written. */
 export function JsonText({ value, onChange, ...props }: Props) {
   const field = useVariableField<HTMLTextAreaElement>({
     value,
@@ -72,10 +80,16 @@ export function JsonText({ value, onChange, ...props }: Props) {
 
 type Snapshot = SelectionRange & { value: string };
 const caret = (position: number) => ({ start: position, end: position });
+const MOST_UNDO = 200;
+/** Letters that follow each other faster than this are undone together. */
+const SAME_WORD_MS = 1000;
 
-/** The editable surface owns its DOM. React owns only the serialized text.
- * Native edits, picker inserts, clipboard operations and chip removal share
- * one history, since replacing DOM nodes invalidates browser undo ranges. */
+/**
+ * A text field that shows its references as chips. No form control can do that, so
+ * this is an element that the browser lets people edit. React knows only the text:
+ * what is inside is drawn by `chip-text.ts` after each change. A browser cannot
+ * undo in what was drawn again, so the field remembers its own changes.
+ */
 function Editor({
   value,
   onChange,
@@ -92,6 +106,8 @@ function Editor({
     undo: [],
     redo: [],
   });
+  /** The last letter that was typed: when, and where the caret was after it. */
+  const lastLetter = useRef({ at: 0, caret: -1 });
   const last = useRef<SelectionRange>(caret(value.length));
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<TriggerRange | null>(null);
@@ -113,9 +129,20 @@ function Editor({
     if (!editor) return;
     if (next.value !== value && save) {
       const { undo } = history.current;
-      undo.push(snapshot());
-      if (undo.length > 100) undo.shift();
+      const isLetter =
+        next.value.length === value.length + 1 &&
+        next.start === next.end &&
+        /\S/.test(next.value.charAt(next.end - 1));
+      const isSameWord =
+        isLetter &&
+        lastLetter.current.caret === next.end - 1 &&
+        Date.now() - lastLetter.current.at < SAME_WORD_MS;
+      if (!isSameWord) undo.push(snapshot());
+      if (undo.length > MOST_UNDO) undo.shift();
       history.current.redo = [];
+      lastLetter.current = isLetter
+        ? { at: Date.now(), caret: next.end }
+        : { at: 0, caret: -1 };
     }
     last.current = next;
     render(editor, next.value);
@@ -132,8 +159,9 @@ function Editor({
   useLayoutEffect(() => {
     remove.current = (range) => replace("", range);
   });
-  // Source labels can arrive after the editor opens. Never disturb an IME session.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: redraw only for external changes
+  // The names of fields arrive later than the text. While letters are put together,
+  // as for Hindi, drawing again would end that.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: nothing else changes what is drawn
   useLayoutEffect(() => {
     const editor = ref.current;
     if (!editor || composing.current) return;
@@ -143,17 +171,26 @@ function Editor({
     if (active) select(editor, last.current);
   }, [value, sources]);
 
+  // A label gives the focus only to a form control.
+  const { id } = props;
+  useEffect(() => {
+    const label = id && document.getElementById(`${id}-label`);
+    if (!label) return;
+    const focus = () => ref.current?.focus();
+    label.addEventListener("click", focus);
+    return () => label.removeEventListener("click", focus);
+  }, [id]);
+
   const input = (editor: HTMLElement) => {
     if (composing.current) return;
-    const text = raw(editor).replaceAll("\u00a0", " ");
-    const range = selected(editor);
-    write({ value: text, ...range });
+    write({ value: raw(editor), ...selected(editor) });
   };
   const travel = (back: boolean) => {
     const { undo, redo } = history.current;
     const next = (back ? undo : redo).pop();
     if (next) {
       (back ? redo : undo).push(snapshot());
+      lastLetter.current = { at: 0, caret: -1 };
       write(next, false);
     }
   };
@@ -180,7 +217,7 @@ function Editor({
         contentEditable
         role="textbox"
         aria-multiline={multiline}
-        aria-labelledby={props.id ? props.id + "-label" : undefined}
+        aria-labelledby={props.id ? `${props.id}-label` : undefined}
         aria-placeholder={placeholder}
         data-placeholder={placeholder}
         className={cn("chip-editor", className)}
@@ -196,13 +233,13 @@ function Editor({
           input(event.currentTarget);
         }}
         onBeforeInput={(event) => {
-          if (!composing.current) {
-            remember();
-            if (event.data === "\n") {
-              event.preventDefault();
-              if (multiline) replace("\n");
-            }
-          }
+          // React's type leaves out the text that it is about to write.
+          const { data } = event as unknown as { data: string | null };
+          if (composing.current || !data?.includes("\n")) return;
+          // A browser would put each line into an element of its own.
+          event.preventDefault();
+          remember();
+          replace(multiline ? data : onOneLine(data));
         }}
         onInput={(event) => input(event.currentTarget)}
         onDrop={(event) => event.preventDefault()}
@@ -249,7 +286,7 @@ function Editor({
             replace("");
             return;
           }
-          const range = adjacent(value, back ? start : end, back);
+          const range = chipBeside(value, back ? start : end, back);
           if (!range || start !== end) return;
           event.preventDefault();
           if (deleting) replace("", range);
@@ -272,6 +309,12 @@ function Editor({
         onPick={(path) => {
           const text = written(path);
           replace(multiline ? text : onOneLine(text), trigger ?? last.current);
+          // A field in Options is hidden until now, and there it has no caret.
+          const behind = last.current;
+          requestAnimationFrame(() => {
+            ref.current?.focus({ preventScroll: true });
+            if (ref.current) select(ref.current, behind);
+          });
         }}
       />
     </div>

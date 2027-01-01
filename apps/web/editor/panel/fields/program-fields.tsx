@@ -73,7 +73,12 @@ function Values({ setting, value, values }: ProgramProps) {
 
 export function CodeField(props: ProgramProps) {
   const { setting, value, control, onChange } = props;
-  const field = useVariableField<HTMLTextAreaElement>({ value, onChange });
+  const field = useVariableField<HTMLTextAreaElement>({
+    value,
+    onChange,
+    // In a narrow window the list lies over the code.
+    opensOnFocus: false,
+  });
   return (
     <div className="min-w-0 space-y-4">
       <div ref={field.fieldRef} className="min-w-0">
@@ -92,6 +97,8 @@ export function CodeField(props: ProgramProps) {
         <VariablePicker
           {...field.picker}
           onPick={(path) => pickInto(field, props, path)}
+          buttonClassName="add-button"
+          buttonText="Insert a field"
         />
       </div>
       <Values {...props} />
