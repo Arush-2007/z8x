@@ -1,5 +1,6 @@
 import type { OpenedLine } from "@z8x/adapters/postgres";
 import { ANSWER_LOST, type JsonObject } from "@z8x/core/contracts";
+import { asSetIn } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { expect, test } from "vitest";
 import { contentOf } from "./content";
@@ -16,7 +17,8 @@ const line = (items: JsonObject[], rest?: Partial<OpenedLine>): OpenedLine => ({
 const none = { output: null };
 
 function open(type: string, lines: OpenedLine[], settings: JsonObject = {}) {
-  const content = nodes.find(type, 1)?.dashboard?.content;
+  const node = nodes.find(type, 1);
+  const content = node && asSetIn(node, settings).dashboard?.content;
   if (!content) throw new Error(`${type} has nothing to open`);
   return contentOf(lines, content, settings);
 }
@@ -63,16 +65,15 @@ test("a new row is marked whole, and of an updated one what was written", () => 
     rows: ["3 Z-1* New* ₹200*"],
     markedColumns: [],
   });
-  expect(rows("google-sheets-add", [line([row(3, "New")])]).rows).toEqual([
-    "3 Z-1* New* ₹200*",
-  ]);
+  const add = rows("google-sheets", [line([row(3, "New")])], { action: "add" });
+  expect(add.rows).toEqual(["3 Z-1* New* ₹200*"]);
   const updated = line([row(3, "Sent")], {
     way: "updated",
     branches: ["updated"],
   });
   // The person may have written the name of the column in another way.
-  const values = { status: "Sent" };
-  expect(rows("google-sheets-update", [updated], { values }).rows).toEqual([
+  const update = { action: "update", values: { status: "Sent" } };
+  expect(rows("google-sheets", [updated], update).rows).toEqual([
     "3 Z-1 Sent* ₹200",
   ]);
 });
@@ -81,12 +82,16 @@ test("only the rows that took the way of the line are shown", () => {
   const items = [row(3, "New"), { rowNumber: null, row: {} }];
   const branches = ["found", "not-found"];
   const found = line(items, { way: "found", branches });
-  expect(rows("google-sheets-find", [found]).rows).toEqual(["3 Z-1 New ₹200"]);
+  expect(rows("google-sheets", [found], { action: "find" }).rows).toEqual([
+    "3 Z-1 New ₹200",
+  ]);
 });
 
 test("a table has at most 100 rows, and says how many there are", () => {
   const all = Array.from({ length: 120 }, (_, n) => row(n, "New"));
-  const opened = rows("google-sheets-read", [line(all)]);
+  const opened = rows("google-sheets", [line(all, { way: "found" })], {
+    action: "find",
+  });
   expect([opened.rows.length, opened.count]).toEqual([100, 120]);
 });
 

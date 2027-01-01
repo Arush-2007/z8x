@@ -11,9 +11,10 @@ const inputOf = (type: string) => {
 };
 
 test("only a node with a spreadsheet has these settings", () => {
-  expect(tableSettingsOf(inputOf("google-sheets-add"))).toEqual({
+  expect(tableSettingsOf(inputOf("google-sheets"))).toEqual({
     file: "spreadsheetId",
     tab: "sheetId",
+    headingRow: "headingRow",
     seen: "seen",
   });
   expect(tableSettingsOf(inputOf("ai"))).toBeNull();

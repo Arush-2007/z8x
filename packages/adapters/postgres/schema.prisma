@@ -653,6 +653,7 @@ model AskedTable {
   /// The app's own ids.
   file         String
   tab          String?
+  headingRow   Int       @default(1) @map("heading_row")
   takenAt      DateTime? @map("taken_at") @db.Timestamptz(3)
   answer       Json?
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

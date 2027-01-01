@@ -1,7 +1,7 @@
 import { ask } from "@z8x/core/compare";
 import { NodeError, PermanentError, type z } from "@z8x/core/node-format";
 import type { conditions } from "./settings";
-import { columnAt, FIRST_ROW, isBlank, type Table } from "./table";
+import { columnAt, isBlank, type Table } from "./table";
 
 export type Conditions = z.infer<typeof conditions>;
 
@@ -20,7 +20,7 @@ export function rowsThatFit(
  * already left the row out.
  */
 export function rowTest(
-  { columns, rows }: Table,
+  { columns, rows, firstRow }: Table,
   wanted: Conditions,
   timeZone: string,
 ): (index: number) => boolean {
@@ -49,7 +49,7 @@ export function rowTest(
         } catch (error) {
           if (!(error instanceof NodeError)) throw error;
           throw new PermanentError(
-            `Row ${index + FIRST_ROW}, column “${column}”: ${error.message}`,
+            `Row ${index + firstRow}, column “${column}”: ${error.message}`,
           );
         }
       })

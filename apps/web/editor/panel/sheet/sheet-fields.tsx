@@ -124,7 +124,7 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
 function foundIn(columns: string[] | null): string {
   if (!columns) return "The columns of this tab were not read.";
   if (columns.length === 0) {
-    return "No column names found in the first row of this tab.";
+    return "No column names found in the heading row of this tab.";
   }
   return columns.length === 1 ? "1 column" : `${columns.length} columns`;
 }

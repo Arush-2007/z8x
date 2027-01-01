@@ -31,10 +31,38 @@ export interface NodeTools {
     }): Promise<{ id: string }>;
   };
   code: CodeRunner;
+  /**
+   * For a `write` that is halfway, such as one that has put in a row and not yet
+   * filled it. The engine could only call it again from the start, which would
+   * repeat the first half. So it goes on by itself, or fails for good and says
+   * what is unfinished.
+   */
+  halfway: {
+    /**
+     * Renews the login of this step and returns it. `http` uses it from then on.
+     * All who ask during one call share one renewal, so a login that is refused
+     * after it stays refused.
+     *
+     * Throws a `SignInExpiredError` when the person must log in again, and a
+     * `TemporaryError` or `BusyError` when asking later may help.
+     */
+    renewLogin(): Promise<Connection>;
+    /**
+     * Waits, and returns true. Returns false as soon as the worker is stopping:
+     * then there is no time left to try again.
+     */
+    wait(ms: number): Promise<boolean>;
+  };
   memory: {
     /** Returns the keys that this step has remembered before. */
     seen(keys: string[]): Promise<Set<string>>;
   };
+  /**
+   * The same in every run and after every change of the step, and another one for
+   * every other step, also in a copy of the workflow. For what a step leaves in an
+   * app and has to find again.
+   */
+  stepId: string;
   /** The workspace's own, for a time that names no other. Such as `Asia/Kolkata`. */
   timeZone: string;
 }
@@ -373,7 +401,7 @@ interface Common<Input, Output, Need extends Needed> {
    * node with a `google-sheet` field needs it. The ids come from the browser.
    */
   readTable?(
-    args: Pick<AskedTable, "file" | "tab"> & {
+    args: Pick<AskedTable, "file" | "tab" | "headingRow"> & {
       connection: ConnectionFor<Need>;
       tools: Pick<NodeTools, "http">;
     },
@@ -394,8 +422,14 @@ interface Common<Input, Output, Need extends Needed> {
    * Publishing refuses them. Take the values in separate settings instead.
    */
   neverFilled?: NoInfer<keyof Input & string>[];
-  /** What people see of it on the dashboards. */
-  dashboard?: Dashboard<NoInfer<Input>, NoInfer<Output>>;
+  /**
+   * What people see of it on the dashboards. Use a function for a node that does
+   * several things. It gets the settings as `branches` does. Read it with
+   * `asSetIn`.
+   */
+  dashboard?:
+    | Dashboard<NoInfer<Input>, NoInfer<Output>>
+    | ((settings: JsonObject) => Dashboard<NoInfer<Input>, NoInfer<Output>>);
 }
 
 type Trigger<Input, Output, Need extends Needed> = {
@@ -484,6 +518,19 @@ export type NodeDefinition<
 /** Any node, for code that handles nodes without knowing their settings. */
 // biome-ignore lint/suspicious/noExplicitAny: each node has its own types
 export type AnyNode = NodeDefinition<any, any, any>;
+
+/** A node as one step uses it, with the dashboard for the settings of that step. */
+// biome-ignore lint/suspicious/noExplicitAny: each node has its own types
+export type NodeInStep = AnyNode & { dashboard?: Dashboard<any, any> };
+
+export const asSetIn = (node: AnyNode, settings: JsonObject): NodeInStep => {
+  const { dashboard } = node;
+  return {
+    ...node,
+    dashboard:
+      typeof dashboard === "function" ? dashboard(settings) : dashboard,
+  };
+};
 
 /** Items a `write` sends together when it does not say. */
 export const DEFAULT_AT_ONCE = 10;

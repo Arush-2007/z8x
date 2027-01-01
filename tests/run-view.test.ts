@@ -161,8 +161,8 @@ test("what only the settings panel uses is not shown for a failed step", async (
     [
       [
         "read",
-        "google-sheets-read",
-        { spreadsheetId, sheetId: "0", seen },
+        "google-sheets",
+        { action: "find", rows: "every", spreadsheetId, sheetId: "0", seen },
         randomUUID(),
       ],
     ],
@@ -173,7 +173,7 @@ test("what only the settings panel uses is not shown for a failed step", async (
   const { input, failed } = await r.step("read");
   const settings = input.kind === "settings" ? input.settings : null;
   expect((settings ?? failed[0]?.settings)?.raw).toEqual([
-    { spreadsheetId, sheetId: "0" },
+    { action: "find", rows: "every", spreadsheetId, sheetId: "0" },
   ]);
 });
 

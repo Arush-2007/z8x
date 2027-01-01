@@ -15,8 +15,10 @@ type WantedTable = Omit<AskedTable, "id" | "workspaceId">;
 interface PlayedTab {
   sheetId: number;
   title: string;
-  /** The first row. */
+  /** The first row, or the one after those in `above`. */
   names: string[];
+  /** Rows that stand above the names. */
+  above?: string[][];
   sheetType?: string;
 }
 
@@ -131,13 +133,22 @@ export async function playGoogle(
       sheets.names.set(id, name);
       sheets.put(
         id,
-        ...tabs.map(({ names, ...tab }) => ({ ...tab, rows: [names] })),
+        ...tabs.map(({ names, above = [], ...tab }) => ({
+          ...tab,
+          rows: [...above, names],
+        })),
       );
     }
-    const { type, version, file, tab } = asked;
+    const { type, version, file, tab, headingRow } = asked;
     const answer = await nodes
       .find(type, version)
-      ?.readTable?.({ file, tab, connection, tools: { http: sheets } })
+      ?.readTable?.({
+        file,
+        tab,
+        headingRow,
+        connection,
+        tools: { http: sheets },
+      })
       .catch(({ message }: Error) => ({ problem: message }));
     return route.fulfill({ json: answer satisfies TableAnswer | undefined });
   });

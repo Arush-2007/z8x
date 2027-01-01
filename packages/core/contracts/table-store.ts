@@ -14,6 +14,8 @@ export interface AskedTable {
   file: string;
   /** Null before a tab is chosen. */
   tab: string | null;
+  /** The row that names the columns. The first row of a tab is 1. */
+  headingRow: number;
 }
 
 export interface FoundTable {

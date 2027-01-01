@@ -153,7 +153,7 @@ async function customer(email: string) {
     data: {
       workspaceId,
       connectionId: connection.id,
-      nodeType: "google-sheets-read",
+      nodeType: "google-sheets",
       nodeVersion: 1,
       file: "sheet",
     },

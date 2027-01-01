@@ -75,6 +75,8 @@ type FieldKind =
       kind: "google-sheet";
       /** The setting beside it that holds the tab. */
       tabSetting: string;
+      /** The setting beside it that holds the row with the column names. */
+      headingSetting: string;
       /**
        * The setting beside it that holds a `SeenTab`. The panel fills it in, and
        * never shows it.

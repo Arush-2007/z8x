@@ -16,7 +16,8 @@ export function postgresTableStore(database: Database): TableStore {
       WHERE t.id = next.id
       RETURNING t.id::text, t.workspace_id::text AS "workspaceId",
         t.connection_id::text AS "connectionId", t.node_type AS type,
-        t.node_version AS version, t.file, t.tab`,
+        t.node_version AS version, t.file, t.tab,
+        t.heading_row AS "headingRow"`,
 
     async answer({ id, workspaceId }, answer) {
       await database.$executeRaw`

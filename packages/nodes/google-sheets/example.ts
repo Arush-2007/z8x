@@ -1,8 +1,21 @@
 const spreadsheetId = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE";
 
 export default {
-  settings: { spreadsheetId, sheetId: "0", values: { Name: "Asha" } },
+  settings: {
+    action: "add",
+    spreadsheetId,
+    sheetId: "0",
+    values: { Name: "Asha" },
+  },
+  otherSettings: ["find", "update", "delete", "format"].map((action) => ({
+    action,
+  })),
   answer: [
+    {
+      status: 200,
+      headers: {},
+      body: { sheets: [{ properties: { title: "Leads" } }] },
+    },
     {
       status: 200,
       headers: {},
@@ -29,6 +42,6 @@ export default {
       },
     },
   ],
-  output: { rowNumber: 7, row: { Name: "Asha", Status: "" } },
-  badSettings: { spreadsheetId, sheetId: "0", values: {} },
+  output: { rowNumber: 7, row: { Name: "Asha", Status: "" }, result: "added" },
+  badSettings: { action: "add", spreadsheetId, sheetId: "0", values: {} },
 };

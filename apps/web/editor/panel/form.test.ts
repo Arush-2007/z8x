@@ -38,6 +38,7 @@ const save = (schema: DescribedSchema, form: Form) =>
   saveForm(schema, form, idOf);
 
 const tab = {
+  headingRow: 1,
   spreadsheetId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
   sheetId: "0",
 };
@@ -122,20 +123,17 @@ const fullSettings: Record<string, JsonObject> = {
     body: "Hi,\n@<id-1.link>@",
   },
   "google-form": {},
-  "google-sheets-add": { ...tab, values: { "Phone no.": "@<id-1.phone>@" } },
-  "google-sheets-find": { ...tab, conditions: [condition], take: "first" },
-  "google-sheets-read": tab,
+  "google-sheets": {
+    action: "update",
+    ...tab,
+    updateConditions: [condition],
+    ifSeveralToUpdate: "first",
+    values: { Status: "Called by @<id-2.name>@" },
+  },
   "google-sheets-trigger": {
     ...tab,
     on: "changed",
     columns: ["Status", "Phone no."],
-  },
-  "google-sheets-update": {
-    ...tab,
-    rowNumber: "7",
-    conditions: [condition],
-    ifSeveral: "first",
-    values: { Status: "Called by @<id-2.name>@" },
   },
   "manual-trigger": {},
 };

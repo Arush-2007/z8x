@@ -17,6 +17,7 @@ export async function askTable(
     version,
     file,
     tab,
+    headingRow,
   }: Omit<AskedTable, "id"> & { app: string },
 ): Promise<{ id: string } | "no-login" | "too-many"> {
   const [, [asked]] = await database.$transaction([
@@ -37,8 +38,11 @@ export async function askTable(
       ),
       added AS (
         INSERT INTO asked_tables
-          (workspace_id, connection_id, node_type, node_version, file, tab)
-        SELECT workspace_id, id, ${type}, ${version}, ${file}, ${tab} FROM login
+          (workspace_id, connection_id, node_type, node_version, file, tab,
+            heading_row)
+        SELECT workspace_id, id, ${type}, ${version}, ${file}, ${tab},
+          ${headingRow}::int
+        FROM login
         WHERE (
           SELECT count(*) FROM asked_tables
           WHERE workspace_id = ${workspaceId}::uuid

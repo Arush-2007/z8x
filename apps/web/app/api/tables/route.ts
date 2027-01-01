@@ -59,12 +59,24 @@ function wantedIn(body: string): WantedTable | null {
   } catch {
     return null;
   }
-  const { type, version, connectionId, file, tab } = Object(sent);
+  const {
+    type,
+    version,
+    connectionId,
+    file,
+    tab,
+    headingRow = 1,
+  } = Object(sent);
   return typeof type === "string" &&
     Number.isInteger(version) &&
     typeof connectionId === "string" &&
     typeof file === "string" &&
-    (tab === null || typeof tab === "string")
-    ? { type, version, connectionId, file, tab }
+    (tab === null || typeof tab === "string") &&
+    isRow(headingRow)
+    ? { type, version, connectionId, file, tab, headingRow }
     : null;
 }
+
+/** The step's own code says which rows it accepts. This one fits the database. */
+const isRow = (row: unknown): row is number =>
+  Number.isInteger(row) && Math.abs(Number(row)) < 1_000_000;

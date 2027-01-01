@@ -46,6 +46,7 @@ interface Sheet {
 }
 
 const nothing = () => {};
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const SheetContext = createContext<Sheet>({
   seen: null,
   tabs: null,
@@ -59,6 +60,9 @@ const SheetContext = createContext<Sheet>({
 });
 
 export const useSheet = () => use(SheetContext);
+
+/** So that typing 12 does not ask for row 1 as well. */
+const TYPING_MS = 400;
 
 const NOT_SET_UP = "Choosing a spreadsheet is not set up on this platform yet.";
 
@@ -116,7 +120,7 @@ function ChosenSheet({
     Promise.all([loadOAuth(), loadPicker()]).catch(nothing);
   }, [canChoose]);
 
-  const reload = useRef(nothing);
+  const reload = useRef<(afterMs?: number) => void>(nothing);
   const chosen = account?.chosen;
   const works =
     chosen &&
@@ -137,6 +141,7 @@ function ChosenSheet({
     return {
       spreadsheetId: String(values[names.file] ?? ""),
       tabId: String(values[names.tab] ?? ""),
+      headingRow: Number(values[names.headingRow]),
       seen: seenIn(hidden[names.seen]),
     };
   };
@@ -187,8 +192,11 @@ function ChosenSheet({
     }
   };
 
-  const read = (isLate: () => boolean): Promise<void> => {
-    const done = readNow(isLate);
+  const read = (isLate: () => boolean, afterMs = 0): Promise<void> => {
+    const done =
+      afterMs === 0
+        ? readNow(isLate)
+        : pause(afterMs).then(() => (isLate() ? undefined : readNow(isLate)));
     const ended = done.then(nothing, nothing).then(() => {
       if (readingRef.current === ended) readingRef.current = null;
     });
@@ -197,8 +205,9 @@ function ChosenSheet({
   };
   /** Asks the worker, which has the saved login. Google asks nobody anything. */
   const readNow = async (isLate: () => boolean) => {
-    const { spreadsheetId: file, tabId } = now();
-    if (file === "") return;
+    const { spreadsheetId: file, tabId, headingRow } = now();
+    // Saving says what is wrong with the number of the row.
+    if (file === "" || !Number.isInteger(headingRow) || headingRow < 1) return;
     const { type, version } = node;
     const found: TableAnswer = await readTable({
       type,
@@ -206,6 +215,7 @@ function ChosenSheet({
       connectionId,
       file,
       tab: tabId === "" ? null : tabId,
+      headingRow,
     });
     if (isLate()) return;
     if ("problem" in found) {
@@ -228,10 +238,20 @@ function ChosenSheet({
     }
   };
   useEffect(() => {
-    reload.current = () => {
-      if (now().spreadsheetId !== "") void start("reading", read);
+    reload.current = (afterMs) => {
+      if (now().spreadsheetId === "") return;
+      void start("reading", (isLate) => read(isLate, afterMs));
     };
   });
+
+  const headingRow = form.values[names.headingRow];
+  const lastHeadingRow = useRef(headingRow);
+  // Another row names the columns, so those that were seen are old.
+  useEffect(() => {
+    if (lastHeadingRow.current === headingRow) return;
+    lastHeadingRow.current = headingRow;
+    reload.current(TYPING_MS);
+  }, [headingRow]);
 
   /** Null when somebody closes one of Google's windows. */
   const pick = async (isLate: () => boolean) => {
@@ -302,7 +322,7 @@ function ChosenSheet({
           columns: null,
         },
       );
-      void start("reading", read);
+      void start("reading", (isLate) => read(isLate));
     },
     reload: () => reload.current(),
   };

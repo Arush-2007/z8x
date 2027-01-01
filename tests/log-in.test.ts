@@ -566,7 +566,7 @@ test("only a step that sends emails asks Google for that", async () => {
     const askedBy = async (query: Record<string, string>) =>
       (await start({ ...query, app: "google" })).to.searchParams.get("scope");
     expect(await askedBy({})).toBe(FILES);
-    expect(await askedBy(fromStep("google-sheets-add"))).toBe(FILES);
+    expect(await askedBy(fromStep("google-sheets"))).toBe(FILES);
     expect(await askedBy(fromStep("gmail-send"))).toBe(
       `${FILES} https://www.googleapis.com/auth/gmail.send`,
     );
@@ -605,7 +605,7 @@ test("Google gives a login that lasts, for chosen files only, once for each acco
   };
   try {
     const connect = async () => {
-      const step = { ...fromStep("google-sheets-add"), app: "google" };
+      const step = { ...fromStep("google-sheets"), app: "google" };
       const { to, cookie, state } = await start(step);
       const back = await comeBack({ code: "c", state }, { cookie });
       return { asked: Object.fromEntries(to.searchParams), to: back.to };

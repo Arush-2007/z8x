@@ -1,6 +1,6 @@
 import type { StepLine } from "@z8x/adapters/postgres";
 import type { Json, JsonObject } from "@z8x/core/contracts";
-import type { AnyNode, LineWords } from "@z8x/core/node-format";
+import type { LineWords, NodeInStep } from "@z8x/core/node-format";
 import { formatDuration } from "../../runs/format-duration";
 import { inFull } from "../numbers";
 
@@ -31,7 +31,7 @@ type Line = Pick<
 /** Where the values of the words come from. */
 export interface LineSource {
   line: Line;
-  node: AnyNode;
+  node: NodeInStep;
   /** The settings of the version that the step had then. */
   settings: JsonObject;
   branchName: (id: string) => string;

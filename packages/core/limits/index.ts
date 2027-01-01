@@ -115,6 +115,11 @@ export const limits = {
   callsPerMinutePerApp: { google: 300 },
   /** In the watched tabs together. More is refused by the first look. */
   watchedCellsPerSpreadsheet: 200_000,
+  /**
+   * New rows that a step adds at once below every row that matches. They may match
+   * the next time, and would then double each time.
+   */
+  rowsAddedPerStep: 1_000,
   /** For a request that does not set its own. */
   secondsPerWebRequest: 30,
   /** The longest that a request may set. */
@@ -236,6 +241,7 @@ interface Limits {
   checkCallsPerMinutePerConnection: Record<"google" | "other", number>;
   callsPerMinutePerApp: Record<"google", number>;
   watchedCellsPerSpreadsheet: number;
+  rowsAddedPerStep: number;
   secondsPerWebRequest: number;
   mostSecondsPerWebRequest: number;
   megabytesPerWebAnswer: number;
