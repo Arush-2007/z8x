@@ -151,8 +151,8 @@ test("the columns come from the worker, without Google's window", async ({
     draftOf([
       [
         "read",
-        "google-sheets-read",
-        "GOOGLE_SHEETS_READ_1",
+        "google-sheets",
+        "GOOGLE_SHEETS_1",
         {
           spreadsheetId: LEADS,
           sheetId: "0",
@@ -182,7 +182,7 @@ test("the columns come from the worker, without Google's window", async ({
   await page.unroute("**/api/tables");
   const tables = postgresTableStore(database);
   await page.goto(path);
-  const panel = await open(page, "GOOGLE_SHEETS_READ_1");
+  const panel = await open(page, "GOOGLE_SHEETS_1");
   await expect
     .poll(async () => {
       const [asked] = await tables.take(1);
@@ -192,7 +192,13 @@ test("the columns come from the worker, without Google's window", async ({
       await tables.answer(asked, { name: "Leads 2026", tabs: [tab], tab });
       return asked;
     })
-    .toMatchObject({ workspaceId, connectionId: id, file: LEADS, tab: "0" });
+    .toMatchObject({
+      workspaceId,
+      connectionId: id,
+      file: LEADS,
+      tab: "0",
+      headingRow: 1,
+    });
   await expect(panel.getByText("3 columns")).toBeVisible();
   expect(google.asked.logins).toEqual([]);
 });

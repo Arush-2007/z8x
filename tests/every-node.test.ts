@@ -5,6 +5,7 @@ import type { Json, JsonObject } from "@z8x/core/contracts";
 import { question } from "@z8x/core/engine";
 import {
   type AnyNode,
+  asSetIn,
   BusyError,
   type DescribedSchema,
   describeNodes,
@@ -39,6 +40,8 @@ const answer = z.strictObject({
 const example = z.strictObject({
   /** Settings that work. */
   settings: z.record(z.string(), z.unknown()),
+  /** Others with which the dashboards show something else of the node. */
+  otherSettings: z.array(z.record(z.string(), z.json())).default([]),
   /**
    * The item they give, for an action or a webhook trigger. Leave it out only if
    * it holds the time of the test.
@@ -116,8 +119,9 @@ function checkSettings(
     const setting = `${place}.${name}`;
     checkSetting(schema, setting);
     if (schema.field?.kind === "google-sheet") {
-      const { tabSetting, seenSetting } = schema.field;
+      const { tabSetting, headingSetting, seenSetting } = schema.field;
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
+      expect(properties[headingSetting]?.field?.kind).toBe("number");
       expect(properties, setting).toHaveProperty(seenSetting);
     }
     const { showWhen } = schema.field ?? {};
@@ -216,7 +220,9 @@ async function run(
       http: { send },
       code,
       files: { read: notHere, save: notHere },
+      halfway: { renewLogin: notHere, wait: notHere },
       memory: { seen: async () => new Set() },
+      stepId: "workflow-1:step-1",
       timeZone: "Asia/Kolkata",
     },
     resumed,
@@ -280,19 +286,22 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       expect(node.dashboard, "add `dashboard`, at least `about`").toBeDefined();
     });
 
-    if (node.dashboard) {
-      const {
-        output = {},
-        settings = {},
-        failedWay,
-        numbers = [],
-        about,
-        lines = [],
-        content,
-        each,
-        shownOnce,
-      } = node.dashboard;
-      test("the dashboards use only values that it has", async () => {
+    test("the dashboards use only values that it has", async () => {
+      const example = await exampleOf(node);
+      for (const written of [example.settings, ...example.otherSettings]) {
+        const inStep = asSetIn(node, written as JsonObject);
+        if (!inStep.dashboard) return;
+        const {
+          output = {},
+          settings = {},
+          failedWay,
+          numbers = [],
+          about,
+          lines = [],
+          content,
+          each,
+          shownOnce,
+        } = inStep.dashboard;
         const [described] = describeNodes({ all: [node], find: () => node });
         const types = {
           address: ["string"],
@@ -311,10 +320,13 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           }
         }
         const kept = { ...output, ...settings };
-        const { branches } = node;
+        const branches =
+          typeof node.branches === "function"
+            ? node.branches(written as JsonObject)
+            : node.branches;
         const allHold = (when: LineWords["when"]) => {
           if (when && "kept" in when) expect(kept).toHaveProperty(when.kept);
-          if (when && "branch" in when && typeof branches !== "function") {
+          if (when && "branch" in when) {
             expect(branches).toContain(when.branch);
           }
         };
@@ -339,7 +351,7 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           allHold(when);
         }
         expect(
-          branches !== undefined || lines.length > 0,
+          (branches ?? []).length > 0 || lines.length > 0,
           "without branches it needs `lines`",
         ).toBe(true);
         if (content) {
@@ -355,13 +367,13 @@ describe.each(newest.map((node) => [node.type, node] as const))(
         }
         if (each) expect(kept).toHaveProperty(each.searchBy);
         if (shownOnce) expect(output).toHaveProperty(shownOnce.kept);
-        if (!failedWay) return;
+        if (!failedWay) continue;
         for (const name of failedWay.reason) {
           expect(described?.output.properties).toHaveProperty(name);
         }
         expect(node.branches, "`failedWay` needs a branch").toBeDefined();
-      });
-    }
+      }
+    });
 
     test("the panel can read the table that its settings name", () => {
       const [described] = describeNodes({ all: [node], find: () => node });

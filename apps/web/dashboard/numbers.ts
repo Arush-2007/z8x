@@ -1,5 +1,5 @@
 import type { CountedLines } from "@z8x/adapters/postgres";
-import type { AnyNode, Counted } from "@z8x/core/node-format";
+import type { Counted, NodeInStep } from "@z8x/core/node-format";
 
 type Lines = Pick<
   CountedLines,
@@ -7,7 +7,7 @@ type Lines = Pick<
 >;
 
 /** The kept value that a node counts by, such as whether a row is new. */
-export const keptToCountBy = (node: AnyNode): string | undefined =>
+export const keptToCountBy = (node: NodeInStep): string | undefined =>
   (node.dashboard?.numbers ?? []).flatMap((one) =>
     "when" in one && one.when && "kept" in one.when ? one.when.kept : [],
   )[0];
@@ -22,7 +22,7 @@ const isOfLines = (one: Counted): one is OfLines =>
 /** How often one of a node's numbers happened. */
 export function numberOf(
   one: Counted,
-  node: AnyNode,
+  node: NodeInStep,
   lines: Lines[],
   /** For a number that counts different texts. */
   different: number,
@@ -46,7 +46,7 @@ export function numberOf(
 }
 
 /** How many items took a branch, or how often the step did, if it makes many. */
-export const onBranch = (node: AnyNode, lines: Lines[], branch: string) =>
+export const onBranch = (node: NodeInStep, lines: Lines[], branch: string) =>
   lines.reduce((sum, line) => {
     if (line.branch !== branch) return sum;
     return sum + (node.items === "many" ? line.done : line.items);

@@ -12,11 +12,13 @@ import { GoogleRefusal, Spreadsheet } from "./spreadsheet";
 export async function readTable({
   file,
   tab,
+  headingRow,
   connection,
   tools,
 }: {
   file: string;
   tab: string | null;
+  headingRow: number;
   connection: Connection;
   tools: Pick<NodeTools, "http">;
 }): Promise<FoundTable> {
@@ -26,10 +28,14 @@ export async function readTable({
   if (!id.success || !sheetId.success) {
     throw new PermanentError("Choose the spreadsheet again.");
   }
+  const row = tabSettings.headingRow.safeParse(headingRow);
+  if (!row.success) {
+    throw new PermanentError(`${row.error.issues[0]?.message}.`);
+  }
   const spreadsheet = new Spreadsheet(id.data, tools.http, connection);
   const columnsIn = async (sheetId: number) => {
     const [names] = await spreadsheet.read([
-      { sheetId, startRowIndex: 0, endRowIndex: 1 },
+      { sheetId, startRowIndex: row.data - 1, endRowIndex: row.data },
     ]);
     return columnsOf(names?.values[0] ?? []);
   };
@@ -40,11 +46,8 @@ export async function readTable({
       spreadsheet.about(),
       wanted === null
         ? undefined
-        : columnsIn(wanted).catch((error) => {
-            // The tab is gone, and `tabs` says so.
-            if (error instanceof GoogleRefusal && error.status === 400) return;
-            throw error;
-          }),
+        : // The tab may be gone, and `tabs` says so.
+          columnsIn(wanted).catch(ifNoPlace(undefined)),
     ]);
     const found =
       wanted === null && tabs.length === 1
@@ -56,7 +59,9 @@ export async function readTable({
       tab: found
         ? {
             ...found,
-            columns: early ?? (await columnsIn(Number(found.id))),
+            // A short tab may end above the heading row.
+            columns:
+              early ?? (await columnsIn(Number(found.id)).catch(ifNoPlace([]))),
           }
         : null,
     };
@@ -72,3 +77,11 @@ export async function readTable({
     throw error;
   }
 }
+
+/** Google refuses to read what a spreadsheet does not have. */
+const ifNoPlace =
+  <Answer>(answer: Answer) =>
+  (error: unknown): Answer => {
+    if (error instanceof GoogleRefusal && error.status === 400) return answer;
+    throw error;
+  };

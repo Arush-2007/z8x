@@ -6,7 +6,7 @@ import {
   type WorkflowScope,
 } from "@z8x/adapters/postgres";
 import type { WorkflowStep } from "@z8x/core/contracts";
-import type { AnyNode, Counted } from "@z8x/core/node-format";
+import { asSetIn, type Counted, type NodeInStep } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { database } from "../database";
 import { formatDuration } from "../runs/format-duration";
@@ -40,18 +40,27 @@ export interface StepView {
 /** A step of the live version, or of an older one if it is gone. */
 export interface KnownStep {
   step: WorkflowStep;
-  node: AnyNode;
+  node: NodeInStep;
   /** Of branches that the live version no longer has. */
   oldNames?: Record<string, string>;
 }
 
-export const numbersOf = (node: AnyNode): Counted[] =>
+export const numbersOf = (node: NodeInStep): Counted[] =>
   node.dashboard?.numbers ?? [];
+
+export function nodeIn({
+  type,
+  version,
+  settings,
+}: WorkflowStep): NodeInStep | undefined {
+  const node = nodes.find(type, version);
+  return node && asSetIn(node, settings);
+}
 
 export const knownSteps = (steps: WorkflowStep[]): Map<string, KnownStep> =>
   new Map(
     steps.flatMap((step) => {
-      const node = nodes.find(step.type, step.version);
+      const node = nodeIn(step);
       return node ? [[step.id, { step, node }] as const] : [];
     }),
   );
@@ -100,7 +109,7 @@ export async function withGoneSteps(
     versions.get(version)?.steps.find(({ id }) => id === stepId);
   for (const { stepId, version } of gone) {
     const step = stepIn(version, stepId);
-    const node = step && nodes.find(step.type, step.version);
+    const node = step && nodeIn(step);
     if (node) all.set(stepId, { step, node });
   }
   for (const { stepId, version, branch } of oldLines) {
@@ -233,7 +242,7 @@ export class StepTable {
     return said ?? (failed > 0 ? `${inFull(failed)} failed` : "—");
   }
 
-  #branchesInWords(stepId: string, node: AnyNode): string | null {
+  #branchesInWords(stepId: string, node: NodeInStep): string | null {
     const ids = this.branchIds(stepId);
     if (ids.length > BRANCHES_IN_WORDS) return `${ids.length} paths`;
     // A name that somebody wrote, such as that of a case, stays as it is.

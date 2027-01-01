@@ -1,10 +1,17 @@
-import { hashOf, type Seen } from "./seen";
+import { hashOf } from "../shared/google-sheets/hash";
+import type { Seen } from "./seen";
 
 export interface RowChange {
   /** The place of the row now. */
   index: number;
   /** The columns whose cells changed. Null for a row that is new. */
   columns: number[] | null;
+}
+
+export interface Changes {
+  changed: RowChange[];
+  /** The places that rows had before which are gone now. */
+  deleted: number[];
 }
 
 /** Comparing every pair of more rows than this would take too long. */
@@ -15,7 +22,7 @@ const FEW_ROWS = 10;
 const NEARLY_ALL = 3 / 4;
 
 /**
- * Finds the rows that were added or changed between two looks. Rows have no names
+ * Finds the rows that were added, changed or deleted between two looks. Rows have no names
  * of their own, so it has to recognise them: rows that only moved, because
  * somebody sorted the tab or put a row in the middle, are neither.
  *
@@ -32,10 +39,10 @@ const NEARLY_ALL = 3 / 4;
  * A column that is new does not make its rows changed, and neither does one that
  * was renamed, moved or deleted.
  */
-export function changesBetween(before: Seen, now: Seen): RowChange[] {
+export function changesBetween(before: Seen, now: Seen): Changes {
   const columns = sameColumns(before.columns, now.columns);
   // The first row was written only now, or names something else altogether.
-  if (columns.length === 0) return [];
+  if (columns.length === 0) return { changed: [], deleted: [] };
   const old = new Rows(
     before,
     columns.map(([was]) => was),
@@ -47,11 +54,11 @@ export function changesBetween(before: Seen, now: Seen): RowChange[] {
   const pairs = new Pairs(old, fresh, rolesOf(old, fresh, columns.length));
   pairs.matchEqual();
   const left = pairs.unmatched();
-  if (left.length === 0) return [];
-  pairs.matchByOwnValues();
-  pairs.matchChanged();
-
-  return left.map((place) => {
+  if (left.length > 0) {
+    pairs.matchByOwnValues();
+    pairs.matchChanged();
+  }
+  const changed = left.map((place): RowChange => {
     const index = fresh.at[place] as number;
     const was = pairs.oldOf[place] as number;
     if (was === -1) return { index, columns: null };
@@ -62,6 +69,8 @@ export function changesBetween(before: Seen, now: Seen): RowChange[] {
       ),
     };
   });
+  const deleted = pairs.missing().map((was) => old.at[was] as number);
+  return { changed, deleted };
 }
 
 /** `[before, now]` for each column that is there both times. */
@@ -255,7 +264,7 @@ class Pairs {
   }
 
   /** The old rows that are not paired. */
-  private missing(): number[] {
+  missing(): number[] {
     return [...this.used.keys()].filter((was) => !this.used[was]);
   }
 

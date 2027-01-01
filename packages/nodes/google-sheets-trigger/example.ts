@@ -25,5 +25,5 @@ export default {
     change: "changed",
     changedColumns: ["Status"],
   },
-  badSettings: { spreadsheetId, sheetId: "0", on: "deleted" },
+  badSettings: { spreadsheetId, sheetId: "0", on: "moved" },
 };

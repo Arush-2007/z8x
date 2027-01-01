@@ -16,7 +16,7 @@ import {
   type WorkflowScope,
 } from "@z8x/adapters/postgres";
 import type { PublishedWorkflow, WorkflowStep } from "@z8x/core/contracts";
-import type { AnyNode, Counted } from "@z8x/core/node-format";
+import type { Counted, NodeInStep } from "@z8x/core/node-format";
 import { inOrder } from "@z8x/core/references";
 import { database } from "../../database";
 import { describe } from "../../runs/describe-step";
@@ -35,6 +35,7 @@ import {
   type Counts,
   type KnownStep,
   knownSteps,
+  nodeIn,
   numbersOf,
   StepTable,
   whatToCount,
@@ -229,9 +230,8 @@ export async function readStepPage(
     lines: latest.groups.map((group) =>
       lineView(group, {
         node,
-        settingsIn: (version) =>
-          versions.get(version)?.steps.find(({ id }) => id === stepId)
-            ?.settings ?? {},
+        stepIn: (version) =>
+          versions.get(version)?.steps.find(({ id }) => id === stepId),
         branchName: (id) => table.branchName(stepId, id),
         timeZone,
       }),
@@ -267,7 +267,7 @@ const searchHint = (newest = "") => {
 };
 
 /** The numbers that it keeps, such as the results of Calculator. */
-const rangeOf = (node: AnyNode): string | undefined =>
+const rangeOf = (node: NodeInStep): string | undefined =>
   Object.entries(node.dashboard?.output ?? {}).find(
     ([, as]) => as === "range",
   )?.[0];
@@ -291,7 +291,7 @@ interface Totals {
 
 /** Of emails, or else of runs. */
 function totalsOf(
-  node: AnyNode,
+  node: NodeInStep,
   { steps: [step] }: Counts,
   measures: StepMeasures,
 ): Totals {
@@ -311,7 +311,7 @@ function totalsOf(
 }
 
 function timesOf(
-  node: AnyNode,
+  node: NodeInStep,
   { averageMs, longestMs }: Totals,
   isWait: boolean,
 ): StepNumber[] {
@@ -335,7 +335,7 @@ function timesOf(
 /** Its own numbers, or how many times each branch was taken. */
 function ownNumbers(
   stepId: string,
-  node: AnyNode,
+  node: NodeInStep,
   table: StepTable,
   measures: StepMeasures,
 ): StepNumber[] {
@@ -396,21 +396,24 @@ function measured(
 function lineView(
   group: StepLineGroup,
   {
-    node,
-    settingsIn,
+    node: now,
+    stepIn,
     branchName,
     timeZone,
   }: Pick<LineSource, "node" | "branchName" | "timeZone"> & {
-    settingsIn: (version: number) => LineSource["settings"];
+    stepIn: (version: number) => WorkflowStep | undefined;
   },
 ): StepLineView {
   const [first] = group.lines;
   if (!first) throw new Error("A group without a line");
+  // It may have done something else then.
+  const step = stepIn(first.version);
+  const node = (step && nodeIn(step)) ?? now;
   const { content, each } = node.dashboard ?? {};
   const source: LineSource = {
     line: first,
     node,
-    settings: settingsIn(first.version),
+    settings: step?.settings ?? {},
     branchName,
     timeZone,
   };

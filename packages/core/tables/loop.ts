@@ -90,7 +90,15 @@ async function answerTo(
 }
 
 async function read(
-  { workspaceId, connectionId, type, version, file, tab }: AskedTable,
+  {
+    workspaceId,
+    connectionId,
+    type,
+    version,
+    file,
+    tab,
+    headingRow,
+  }: AskedTable,
   adapters: Tools,
   nodes: NodeList,
 ): Promise<FoundTable> {
@@ -112,7 +120,7 @@ async function read(
           connection,
         ),
     };
-    return readTable({ file, tab, connection, tools: { http } });
+    return readTable({ file, tab, headingRow, connection, tools: { http } });
   };
   try {
     return await ask();

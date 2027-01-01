@@ -96,22 +96,28 @@ const question = (
   workspaceId: string,
   connectionId: string,
   tab: string | null = "0",
+  headingRow = 1,
 ) => ({
   workspaceId,
   connectionId,
   app: "google",
-  type: "google-sheets-read",
+  type: "google-sheets",
   version: 1,
   file: FILE,
   tab,
+  headingRow,
 });
 
 async function ask(
   workspaceId: string,
   connectionId: string,
   tab?: string | null,
+  headingRow?: number,
 ) {
-  const asked = await askTable(db(), question(workspaceId, connectionId, tab));
+  const asked = await askTable(
+    db(),
+    question(workspaceId, connectionId, tab, headingRow),
+  );
   if (typeof asked === "string") throw new Error(asked);
   let answer: TableAnswer | null = null;
   await until(async () => {
@@ -146,6 +152,32 @@ test("the only tab is chosen by itself", async () => {
   expect(await ask(workspaceId, await login(workspaceId), null)).toMatchObject({
     tab: { id: "3", name: "All", columns: ["No."] },
   });
+});
+
+test("the columns are in the row that is said to name them", async () => {
+  const google = newGoogle();
+  google.put(FILE, {
+    title: "Leads",
+    rows: [["Leads of the year"], [], ["No.", "City"], ["1", "Pune"]],
+    rowCount: 50,
+  });
+  startWorker(google);
+  const workspaceId = await t.workspace();
+  const connectionId = await login(workspaceId);
+  const columnsIn = async (row: number) => {
+    const answer = await ask(workspaceId, connectionId, "0", row);
+    return answer && "tab" in Object(answer)
+      ? Object(answer).tab.columns
+      : answer;
+  };
+  expect(await columnsIn(3)).toEqual(["No.", "City"]);
+  // The tab has 50 rows. A step says the same when it runs.
+  expect(await columnsIn(60)).toEqual([]);
+  for (const row of [0, -1, 101]) {
+    expect(await columnsIn(row)).toEqual({
+      problem: expect.stringMatching(/row/),
+    });
+  }
 });
 
 test("a login that has expired is renewed, and nobody notices", async () => {

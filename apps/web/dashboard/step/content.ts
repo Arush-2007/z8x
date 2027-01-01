@@ -7,8 +7,8 @@ import {
 import { findColumn } from "@z8x/core/columns";
 import { ANSWER_LOST, type Json, type JsonObject } from "@z8x/core/contracts";
 import type { LineContent, SeenTab } from "@z8x/core/node-format";
-import { nodes } from "@z8x/nodes";
 import { database } from "../../database";
+import { nodeIn } from "../step-table";
 
 const MOST_BYTES = 1024 * 1024;
 const ROWS_SHOWN = 100;
@@ -56,8 +56,7 @@ export async function readContent(
   const step = versions
     .get(newest.version)
     ?.steps.find(({ id }) => id === stepId);
-  const content =
-    step && nodes.find(step.type, step.version)?.dashboard?.content;
+  const content = step && nodeIn(step)?.dashboard?.content;
   if (!content) return null;
   return contentOf(lines, content, step.settings);
 }

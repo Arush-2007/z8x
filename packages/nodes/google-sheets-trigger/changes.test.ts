@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
+import { hashOf } from "../shared/google-sheets/hash";
 import { tableOf } from "../shared/google-sheets/table";
 import { changesBetween } from "./changes";
-import { fromText, hashOf, seenIn, toText } from "./seen";
+import { fromText, seenIn, toText } from "./seen";
 
 const names = ["Name", "Phone", "City", "Status"];
 const seen = (rows: string[][]) => seenIn(tableOf([names, ...rows]));
 const places = (before: string[][], now: string[][]) =>
-  changesBetween(seen(before), seen(now)).map(({ index, columns }) =>
+  changesBetween(seen(before), seen(now)).changed.map(({ index, columns }) =>
     columns === null ? `added ${index}` : `changed ${index}:${columns}`,
   );
 
@@ -76,8 +77,8 @@ const between = (names: string[], before: string[][], now: string[][]) =>
     seenIn(tableOf([names, ...before])),
     seenIn(tableOf([names, ...now])),
   );
-const added = (changes: ReturnType<typeof between>) =>
-  changes.filter(({ columns }) => columns === null).map(({ index }) => index);
+const added = ({ changed }: ReturnType<typeof between>) =>
+  changed.filter(({ columns }) => columns === null).map(({ index }) => index);
 
 test("every new row is found, and no other, in tabs of any size that work out columns again", () => {
   for (let seed = 1; seed <= 150; seed++) {
@@ -103,6 +104,11 @@ test("every new row is found, and no other, in tabs of any size that work out co
     const days = seed % 3 === 0 ? 1 : 0;
     const changes = between(heads, workedOut(before, 0), workedOut(now, days));
     expect(added(changes), `seed ${seed}`).toEqual(expected);
+    const left = new Set(now.map(([, name]) => name));
+    const gone = before.flatMap(([, name], index) =>
+      left.has(name) ? [] : index,
+    );
+    expect(changes.deleted, `seed ${seed}`).toEqual(gone);
   }
 });
 

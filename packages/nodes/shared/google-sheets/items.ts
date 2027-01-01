@@ -15,6 +15,8 @@ import { lacksNames, type Table, tableOf } from "./table";
 export interface Tab {
   spreadsheetId: string;
   sheetId: number;
+  /** The row that names the columns, as the spreadsheet counts. */
+  headingRow: number;
 }
 
 /**
@@ -58,21 +60,22 @@ export async function tablesOf(
         );
         read.set(id, reading);
         if (reading instanceof NodeError) return;
-        for (const [sheetId, { values }] of reading.tabs) {
-          tables.set(`${id}:${sheetId}`, tableOf(values));
+        for (const { sheetId, headingRow } of sameSpreadsheet) {
+          const values = reading.tabs.get(sheetId)?.values;
+          const place = `${id}:${sheetId}:${headingRow}`;
+          if (!values || tables.has(place)) continue;
+          tables.set(place, tableOf(values, headingRow));
         }
       },
     ),
   );
-  return ({ spreadsheetId, sheetId }) => {
+  return ({ spreadsheetId, sheetId, headingRow }) => {
     const reading = read.get(spreadsheetId);
     if (reading instanceof NodeError) throw reading;
-    const table = tables.get(`${spreadsheetId}:${sheetId}`);
+    const table = tables.get(`${spreadsheetId}:${sheetId}:${headingRow}`);
     if (table) {
       if (lacksNames(reading?.tabs.get(sheetId)?.values ?? [], table)) {
-        throw new PermanentError(
-          "The first row of the tab must name the columns",
-        );
+        throw noNames(headingRow);
       }
       return table;
     }
@@ -81,6 +84,11 @@ export async function tablesOf(
       : noSuchTab();
   };
 }
+
+export const noNames = (headingRow: number) =>
+  new PermanentError(
+    `Row ${headingRow} of the tab must name the columns. If they stand in another row, change “Heading row”`,
+  );
 
 export const noSuchTab = () =>
   new PermanentError("This tab no longer exists. Choose it again");
@@ -92,8 +100,9 @@ export interface Written<Output> {
 }
 
 /**
- * Writes for each group of items by itself. A group that fails says so for its
- * own items: the others may have been written, and must not be sent again.
+ * Writes for each group of items by itself, once no other step writes to the same
+ * spreadsheet. A group that fails says so for its own items: the others may have
+ * been written, and must not be sent again.
  */
 export async function eachGroup<Input extends Tab, Output>(
   items: InputItem<Input, Output>[],
@@ -108,7 +117,9 @@ export async function eachGroup<Input extends Tab, Output>(
     [...groups.values()].map(async (group): Promise<Written<Output>> => {
       const [first] = group;
       if (!first) return { items: [], changed: [] };
-      const result = await orError(write(group, first.input));
+      const result = await orError(
+        inTurn(first.input.spreadsheetId, () => write(group, first.input)),
+      );
       return result instanceof NodeError
         ? { items: group.map((item) => item.fail(result)), changed: [] }
         : result;
@@ -120,8 +131,41 @@ export async function eachGroup<Input extends Tab, Output>(
   };
 }
 
+/** Ends with the last write to each spreadsheet that somebody waits for. */
+const lastWrites = new Map<string, Promise<void>>();
+
+/**
+ * Lets one step at a time read a spreadsheet and write to it. Otherwise a run of
+ * another workflow could move the rows in between. This is kept in memory, because
+ * there is one worker for now, like the counts of the calls.
+ */
+async function inTurn<Result>(
+  spreadsheetId: string,
+  write: () => Promise<Result>,
+): Promise<Result> {
+  const before = lastWrites.get(spreadsheetId);
+  const mine = (async () => {
+    await before;
+    return write();
+  })();
+  const ended = mine.then(
+    () => {},
+    () => {},
+  );
+  lastWrites.set(spreadsheetId, ended);
+  try {
+    return await mine;
+  } finally {
+    if (lastWrites.get(spreadsheetId) === ended) {
+      lastWrites.delete(spreadsheetId);
+    }
+  }
+}
+
 /** The error as a value, for work that goes on for the other items. */
-const orError = <Result>(work: Promise<Result>): Promise<Result | NodeError> =>
+export const orError = <Result>(
+  work: Promise<Result>,
+): Promise<Result | NodeError> =>
   work.catch((error: unknown) => {
     if (error instanceof NodeError) return error;
     throw error;

@@ -1,5 +1,5 @@
 import type { Json, JsonObject, WorkflowStep } from "@z8x/core/contracts";
-import type { DescribedSchema } from "@z8x/core/node-format";
+import type { DescribedSchema, Field } from "@z8x/core/node-format";
 import { INPUTS, replaceReferences } from "@z8x/core/references";
 import {
   cronToPreset,
@@ -36,13 +36,7 @@ export function setupOf(
   return Object.entries(properties).flatMap(([name, one]): Setting[] => {
     const { field, title = name } = one;
     if (!field) return [];
-    const { showWhen } = field;
-    if (
-      showWhen &&
-      !showWhen.values.includes(all[showWhen.setting] as string)
-    ) {
-      return [];
-    }
+    if (!isShown(field, properties, all)) return [];
     const value = readable(all[name] ?? null, one, nameOf, () =>
       seenIn(all, seenBeside(name, properties)),
     );
@@ -57,6 +51,21 @@ export function setupOf(
       },
     ];
   });
+}
+
+/** Also hides what belongs to a setting that is hidden itself. */
+function isShown(
+  { showWhen }: Field,
+  properties: Record<string, DescribedSchema>,
+  all: JsonObject,
+): boolean {
+  if (!showWhen) return true;
+  const { setting, values } = showWhen;
+  const other = properties[setting]?.field;
+  return (
+    values.includes(all[setting] as string) &&
+    (!other || isShown(other, properties, all))
+  );
 }
 
 function readable(
@@ -97,6 +106,15 @@ function readable(
       return eachOf(value)
         .map((one) => {
           if (typeof one !== "object" || one === null) return text(one);
+          const { items } = schema;
+          if (items?.properties && !items.properties.operator) {
+            return setupOf(asObject(one), items, nameOf)
+              .map(
+                ({ title, value }) =>
+                  `${title}: ${value.replaceAll("\n", " and ")}`,
+              )
+              .join(", ");
+          }
           const { name, value: asked } = asObject(one);
           const about = [
             asked === undefined ? "" : text(asked),
