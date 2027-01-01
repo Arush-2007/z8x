@@ -10,6 +10,11 @@ export type Field = FieldKind & {
   placeholder?: string;
   showWhen?: ShowWhen;
   /**
+   * More help text for some values of another setting beside it, such as how to
+   * write a date once the person compares with one.
+   */
+  helpWhen?: { setting: string; texts: Record<string, string> };
+  /**
    * A heading that starts folded, such as “Options”. Settings with the same
    * heading are shown together, in the place of the first one.
    */

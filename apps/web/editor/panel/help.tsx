@@ -183,14 +183,30 @@ export function HelpLayer() {
   const anchor = pointed ?? focused;
   const text = anchor?.dataset.help;
   if (!anchor?.isConnected || !text) return null;
-  return <Box key={text} anchor={anchor} text={text} />;
+  return (
+    <Box
+      key={text}
+      anchor={anchor}
+      text={text}
+      isPointed={anchor === pointed}
+    />
+  );
 }
 
 const GAP = 10;
 const EDGE = 8;
 
 /** Stands beside the card that the setting is in, or else above the setting. */
-function Box({ anchor, text }: { anchor: HTMLElement; text: string }) {
+function Box({
+  anchor,
+  text,
+  isPointed,
+}: {
+  anchor: HTMLElement;
+  text: string;
+  /** It waits a moment, because the mouse may only be passing. */
+  isPointed: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;
@@ -228,6 +244,7 @@ function Box({ anchor, text }: { anchor: HTMLElement; text: string }) {
       ref={ref}
       aria-hidden
       data-slot="help-box"
+      data-pointed={isPointed}
       className="wrap-anywhere pointer-events-none fixed whitespace-pre-line z-[75] w-[min(250px,90vw)] rounded-xl border bg-popover px-4 py-3 text-popover-foreground text-sm shadow-md"
     >
       {text}

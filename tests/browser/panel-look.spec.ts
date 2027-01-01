@@ -1,4 +1,4 @@
-import { aStep, expectText, openPage, openPanel, save } from "./panels";
+import { aStep, choose, expectText, openPage, openPanel, save } from "./panels";
 import { expect, test } from "./setup";
 
 const request = (settings = {}) =>
@@ -92,6 +92,33 @@ test("an option is explained while the person looks at it", async ({
   await expect(hint).toHaveText(about);
   await page.keyboard.press("Escape");
   await expect(hint.getByText(about)).toBeHidden();
+});
+
+test("the help of a value fits the chosen comparison", async ({ signedIn }) => {
+  const page = await signedIn("hint-value");
+  await openPage(page, {
+    steps: [
+      aStep("if", "condition", {
+        value: "a",
+        operator: "equals",
+        compareTo: "0",
+      }),
+    ],
+  });
+  const panel = await openPanel(page, "CONDITION_1");
+  const value = panel.getByLabel("Value", { exact: true });
+  const hint = page.locator('[data-slot="help-box"]');
+  await value.hover();
+  await expect(hint).toHaveCount(0);
+  await choose(panel, "Operator", "Greater than");
+  await value.hover();
+  await expect(hint).toHaveText(
+    "Both sides must be numbers, or the answer is no.",
+  );
+  await choose(panel, "Operator", "Before (date)");
+  await value.hover();
+  await expect(hint).toHaveText(/^Write a date as 2027-01-31/);
+  await expect(value).toHaveAccessibleDescription(/^Write a date as/);
 });
 
 test("Save opens Options when something is wrong there", async ({

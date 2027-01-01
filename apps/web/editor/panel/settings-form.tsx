@@ -127,6 +127,7 @@ export function SettingsForm({
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
       isLabelHidden={line.includes(setting.name)}
+      help={helpFor(setting, form)}
       values={
         setting === program && valuesSetting
           ? {
@@ -269,13 +270,15 @@ function SettingField({
   value,
   onChange,
   isLabelHidden,
+  help: helpText,
   values,
 }: Omit<FieldProps, "control"> & {
   isLabelHidden: boolean;
+  help: string | undefined;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
   const id = useId();
-  const { title, description } = setting.schema;
+  const { title } = setting.schema;
   const { kind } = setting.field;
   const Field = FIELDS[kind];
   const own = useProblems(place);
@@ -286,7 +289,7 @@ function SettingField({
       ? ofValues
       : []
     : messages;
-  const help = WITH_OWN_HELP.includes(kind) ? undefined : description;
+  const help = WITH_OWN_HELP.includes(kind) ? undefined : helpText;
 
   // The items of such a list say what they are: “Case 1”.
   const isGroupList =
@@ -346,6 +349,13 @@ function SettingField({
       <Messages id={`${id}-messages`} messages={shownBelow} />
     </Help>
   );
+}
+
+/** The help text of a setting, with what fits the setting that it depends on. */
+function helpFor({ schema, field }: Setting, form: Form): string | undefined {
+  const { helpWhen } = field;
+  const more = helpWhen?.texts[String(form.values[helpWhen.setting] ?? "")];
+  return [schema.description, more].filter(Boolean).join(" ") || undefined;
 }
 
 /** On a touch screen, the help text of a choice also explains its options. */
