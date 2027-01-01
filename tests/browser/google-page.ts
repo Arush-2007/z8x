@@ -9,6 +9,18 @@ import { connection } from "../google-sheets/setup";
 export const FILES = "https://www.googleapis.com/auth/drive.file";
 export const LEADS = "1LeadsLeadsLeadsLeadsLeadsLeadsLeads";
 export const BILLS = "1BillsBillsBillsBillsBillsBillsBills";
+/** The settings of a step whose tab, the first one below, was read before. */
+export const chosen = {
+  spreadsheetId: LEADS,
+  sheetId: "0",
+  // In another order than the panel's, as Postgres gives it back.
+  seen: {
+    tab: "Asha's leads",
+    spreadsheet: "Leads 2026",
+    columns: ["Name", "Phone no.", "Status"],
+    connectionId: "asha",
+  },
+};
 
 type WantedTable = Omit<AskedTable, "id" | "workspaceId">;
 

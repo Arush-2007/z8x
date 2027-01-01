@@ -12,6 +12,7 @@ import {
 import {
   type ComponentType,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -240,13 +241,28 @@ function ItemCards({
     if (!item || from === to || to < 0 || to >= value.length) return;
     change(value.toSpliced(from, 1).toSpliced(to, 0, item));
   };
-  const dragTo = (from: number, y: number) => {
-    const to = [...(lines.current?.children ?? [])].findIndex((line) => {
-      const { top, bottom } = line.getBoundingClientRect();
-      return y >= top && y < bottom;
-    });
-    if (to !== -1) move(from, to);
-  };
+  // React moves the line on the page, which would end a drag that its own grip
+  // listens to. So the whole window listens.
+  useEffect(() => {
+    if (dragged === null) return;
+    const drag = ({ clientY: y }: PointerEvent) => {
+      const from = value.findIndex(({ key }) => key === dragged);
+      const to = [...(lines.current?.children ?? [])].findIndex((line) => {
+        const { top, bottom } = line.getBoundingClientRect();
+        return y >= top && y < bottom;
+      });
+      if (to !== -1) move(from, to);
+    };
+    const end = () => setDragged(null);
+    window.addEventListener("pointermove", drag);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointermove", drag);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  });
 
   return (
     <ul ref={lines} className="space-y-2 empty:hidden">
@@ -278,14 +294,7 @@ function ItemCards({
                 className="item-grip"
                 aria-label={`Move ${itemName} ${index + 1}`}
                 title="Drag, or use the arrow keys"
-                onPointerDown={(event) => {
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  setDragged(item.key);
-                }}
-                onPointerMove={(event) => {
-                  if (dragged === item.key) dragTo(index, event.clientY);
-                }}
-                onLostPointerCapture={() => setDragged(null)}
+                onPointerDown={() => setDragged(item.key)}
                 onKeyDown={(event) => {
                   const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
                   if (!by) return;

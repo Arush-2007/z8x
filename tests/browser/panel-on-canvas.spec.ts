@@ -201,7 +201,7 @@ test("the columns come from the worker, without Google's window", async ({
       tab: "0",
       headingRow: 1,
     });
-  await expect(panel.getByText("3 columns")).toBeVisible();
+  await expect(panel.getByText("0 of 3")).toBeVisible();
   expect(google.asked.logins).toEqual([]);
 });
 

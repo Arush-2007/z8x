@@ -178,7 +178,10 @@ export function SettingsForm({
   );
 
   const settings = shown.filter(
-    (setting) => setting !== valuesSetting && isIn(part, setting),
+    (setting) =>
+      setting !== valuesSetting &&
+      // A question keeps its options below its line.
+      (line.length > 0 || isIn(part, setting)),
   );
   const parts =
     line.length > 0

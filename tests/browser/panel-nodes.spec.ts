@@ -35,16 +35,10 @@ async function fillTab(panel: Locator) {
     .getByRole("button", { name: "Leads 2026" })
     .click();
   await choose(panel, "Tab", "Asha's leads");
-  await expect(panel.getByText("3 columns")).toBeVisible();
-}
-
-/** In the window with one line for each column. */
-async function fillColumn(panel: Locator, column: string, value: string) {
-  await panel.getByRole("button", { name: /configure columns/ }).click();
-  const all = panel.page().getByRole("dialog", { name: /columns/i });
-  await all.getByLabel(column, { exact: true }).fill(value);
-  await all.getByRole("button", { name: "Done" }).click();
-  await expect(all).toBeHidden();
+  await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
 }
 
 /** How a person fills in each node, and what that must save. */
@@ -175,12 +169,15 @@ const filled: Record<
   "google-form": { fill: async () => {}, settings: {} },
   "google-sheets": {
     async fill(panel) {
-      await choose(panel, "Action", "Update row");
+      await choose(panel, "Action", "Update Row");
       await fillTab(panel);
       await choose(panel, "Column", "Name");
       await panel.getByLabel("Value", { exact: true }).fill("Asha");
-      await choose(panel, "If several match", "All");
-      await fillColumn(panel, "Status", "@<WEBHOOK_TRIGGER_1.body.status>@");
+      await choose(panel, "If several rows match", "Update all rows");
+      await choose(panel, "Column to update 1", "Status");
+      await panel
+        .getByLabel("Status", { exact: true })
+        .fill("@<WEBHOOK_TRIGGER_1.body.status>@");
     },
     settings: {
       action: "update",
