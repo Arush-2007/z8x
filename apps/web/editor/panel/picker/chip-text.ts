@@ -38,6 +38,8 @@ export function select(editor: HTMLElement, { start, end }: SelectionRange) {
   const pointAt = (offset: number): [Node, number] => {
     let left = offset;
     for (const [index, child] of [...editor.childNodes].entries()) {
+      // The one that `draw` puts at the end. Behind it, letters would go astray.
+      if (child.nodeName === "BR") return [editor, index];
       const { length } = raw(child);
       if (child.nodeType === Node.TEXT_NODE && left <= length) {
         return [child, left];

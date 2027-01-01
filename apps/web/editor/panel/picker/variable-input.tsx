@@ -320,8 +320,10 @@ function Editor({
           // A field in Options is hidden until now, and there it has no caret.
           const behind = last.current;
           requestAnimationFrame(() => {
-            ref.current?.focus({ preventScroll: true });
-            if (ref.current) select(ref.current, behind);
+            const editor = ref.current;
+            if (!editor || document.activeElement === editor) return;
+            editor.focus({ preventScroll: true });
+            select(editor, behind);
           });
         }}
       />
