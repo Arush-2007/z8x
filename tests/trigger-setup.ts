@@ -107,6 +107,8 @@ export const testNodes = (sheet: AnyNode = sheetNode(() => ({}))): NodeList =>
 
 export interface Step {
   type: string;
+  /** The first one, unless a test says otherwise. */
+  version?: number;
   settings?: JsonObject;
   connectionId?: string;
 }
@@ -157,10 +159,10 @@ export async function publish(
     lines: options.lines ?? [],
     steps: Object.entries(steps).map(([id, step]) => ({
       settings: {},
+      version: 1,
       ...step,
       id,
       name: id,
-      version: 1,
     })),
   });
   const id =

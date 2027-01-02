@@ -141,7 +141,7 @@ export const logins: readonly Login[] = [
     app: "google",
     name: "Google",
     icon: "google.svg",
-    description: "Google Sheets and Gmail",
+    description: "Google Sheets, Google Forms and Gmail",
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: "https://oauth2.googleapis.com/token",
     // Only files that the person has chosen. Reading the account's name needs one
@@ -149,7 +149,7 @@ export const logins: readonly Login[] = [
     scopes: ["https://www.googleapis.com/auth/drive.file"],
     scopeNames: {
       "https://www.googleapis.com/auth/drive.file":
-        "Open the spreadsheets that you choose",
+        "Open the spreadsheets and forms that you choose",
       "https://www.googleapis.com/auth/gmail.send":
         "Send emails from your Gmail account",
     },

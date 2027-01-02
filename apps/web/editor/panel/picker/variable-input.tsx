@@ -3,13 +3,16 @@
 import {
   type ComponentProps,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
+import { Messages, problemIn } from "../message";
 import { usePanel } from "../panel-context";
+import { PopUp } from "../pop-up";
 import {
   chipBeside,
   cutsChip,
@@ -19,7 +22,7 @@ import {
   select,
   selected,
 } from "./chip-text";
-import { written } from "./picker-sources";
+import { goneIn, written } from "./picker-sources";
 import { useVariableField } from "./use-variable-field";
 import {
   applyPicked,
@@ -212,11 +215,22 @@ function Editor({
     if (cut) replace("");
   };
 
+  const gone = goneIn(value, sources);
+  const problem = problemIn(gone);
+  const goneId = useId();
   return (
-    <div ref={fieldRef} className="variable-box">
+    <div ref={fieldRef} className="variable-box" data-problem={problem}>
+      <PopUp problem={problem} />
+      <Messages id={goneId} messages={gone} />
       {/* biome-ignore lint/a11y/useSemanticElements: native inputs cannot contain atomic references */}
       <div
         {...props}
+        aria-invalid={problem !== undefined || props["aria-invalid"]}
+        aria-describedby={
+          [props["aria-describedby"], problem && goneId]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         ref={ref}
         tabIndex={0}
         contentEditable

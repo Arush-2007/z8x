@@ -16,11 +16,16 @@ const line = (items: JsonObject[], rest?: Partial<OpenedLine>): OpenedLine => ({
 });
 const none = { output: null };
 
-function open(type: string, lines: OpenedLine[], settings: JsonObject = {}) {
-  const node = nodes.find(type, 1);
+function open(
+  type: string,
+  lines: OpenedLine[],
+  settings: JsonObject = {},
+  version = 1,
+) {
+  const node = nodes.find(type, version);
   const content = node && asSetIn(node, settings).dashboard?.content;
   if (!content) throw new Error(`${type} has nothing to open`);
-  return contentOf(lines, content, { type, version: 1, settings });
+  return contentOf(lines, content, { type, version, settings });
 }
 /** The rows as text, with a star at each marked cell. */
 function rows(type: string, lines: OpenedLine[], settings: JsonObject = {}) {
@@ -99,11 +104,42 @@ test("a question with several answers has all of them", () => {
   const responses = { Name: "Asha", Topics: ["Price", "Delivery"], Age: null };
   expect(open("google-form", [line([{ responses }])])).toEqual({
     kind: "fields",
-    fields: [
-      { name: "Name", value: "Asha" },
-      { name: "Topics", value: "Price, Delivery" },
-      { name: "Age", value: "" },
+    count: 1,
+    records: [
+      [
+        { name: "Name", value: "Asha" },
+        { name: "Topics", value: "Price, Delivery" },
+        { name: "Age", value: "" },
+      ],
     ],
+  });
+});
+
+test("the answers to a form have its questions as names, in their order", () => {
+  const questions = [
+    { id: "9z", title: "Name" },
+    { id: "1a", title: "Phone" },
+    { id: "5c", title: "Phone (2)" },
+  ];
+  const answer = (name: string) => ({
+    answers: { "1a": "98", "5c": "", "9z": name },
+    questions,
+  });
+  const opened = open(
+    "google-form",
+    [line([answer("Asha"), answer("Tara")]), line([answer("Udo")])],
+    {},
+    2,
+  );
+  const named = (name: string) => [
+    { name: "Name", value: name },
+    { name: "Phone", value: "98" },
+    { name: "Phone (2)", value: "" },
+  ];
+  expect(opened).toEqual({
+    kind: "fields",
+    count: 3,
+    records: [named("Asha"), named("Tara"), named("Udo")],
   });
 });
 

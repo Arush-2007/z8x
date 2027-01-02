@@ -1,6 +1,6 @@
 /**
- * A question of the settings panel: what a table in somebody's app is like now,
- * such as a tab of a spreadsheet. Only the worker can open the saved login, so it
+ * What the settings panel asks: what a table in somebody's app is like now, such
+ * as a tab of a spreadsheet, or which questions a form has. Only the worker can open the saved login, so it
  * answers.
  */
 export interface AskedTable {
@@ -12,7 +12,7 @@ export interface AskedTable {
   version: number;
   /** The app's own ids. */
   file: string;
-  /** Null before a tab is chosen. */
+  /** Null before a tab is chosen, and for a form. */
   tab: string | null;
   /** The row that names the columns. The first row of a tab is 1. */
   headingRow: number;
@@ -29,7 +29,20 @@ export interface FoundTable {
   tab: { id: string; name: string; columns: string[] } | null;
 }
 
-export type TableAnswer = FoundTable | { problem: string };
+export interface FoundForm {
+  /** What people call the form. */
+  name: string;
+  /** In the order of the form. Each title is there once. */
+  questions: FormQuestion[];
+}
+
+export type FormQuestion = {
+  /** The app's own, which stays when somebody renames the question. */
+  id: string;
+  title: string;
+};
+
+export type TableAnswer = FoundTable | FoundForm | { problem: string };
 
 /** The questions that wait. A person waits for each, so an old one is ignored. */
 export interface TableStore {

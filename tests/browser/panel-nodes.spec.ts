@@ -14,7 +14,7 @@ import type {
   ShownLogin,
 } from "../../apps/web/credentials/shown-logins";
 import { problemsWith } from "../../apps/web/editor/panel/check";
-import { LEADS, playGoogle } from "./google-page";
+import { LEADS, playGoogle, TEST_DRIVE } from "./google-page";
 import {
   aStep,
   choose,
@@ -27,19 +27,26 @@ import {
 } from "./panels";
 import { expect, test } from "./setup";
 
-async function fillTab(panel: Locator) {
+/** An earlier step may use the same spreadsheet, which then is in a list. */
+async function fillTab(panel: Locator, { isListed = false } = {}) {
   await panel.getByRole("button", { name: "Spreadsheet: none chosen" }).click();
-  await panel
-    .page()
-    .frameLocator('iframe[title="Google Picker"]')
-    .getByRole("button", { name: "Leads 2026" })
-    .click();
+  const page = panel.page();
+  const file = isListed
+    ? page.getByRole("menuitemradio", { name: "Leads 2026" })
+    : page
+        .frameLocator('iframe[title="Google Picker"]')
+        .getByRole("button", { name: "Leads 2026" });
+  await file.click();
   await choose(panel, "Tab", "Asha's leads");
   await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveAttribute(
     "aria-busy",
     "false",
   );
 }
+
+type Version = { type: string; version: number };
+const isNewer = (one: Version, other: Version) =>
+  one.type === other.type && one.version > other.version;
 
 /** How a person fills in each node, and what that must save. */
 const filled: Record<
@@ -166,7 +173,18 @@ const filled: Record<
       body: "Hi @<hook.body.name>@,\nhave a look",
     },
   },
-  "google-form": { fill: async () => {}, settings: {} },
+  "google-form": {
+    async fill(panel) {
+      await panel.getByRole("button", { name: "Form: none chosen" }).click();
+      await panel
+        .page()
+        .frameLocator('iframe[title="Google Picker"]')
+        .getByRole("button", { name: "Test drive" })
+        .click();
+      await expect(panel.getByText("3 questions")).toBeVisible();
+    },
+    settings: { formId: TEST_DRIVE },
+  },
   "google-sheets": {
     async fill(panel) {
       await choose(panel, "Action", "Update Row");
@@ -192,7 +210,7 @@ const filled: Record<
   },
   "google-sheets-trigger": {
     async fill(panel) {
-      await fillTab(panel);
+      await fillTab(panel, { isListed: true });
       await choose(panel, "Start when a row is", "Changed");
       await panel.getByRole("button", { name: "Add column" }).click();
       await choose(panel, "Column 1", "Status");
@@ -311,8 +329,10 @@ test("every node can be filled in, saved and opened again", async ({
   signedIn,
 }) => {
   test.slow();
+  const all = nodes.all;
+  const newest = all.filter((node) => !all.some((one) => isNewer(one, node)));
   expect(Object.keys(filled).sort()).toEqual(
-    nodes.all.map(({ type }) => type).sort(),
+    newest.map(({ type }) => type).sort(),
   );
   const page = await signedIn("farah");
   await playGoogle(page);
@@ -324,8 +344,8 @@ test("every node can be filled in, saved and opened again", async ({
       },
     }),
   );
-  const steps = nodes.all
-    .map(({ type }) => aStep(`id-${type}`, type))
+  const steps = newest
+    .map(({ type, version }) => aStep(`id-${type}`, type, {}, version))
     .filter(({ type }) => type !== "webhook-trigger");
   await openPage(page, {
     steps: [aStep("hook", "webhook-trigger"), ...steps],

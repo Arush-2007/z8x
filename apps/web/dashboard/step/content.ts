@@ -12,7 +12,7 @@ import {
   type WorkflowStep,
 } from "@z8x/core/contracts";
 import type { LineContent, SeenTab } from "@z8x/core/node-format";
-import { namesGivenIn } from "@z8x/core/references";
+import { namesGivenIn, withTitles } from "@z8x/core/references";
 import { database } from "../../database";
 import { describe } from "../../runs/describe-step";
 import { nodeIn } from "../step-table";
@@ -43,7 +43,12 @@ export type OpenedContent =
       /** Only of rows in which some cells are marked, and others not. */
       markedColumns: string[];
     }
-  | { kind: "fields"; fields: { name: string; value: string }[] }
+  /** One record for each item, such as each answer to a form. */
+  | {
+      kind: "fields";
+      records: { name: string; value: string }[][];
+      count: number;
+    }
   | { kind: "text"; texts: string[] };
 
 /** Null if the workspace has no such line, or if its node has nothing to open. */
@@ -87,9 +92,13 @@ export function contentOf(
     case "fields":
       return {
         kind: "fields",
-        fields: Object.entries(asObject(items[0]?.[content.field])).map(
-          ([name, value]) => ({ name, value: asText(value) }),
-        ),
+        records: items.slice(0, ROWS_SHOWN).map((item) => {
+          const read = withTitles(item, describe(step)?.output ?? {});
+          return Object.entries(asObject(read[content.field])).map(
+            ([name, value]) => ({ name, value: asText(value) }),
+          );
+        }),
+        count: items.length,
       };
     case "text":
       return {
@@ -124,7 +133,7 @@ function rowsOf(
     output?.properties?.[field] ?? {},
     input ?? {},
     settings,
-  );
+  ).map(({ name }) => name);
   // Postgres does not keep the order of the columns. The settings tell it.
   const columns = [
     ...inOrder.filter((column) => named.delete(column)),

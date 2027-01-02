@@ -432,3 +432,8 @@
     white-space: normal;
   }
 }
+/* Google's window lies in the page, which the panel keeps from being clicked. */
+body.google-window-open {
+  /* biome-ignore lint/complexity/noImportantStyles: the panel writes its style on the element */
+  pointer-events: auto !important;
+}
