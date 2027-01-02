@@ -140,6 +140,14 @@
   padding-top: 16px;
 }
 
+/* What is wrong stands only in the pop-up, so the field itself has to show it. */
+.step-frame
+  :is(
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    [data-slot="textarea"],
+    [data-slot="button"]
+  )[aria-invalid="true"],
 .variable-box:has([aria-invalid="true"]) {
   border-color: var(--destructive);
 }
@@ -271,6 +279,10 @@
 }
 .step-frame :is(.step-body, .step-foot, .step-side) .border.bg-background {
   background: var(--card);
+}
+.step-frame
+  :is(.step-body, .step-foot, .step-side)
+  .border.bg-background:not([aria-invalid="true"]) {
   border-color: var(--step-outline);
 }
 .step-frame .step-foot .border.bg-background[aria-pressed="true"],

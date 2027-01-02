@@ -1,17 +1,19 @@
 "use client";
 
-import { Info } from "lucide-react";
+import { CircleAlert, Info } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { SelectItem } from "../../components/ui/select";
+import { cn } from "../../lib/utils";
 
 /** A finger cannot stay over a setting, so each help text has a button there. */
 const TOUCH = "(hover: none)";
@@ -33,22 +35,26 @@ const useIsTouch = () =>
  */
 export function Help({
   text,
+  problem,
   id,
   children,
   className,
 }: {
   text?: string;
+  /** What is wrong with the setting. It is shown instead of the help text. */
+  problem?: string;
   id: string;
   children: ReactNode;
   className?: string;
 }) {
-  if (!text) return <div className={className}>{children}</div>;
   return (
-    <div className={className} data-help={text}>
+    <div className={className} data-help={text} data-problem={problem}>
       {children}
-      <p id={id} className="sr-only">
-        {text}
-      </p>
+      {text ? (
+        <p id={id} className="sr-only">
+          {text}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -117,17 +123,31 @@ export function HelpOption({
   );
 }
 
+const around = (target: EventTarget | null, what: string) =>
+  target instanceof Element ? target.closest<HTMLElement>(what) : null;
+const PROBLEM = "[data-problem]";
 const helpAround = (target: EventTarget | null) =>
-  target instanceof Element ? target.closest<HTMLElement>("[data-help]") : null;
+  around(target, `[data-help], ${PROBLEM}`);
+
+const SHOW = "show-problem";
+/** Opens the pop-up with what is wrong with a field, until the person goes on. */
+export const showProblem = (field: Element | null | undefined) =>
+  field?.dispatchEvent(new CustomEvent(SHOW, { bubbles: true }));
+
+const isBefore = (one: Node, other: Node) =>
+  (one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 /**
- * Shows one help text at a time: of what the mouse is on, or else of what the
- * keyboard went to or a finger tapped. It hides while the person types, because without room beside
- * the panel it lies over other settings.
+ * Shows one text at a time: what is wrong with a field that `showProblem` named,
+ * or else the help text of what the mouse is on, of what the keyboard went to or a
+ * finger tapped. A field with a problem shows that in place of its help text. It
+ * hides while the person types, because it may lie over other settings.
  */
 export function HelpLayer() {
   const [pointed, setPointed] = useState<HTMLElement | null>(null);
   const [focused, setFocused] = useState<HTMLElement | null>(null);
+  /** What nobody asked for, so it waits until the person goes on. */
+  const [named, setNamed] = useState<HTMLElement | null>(null);
   const tapped = useRef<HTMLElement | null>(null);
   useEffect(() => {
     tapped.current = focused;
@@ -140,10 +160,16 @@ export function HelpLayer() {
     const hide = () => {
       setPointed(null);
       setFocused(null);
+      setNamed(null);
     };
     const listeners = {
       pointerover: (event: PointerEvent) => {
-        if (event.pointerType !== "touch") setPointed(helpAround(event.target));
+        if (event.pointerType === "touch") return;
+        const next = helpAround(event.target);
+        setPointed(next);
+        if (next?.dataset.problem) {
+          setNamed((now) => (now === next ? now : null));
+        }
       },
       pointerdown: (event: PointerEvent) => {
         isKeyboard = false;
@@ -151,23 +177,32 @@ export function HelpLayer() {
         hide();
       },
       click: (event: MouseEvent) => {
-        const button =
-          event.target instanceof Element &&
-          event.target.closest("[data-help-button]");
+        const button = around(event.target, "[data-help-button]");
         if (!button) return;
-        const around = helpAround(button);
-        setFocused(around === closing ? null : around);
+        const next = helpAround(button);
+        setFocused(next === closing ? null : next);
       },
       keydown: () => {
         isKeyboard = true;
+        setNamed(null);
       },
       focusin: (event: FocusEvent) => {
-        setFocused(isKeyboard ? helpAround(event.target) : null);
+        const next = helpAround(event.target);
+        setFocused(isKeyboard || next?.dataset.problem ? next : null);
         // What the mouse was on may have gone, such as an option of a list.
         setPointed((now) => (now?.isConnected ? now : null));
       },
       focusout: () => setFocused(null),
       input: hide,
+      [SHOW]: (event: Event) => {
+        const next = around(event.target, PROBLEM);
+        // Of several at once, the first one.
+        setNamed((now) =>
+          next && now?.isConnected && now.dataset.problem && isBefore(now, next)
+            ? now
+            : next,
+        );
+      },
     };
     const all = Object.entries(listeners) as [string, EventListener][];
     for (const [type, listener] of all) {
@@ -180,15 +215,29 @@ export function HelpLayer() {
     };
   }, []);
 
-  const anchor = pointed ?? focused;
-  const text = anchor?.dataset.help;
+  const anchor = named ?? pointed ?? focused;
+  // The text belongs to the page, which may change while it is shown.
+  const [, lookAgain] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    if (!anchor) return;
+    const observer = new MutationObserver(lookAgain);
+    observer.observe(document.body, {
+      subtree: true,
+      attributeFilter: ["data-help", "data-problem"],
+    });
+    return () => observer.disconnect();
+  }, [anchor]);
+  const problem = anchor?.dataset.problem;
+  const text = problem ?? anchor?.dataset.help;
   if (!anchor?.isConnected || !text) return null;
   return (
     <Box
       key={text}
       anchor={anchor}
       text={text}
-      isPointed={anchor === pointed}
+      isPointed={!problem && anchor === pointed}
+      isProblem={problem !== undefined}
+      isNews={anchor === named}
     />
   );
 }
@@ -196,16 +245,24 @@ export function HelpLayer() {
 const GAP = 10;
 const EDGE = 8;
 
-/** Stands beside the card that the setting is in, or else above the setting. */
+/**
+ * A help text stands beside the card that the setting is in, or else above the
+ * setting. A problem stands right below its field.
+ */
 function Box({
   anchor,
   text,
   isPointed,
+  isProblem,
+  isNews,
 }: {
   anchor: HTMLElement;
   text: string;
   /** It waits a moment, because the mouse may only be passing. */
   isPointed: boolean;
+  isProblem: boolean;
+  /** Screen readers say it at once. They find all other texts at the setting. */
+  isNews: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -216,16 +273,19 @@ function Box({
       const { left, right } = cardAround(anchor);
       const { offsetWidth: width, offsetHeight: height } = box;
       const needed = width + GAP + EDGE;
-      const beside =
-        left >= needed
+      const beside = isProblem
+        ? null
+        : left >= needed
           ? left - width - GAP
           : right + needed <= window.innerWidth
             ? right + GAP
             : null;
+      const isBelow =
+        isProblem && at.bottom + height + GAP + EDGE <= window.innerHeight;
       const y =
         beside !== null
           ? at.top
-          : at.top >= height + GAP + EDGE
+          : !isBelow && at.top >= height + GAP + EDGE
             ? at.top - height - GAP / 2
             : at.bottom + GAP / 2;
       box.style.left = `${within(beside ?? at.left, window.innerWidth - width)}px`;
@@ -238,15 +298,27 @@ function Box({
       window.removeEventListener("resize", place);
       document.removeEventListener("scroll", place, true);
     };
-  }, [anchor]);
+  }, [anchor, isProblem]);
   return createPortal(
     <div
       ref={ref}
-      aria-hidden
-      data-slot="help-box"
+      role={isNews ? "alert" : undefined}
+      aria-hidden={isNews ? undefined : true}
+      data-slot={isProblem ? "problem-box" : "help-box"}
       data-pointed={isPointed}
-      className="wrap-anywhere pointer-events-none fixed whitespace-pre-line z-[75] w-[min(250px,90vw)] rounded-xl border bg-popover px-4 py-3 text-popover-foreground text-sm shadow-md"
+      className={cn(
+        "wrap-anywhere pointer-events-none fixed z-[75] whitespace-pre-line border bg-popover text-popover-foreground text-sm shadow-md",
+        isProblem
+          ? "flex w-max max-w-[min(340px,90vw)] gap-2 rounded-lg border-destructive px-3 py-2.5"
+          : "w-[min(250px,90vw)] rounded-xl px-4 py-3",
+      )}
     >
+      {isProblem ? (
+        <CircleAlert
+          aria-hidden
+          className="mt-0.5 size-4 shrink-0 text-destructive"
+        />
+      ) : null}
       {text}
     </div>,
     document.body,

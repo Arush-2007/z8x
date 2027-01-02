@@ -13,6 +13,8 @@ import {
 } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
+import { showProblem } from "./help";
+import { Messages } from "./message";
 
 /**
  * The step's own name, with a pencil that opens a small window for a new one.
@@ -35,6 +37,7 @@ export function StepTitle({
   const refuse = (why: string) => {
     setProblem(why);
     input.current?.focus();
+    requestAnimationFrame(() => showProblem(input.current));
   };
   const finish = () => {
     const wanted = typed.trim();
@@ -87,7 +90,7 @@ export function StepTitle({
               finish();
             }}
           >
-            <div className="space-y-2">
+            <div className="space-y-2" data-problem={problem ?? undefined}>
               <Label
                 htmlFor={id}
                 className="font-normal text-[13px] text-muted-foreground"
@@ -105,15 +108,10 @@ export function StepTitle({
                 aria-invalid={problem !== null}
                 aria-describedby={problem ? `${id}-error` : undefined}
               />
-              {problem ? (
-                <p
-                  role="alert"
-                  id={`${id}-error`}
-                  className="text-destructive text-sm"
-                >
-                  {problem}
-                </p>
-              ) : null}
+              <Messages
+                id={`${id}-error`}
+                messages={problem ? [problem] : []}
+              />
             </div>
             <div className="flex justify-end gap-3">
               <Button

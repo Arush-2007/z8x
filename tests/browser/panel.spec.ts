@@ -269,7 +269,7 @@ test("closing asks before it throws changes away", async ({ signedIn }) => {
   expect((await savedStep(page, "one")).settings).toMatchObject({ text: "a" });
 });
 
-test("what is wrong is said under its field, and the panel stays open", async ({
+test("what is wrong pops up at its field, and the panel stays open", async ({
   signedIn,
 }) => {
   const page = await signedIn("uma");
@@ -310,7 +310,7 @@ test("what is wrong is said under its field, and the panel stays open", async ({
   // Nothing that was typed is lost when the session has ended.
   await page.context().clearCookies();
   await panel.getByRole("button", { name: "Save" }).click();
-  await expect(panel.getByRole("alert")).toContainText("You are signed out.");
+  await expect(page.getByRole("alert")).toContainText("You are signed out.");
   await expectText(url, "https://example.com");
 });
 

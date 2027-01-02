@@ -36,8 +36,8 @@ import {
   saveForm,
   sortProblems,
 } from "./form";
-import { Help, HelpLayer } from "./help";
-import { Messages } from "./message";
+import { Help, HelpLayer, showProblem } from "./help";
+import { Messages, problemIn } from "./message";
 import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
 import { checkStep } from "./requests";
@@ -109,6 +109,7 @@ export function StepPanel({
   const [hasOptionsOpen, setHasOptionsOpen] = useState(() =>
     problems.some(isAboutOptions),
   );
+  const saveRef = useRef<HTMLDivElement>(null);
   const optionsButton = useRef<HTMLButtonElement>(null);
   const closeOptions = () => {
     setHasOptionsOpen(false);
@@ -193,12 +194,27 @@ export function StepPanel({
     setProblems(found);
     const isInOptions = found.some(isAboutOptions);
     setHasOptionsOpen(isInOptions);
-    requestAnimationFrame(() =>
-      (isInOptions ? host : contentRef.current)
-        ?.querySelector('[data-slot="form-message"]')
-        ?.scrollIntoView({ block: "center" }),
-    );
+    showFirst(isInOptions);
   };
+  /** Opens the pop-up at the first field that is wrong, or else at “Save”. */
+  const showFirst = (isInOptions: boolean) =>
+    requestAnimationFrame(() => {
+      const field =
+        (isInOptions ? host : contentRef.current)?.querySelector(
+          "[data-problem]",
+        ) ?? saveRef.current;
+      field?.scrollIntoView({ block: "center" });
+      showProblem(field);
+    });
+  // What is wrong already when the panel opens.
+  const shownAtFirst = useRef(showFirst);
+  const hasProblems = useRef(problems.length > 0);
+  useEffect(() => {
+    if (hasProblems.current) shownAtFirst.current(false);
+  }, []);
+  useEffect(() => {
+    if (failure !== null) showProblem(saveRef.current);
+  }, [failure]);
 
   const close = () => {
     tries.current++;
@@ -308,6 +324,11 @@ export function StepPanel({
   const hasChangedOptions = options.some((setting) =>
     isChanged(setting, form.values[setting.name]),
   );
+  /** What belongs to no field. */
+  const general = [
+    ...(sorted.get(null) ?? []),
+    ...(failure === null ? [] : [failure]),
+  ];
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent
@@ -407,12 +428,6 @@ export function StepPanel({
                     <NextRuns schema={node.input} form={form} />
                   ) : null}
                   {node.connection?.optional ? accountPart : null}
-                  <Messages messages={sorted.get(null) ?? []} />
-                  {failure ? (
-                    <p role="alert" className="text-destructive text-sm">
-                      {failure}
-                    </p>
-                  ) : null}
 
                   {hasOptionsOpen && options.length > 0 ? (
                     <SidePanel title="Options" onClose={closeOptions}>
@@ -463,14 +478,24 @@ export function StepPanel({
                 Cancel
               </Button>
               {account?.hidesSettings ? null : (
-                <Button
-                  form="step-settings"
-                  type="submit"
-                  disabled={isSaving}
-                  className="min-w-20"
+                <div
+                  ref={saveRef}
+                  className="relative"
+                  data-problem={problemIn(general)}
                 >
-                  Save
-                </Button>
+                  <Button
+                    form="step-settings"
+                    type="submit"
+                    disabled={isSaving}
+                    className="min-w-20"
+                    aria-describedby={
+                      general.length > 0 ? "step-problems" : undefined
+                    }
+                  >
+                    Save
+                  </Button>
+                  <Messages id="step-problems" messages={general} />
+                </div>
               )}
             </div>
             <div
