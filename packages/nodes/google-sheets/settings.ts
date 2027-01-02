@@ -479,6 +479,7 @@ const fixedConditions = z.array(
         field: {
           ...(compareTo.meta() as Required<Shown>).field,
           placeholder: "Value",
+          helpWhen: undefined,
         },
       }),
     ),

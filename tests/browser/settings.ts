@@ -29,6 +29,7 @@ export const people = [
   "chip-edit",
   "hint-box",
   "hint-option",
+  "hint-value",
   "keys-only",
   "phone-panel",
   "wrong-option",

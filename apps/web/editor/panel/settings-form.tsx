@@ -160,6 +160,7 @@ export function SettingsForm({
         // The card says it already.
         (typeof part === "object" && part.card === setting.schema.title)
       }
+      help={helpFor(setting, form)}
       values={
         setting === program && valuesSetting
           ? {
@@ -430,13 +431,15 @@ function SettingField({
   value,
   onChange,
   isLabelHidden,
+  help: helpText,
   values,
 }: Omit<FieldProps, "control"> & {
   isLabelHidden: boolean;
+  help: string | undefined;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
   const id = useId();
-  const { title, description } = setting.schema;
+  const { title } = setting.schema;
   const { kind } = setting.field;
   const Field = FIELDS[kind];
   const own = useProblems(place);
@@ -450,7 +453,7 @@ function SettingField({
   const hasOwnHelp =
     WITH_OWN_HELP.includes(kind) ||
     (setting.field.kind === "list" && setting.field.inCards);
-  const help = hasOwnHelp ? undefined : description;
+  const help = hasOwnHelp ? undefined : helpText;
   const { inline, note, warning } = setting.field;
   const beside = useBeside();
   const warnings = [warning, warnsOf(setting, beside)].filter(Boolean);
@@ -524,6 +527,13 @@ function SettingField({
       <Messages id={`${id}-messages`} messages={shownBelow} />
     </Help>
   );
+}
+
+/** The help text of a setting, with what fits the setting that it depends on. */
+function helpFor({ schema, field }: Setting, form: Form): string | undefined {
+  const { helpWhen } = field;
+  const more = helpWhen?.texts[String(form.values[helpWhen.setting] ?? "")];
+  return [schema.description, more].filter(Boolean).join(" ") || undefined;
 }
 
 /** On a touch screen, the help text of a choice also explains its options. */

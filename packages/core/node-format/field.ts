@@ -10,6 +10,11 @@ export type Field = FieldKind & {
   placeholder?: string;
   showWhen?: ShowWhen;
   /**
+   * More help text for some values of another setting beside it, such as how to
+   * write a date once the person compares with one.
+   */
+  helpWhen?: { setting: string; texts: Record<string, string> };
+  /**
    * It stands in “Options”, beside the panel. In a question, it stands folded
    * below the line.
    */
