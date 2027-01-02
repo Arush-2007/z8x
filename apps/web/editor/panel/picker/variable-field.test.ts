@@ -3,6 +3,7 @@ import {
   applyPicked,
   hasReference,
   onOneLine,
+  pastedOnOneLine,
   splitReferences,
   triggerRangeBefore,
   withLineBreaks,
@@ -234,6 +235,15 @@ describe("hasReference", () => {
     expect(hasReference("@< unfinished")).toBe(false);
     expect(hasReference("")).toBe(false);
   });
+});
+
+test("line breaks of a pasted text stay out of an input, except in a name", () => {
+  // As Excel copies a cell.
+  expect(pastedOnOneLine("Paid\n")).toBe("Paid");
+  expect(pastedOnOneLine("\nPaid \n in cash\n\n")).toBe("Paid in cash");
+  expect(pastedOnOneLine("for @<FORM_1.Your\nname>@\n")).toBe(
+    "for @<FORM_1.Your↵name>@",
+  );
 });
 
 test("a line break in a name survives an input, which cannot hold one", () => {

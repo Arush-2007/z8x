@@ -596,15 +596,47 @@ test("chips preserve text, selection, undo, clipboard and missing paths", async 
   await text.press("Control+v");
   await expectText(text, message);
   await expect(chip).toHaveCount(1);
+
+  // A double-click marks the word, and keys take the whole chip, and only that.
+  const name = chip.getByText("Hook");
+  await name.dblclick();
+  await text.press("Control+c");
+  await expect.poll(() => clipboard(page)).toBe("@<Hook.body>@");
+  await text.press("Backspace");
+  await expectText(text, "Hello , welcome");
+  await text.press("Control+z");
+  await name.dblclick();
+  await text.press("Control+x");
+  await expectText(text, "Hello , welcome");
+  await text.press("Control+v");
+  await expectText(text, message);
+  await name.dblclick();
+  await text.pressSequentially("you");
+  await expectText(text, "Hello you, welcome");
+  await text.fill(message);
+
   await chip.getByRole("button").click();
   await expectText(text, "Hello , welcome");
   await text.fill("@<Gone.name>@ @<Hook.unknown>@");
   await expect(text.locator('[data-missing="true"]')).toHaveCount(2);
   await text.fill(message);
+
+  // A cell of Excel ends with a line break, which a field of one line leaves out.
+  await panel.getByRole("button", { name: "Options", exact: true }).click();
+  const line = panel.getByLabel("If the result is empty");
+  await line.focus();
+  await page.evaluate('navigator.clipboard.writeText("Paid\\r\\n")');
+  await line.press("Control+v");
+  await expectText(line, "Paid");
+  await panel
+    .getByRole("dialog", { name: "Options" })
+    .getByRole("button", { name: "Close" })
+    .click();
   await save(panel);
-  expect((await savedStep(page, "message")).settings.text).toBe(
-    "Hello @<start.body>@, welcome",
-  );
+  expect((await savedStep(page, "message")).settings).toMatchObject({
+    text: "Hello @<start.body>@, welcome",
+    ifEmpty: "Paid",
+  });
 });
 
 test("search from Options returns to the field and Cancel discards edits", async ({
