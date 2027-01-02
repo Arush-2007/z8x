@@ -10,7 +10,7 @@ Built by Arav Jain, with help from Claude.
 
 Open a step and use the pencil to rename it. Choose **+ Field** or type `@<` to search earlier steps. The purple chips show the step and field names. Copying a chip gives its reference as text. A red chip means the step or field could not be found. Code has **Insert a field** for the same, and a formula has the key with the braces.
 
-**Options** opens extra settings. The three dots beside a comparison open its options. **Escape** closes the innermost panel first. **Save** applies the whole step, including its options. **Cancel** lets you discard changes.
+A node that does one of several things, such as Google Sheets, has them as a menu in its title. **Options** opens extra settings. The three dots beside a comparison open its options. **Escape** closes the innermost panel first. **Save** applies the whole step, including its options. **Cancel** lets you discard changes.
 
 ## Start it on a new computer
 

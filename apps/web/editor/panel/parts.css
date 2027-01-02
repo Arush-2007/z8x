@@ -1,0 +1,440 @@
+/* What some settings of the panel look like, and the cards of Options. */
+.step-side .setting:has(> [role="group"]):not(:first-child) {
+  border: none;
+  padding-top: 0;
+}
+/* What a group of settings is about, such as “Match all conditions”. */
+.setting:is(.kind-row-match, .kind-list) > .setting-label > label {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.setting-label > label[data-error="true"] {
+  color: var(--destructive);
+}
+.step-note {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.step-warning {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff4e8;
+  color: #8a3b00;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.step-warning svg {
+  margin-top: 2px;
+}
+.dark .step-warning {
+  background: #3b2410;
+  color: #ffc58a;
+}
+
+/* The title before the setting. */
+.step-frame .step-inline {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+}
+.step-frame .step-inline > .setting-label > label {
+  color: var(--foreground);
+  font-size: 14px;
+}
+.step-side .setting:is(.kind-row-match, .kind-list) > .setting-label > label {
+  font-size: 14px;
+}
+.step-inline > :not(.setting-label) {
+  grid-column: 2;
+}
+.step-frame .step-inline > :is(.step-warning, .step-note, [id$="-messages"]) {
+  grid-column: 1 / -1;
+}
+.step-frame .step-inline.kind-stepper {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* Settings that share a line, such as a spreadsheet and its tab. */
+.step-places {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.step-body > .step-places:first-of-type:not(:last-child) {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.step-body > .step-places + .setting:not(:has(> [role="group"])) {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.step-frame .title-menu[data-slot="select-trigger"] {
+  display: inline-flex;
+  width: auto;
+  min-height: 0;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.step-frame .title-menu[data-slot="select-trigger"]:hover {
+  background: var(--muted);
+}
+
+.stepper {
+  display: inline-flex;
+  width: fit-content;
+  overflow: hidden;
+  border: 1px solid var(--step-outline);
+  border-radius: 8px;
+  background: var(--card);
+}
+.stepper[data-invalid="true"] {
+  border-color: var(--destructive);
+}
+.stepper:focus-within {
+  border-color: var(--primary);
+}
+.stepper > button {
+  height: 36px;
+  width: 32px;
+  border-radius: 0;
+  color: var(--primary);
+}
+.step-frame .stepper > [data-slot="input"] {
+  width: 44px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 4px;
+  border-width: 0 1px;
+  border-color: var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* Options: each line is one setting, or opens the card of some. */
+.option-settings > * {
+  padding-block: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.option-settings > :first-child {
+  padding-top: 0;
+}
+.option-settings > :last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.step-side .option-settings > .setting:has(> [role="group"]):not(:first-child) {
+  padding-top: 14px;
+}
+.option-settings > :has(+ .card-line[data-below="true"]),
+.step-side[data-card="true"] .option-settings > * {
+  border-bottom: none;
+}
+.step-side[data-card="true"] .option-settings > :not(:last-child) {
+  padding-bottom: 0;
+}
+.card-line {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font-size: 14px;
+  cursor: pointer;
+}
+.card-line:hover > span:first-child {
+  color: var(--primary);
+}
+.card-words {
+  margin-left: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.card-line[data-below="true"] {
+  margin: -6px 0 14px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+  color: var(--primary);
+}
+.card-line[data-below="true"] .card-words {
+  margin-left: 0;
+  flex: 1;
+  text-align: left;
+  color: inherit;
+}
+.card-line[data-wrong="true"] .card-words,
+.card-line[data-wrong="true"] svg {
+  color: var(--destructive);
+}
+
+.radio-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.radio-line:hover {
+  background: var(--muted);
+}
+.radio-line:has([data-state="checked"]) {
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* The settings of one item beside each other, such as a column and its number. */
+.item-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 32px;
+  gap: 8px;
+  align-items: start;
+}
+.item-line > button {
+  width: 32px;
+  margin-top: 29px;
+}
+.item-line .field-button {
+  display: none;
+}
+
+/* A format: what it is about, what is set, and an example of its look. */
+.item-card {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  padding-right: 4px;
+}
+.item-card[data-open="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
+}
+.item-card[data-wrong="true"] {
+  border-color: var(--destructive);
+}
+.item-card[data-dragged="true"] {
+  box-shadow: 0 6px 18px #14284d30;
+}
+.item-grip {
+  align-self: stretch;
+  padding: 0 2px 0 8px;
+  color: var(--muted-foreground);
+  cursor: grab;
+  touch-action: none;
+}
+.item-open {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)
+    16px;
+  gap: 10px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 4px 6px 12px;
+  text-align: left;
+  font-size: 14px;
+  cursor: pointer;
+}
+.item-card .item-open > svg {
+  grid-column: 4;
+}
+.item-example {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 4px 12px;
+  border-radius: 5px;
+  /* A cell of a spreadsheet is light, also where z8x is dark. */
+  background: #f4f6fa;
+  color: #1f2937;
+  font-size: 14px;
+}
+
+.style-bar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 2px;
+  border: 1px solid var(--step-outline);
+  border-radius: 8px;
+}
+.style-bar button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 34px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.style-bar button:hover {
+  background: var(--muted);
+}
+.style-bar button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--primary);
+}
+
+/* One column of the tab, and what goes into it. */
+.sheet-column {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(0, 3.6fr);
+  gap: 10px;
+  align-items: center;
+}
+.column-letter {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+.auto-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 6px 14px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+.auto-number .number-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: #e2f5ea;
+  color: #0b6b3a;
+  font-size: 13px;
+}
+.dark .auto-number .number-chip {
+  background: #143a27;
+  color: #93e0b5;
+}
+.missing-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--destructive) 5%, var(--card));
+}
+.step-frame .step-body .missing-column .reassign.reassign.border {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary);
+}
+.reassign[data-slot="select-trigger"] [data-slot="select-value"] {
+  color: var(--primary);
+}
+.some-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr);
+  gap: 8px;
+  align-items: start;
+}
+.some-columns:has(> :nth-child(3)) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr) 32px;
+}
+
+.row-preview[data-slot="dialog-content"] {
+  width: max-content;
+  min-width: min(560px, calc(100vw - 32px));
+  max-width: min(984px, calc(100vw - 32px));
+  border-radius: 16px;
+  background: var(--card);
+}
+.row-preview table {
+  min-width: 100%;
+  border: 1px solid var(--border);
+  border-spacing: 0;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.row-preview :is(th, td) {
+  min-width: 110px;
+  max-width: 320px;
+  padding: 11px 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.row-preview :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--border);
+}
+.row-preview th {
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+.row-preview .column-place {
+  margin-right: 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+/* A chip that is only read has no × at its end. */
+:is(.row-preview, .missing-column) .chip-editor [data-reference] {
+  padding-right: 8px;
+}
+
+@media (max-width: 499px) {
+  .step-places,
+  .step-body > .step-places:first-of-type:not(:last-child),
+  .step-frame .step-inline:not(.kind-stepper) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .step-frame .step-inline > :not(.setting-label) {
+    grid-column: 1;
+  }
+  .sheet-column {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .sheet-column > :last-child {
+    grid-column: 1 / -1;
+  }
+  .missing-column {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .item-open {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 16px;
+  }
+  .item-open > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .item-card .item-open > svg {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}

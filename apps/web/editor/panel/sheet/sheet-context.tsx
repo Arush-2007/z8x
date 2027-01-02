@@ -19,6 +19,7 @@ import { tokenFor } from "../google/token";
 import { usePanel } from "../panel-context";
 import { readTable } from "../requests";
 import { missingScopes } from "../use-account";
+import { columnsToChoose } from "./missing-columns";
 import { seenIn, type TableSettings, tableSettingsOf } from "./table-settings";
 
 type Tab = { id: string; name: string };
@@ -30,6 +31,8 @@ type Tab = { id: string; name: string };
 interface Sheet {
   /** What was seen the last time. Null before a spreadsheet is chosen. */
   seen: SeenTab | null;
+  /** Those that a setting can name. Null until they are read. */
+  columns: string[] | null;
   /** Null until they are read. The panel does not need them to open. */
   tabs: Tab[] | null;
   /** The row that names the columns. */
@@ -51,6 +54,7 @@ const nothing = () => {};
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const SheetContext = createContext<Sheet>({
   seen: null,
+  columns: null,
   tabs: null,
   headingRow: 1,
   isReading: false,
@@ -253,7 +257,8 @@ function ChosenSheet({
   useEffect(() => {
     forget.current = () => {
       const { seen } = now();
-      if (seen) write({}, { ...seen, columns: null });
+      // Without any, the panel already asks for the right row, and goes on doing so.
+      if (seen?.columns?.length) write({}, { ...seen, columns: null });
     };
   });
   const lastHeadingRow = useRef(headingRow);
@@ -281,6 +286,7 @@ function ChosenSheet({
   const isCutOff = tabs === null || doing === "reading";
   const sheet: Sheet = {
     seen,
+    columns: columnsToChoose(node.input, form),
     tabs,
     headingRow: Number(headingRow),
     isReading: doing !== null,

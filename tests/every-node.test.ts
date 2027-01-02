@@ -111,9 +111,10 @@ function checkSettings(
 ) {
   const all = Object.entries(properties);
   // The panel fills these in by itself.
-  const hidden = all.flatMap(([, { field }]) =>
-    field?.kind === "google-sheet" ? field.seenSetting : [],
-  );
+  const hidden = all.flatMap(([, { field }]) => {
+    if (field?.kind === "google-sheet") return field.seenSetting;
+    return field?.kind === "sheet-columns" ? (field.newSetting ?? []) : [];
+  });
   for (const [name, schema] of all) {
     if (name === except || hidden.includes(name)) continue;
     const setting = `${place}.${name}`;
@@ -121,8 +122,23 @@ function checkSettings(
     if (schema.field?.kind === "google-sheet") {
       const { tabSetting, headingSetting, seenSetting } = schema.field;
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
-      expect(properties[headingSetting]?.field?.kind).toBe("number");
+      expect(properties[headingSetting]?.field?.kind).toBe("stepper");
       expect(properties, setting).toHaveProperty(seenSetting);
+    }
+    if (schema.field?.kind === "sheet-columns") {
+      const { numberedSetting, newSetting } = schema.field;
+      if (numberedSetting) {
+        expect(properties[numberedSetting]?.field?.kind).toBe("list");
+      }
+      if (newSetting) {
+        expect(properties[newSetting]?.type, setting).toBe("array");
+        // The panel fills it in by itself.
+        expect(properties[newSetting]?.field, setting).toBeUndefined();
+      }
+    }
+    if (schema.field?.kind === "row-match" && schema.field.warnIfWritten) {
+      const written = properties[schema.field.warnIfWritten.setting];
+      expect(written?.field?.kind, setting).toBe("sheet-columns");
     }
     const { showWhen } = schema.field ?? {};
     if (!showWhen) continue;
@@ -145,6 +161,12 @@ function checkSetting(schema: DescribedSchema, setting: string) {
   if (field.kind === "choice") {
     const options = [...(schema.enum as string[])];
     expect(Object.keys(field.names).sort(), setting).toEqual(options.sort());
+    const { icons, short, examples, helps } = field;
+    for (const more of [icons, short, examples, helps]) {
+      expect(options, setting).toEqual(
+        expect.arrayContaining(Object.keys(more ?? {})),
+      );
+    }
   }
   if (field.kind === "list" || field.kind === "row-match") {
     const items = schema.items ?? {};
@@ -166,7 +188,14 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   schedule: isText,
   "time-zone": isText,
   number: ({ type }) => type === "number" || type === "integer",
+  stepper: ({ type, minimum, maximum }) =>
+    type === "integer" &&
+    typeof minimum === "number" &&
+    typeof maximum === "number",
+  "first-number": isText,
+  colour: isText,
   "yes-no": ({ type }) => type === "boolean",
+  "text-style": ({ type }) => type === "boolean",
   choice: (schema) => Array.isArray(schema.enum),
   "name-and-value": ({ additionalProperties }) => Boolean(additionalProperties),
   "sheet-columns": ({ additionalProperties }) => Boolean(additionalProperties),

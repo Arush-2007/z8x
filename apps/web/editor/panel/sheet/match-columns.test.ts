@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { newRow } from "../form";
 import type { PickerSource } from "../picker/picker-sources";
-import { matchByName, matchColumns, withColumn } from "./match-columns";
+import {
+  matchByName,
+  matchColumns,
+  withColumn,
+  withFields,
+} from "./match-columns";
 
 const columns = ["Name", "Phone no.", "Status"];
 const short = (rows: ReturnType<typeof newRow>[]) =>
@@ -35,19 +40,25 @@ test("a value is written under the column's own name, and never twice", () => {
   ]);
 });
 
-test("matching by name fills in only what is empty", () => {
+test("automatic matching fills in only what is empty, and tells what is left", () => {
   const field = (label: string) => ({
     label,
     path: `FORM_1.${label}`,
     example: "",
     blocked: null,
   });
-  const sources = [
-    { fields: [field("Phone No"), field("Status"), field("City")] },
-  ] as PickerSource[];
+  const source = {
+    fields: ["Phone No", "Status", "First name", "City", "city "].map(field),
+  } as PickerSource;
   const rows = [newRow("Status", "New"), newRow("Phone no.", " ")];
-  expect(short(matchByName(columns, rows, sources))).toEqual([
+  const { matches, unmatched } = matchByName(columns, rows, [], source);
+  expect(matches.map(({ column }) => column)).toEqual(["Phone no."]);
+  // “First name” is not “Name”, and two fields of one name get one column.
+  expect(unmatched.map(({ label }) => label)).toEqual(["First name", "City"]);
+  expect(short(withFields(columns, rows, matches))).toEqual([
     "Status=New",
     "Phone no.=@<FORM_1.Phone No>@",
   ]);
+  const taken = matchByName(columns, rows, ["phone no."], source);
+  expect(taken.matches).toEqual([]);
 });

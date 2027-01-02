@@ -34,8 +34,9 @@ export function setupOf(
     ]),
   );
   return Object.entries(properties).flatMap(([name, one]): Setting[] => {
-    const { field, title = name } = one;
+    const { field } = one;
     if (!field) return [];
+    const title = titleOf(one, all) ?? name;
     if (!isShown(field, properties, all)) return [];
     const value = readable(all[name] ?? null, one, nameOf, () =>
       seenIn(all, seenBeside(name, properties)),
@@ -51,6 +52,14 @@ export function setupOf(
       },
     ];
   });
+}
+
+/** Some lists of columns have another title for some of what a node does. */
+function titleOf({ title, field }: DescribedSchema, all: JsonObject) {
+  const some = field?.kind === "sheet-columns" ? field.someOnly : undefined;
+  return some?.values.includes(all[some.setting] as string)
+    ? some.title
+    : title;
 }
 
 /** Also hides what belongs to a setting that is hidden itself. */
@@ -81,6 +90,7 @@ function readable(
     case "choice":
       return field.names[String(value)] ?? String(value);
     case "yes-no":
+    case "text-style":
       return value === true ? "Yes" : "";
     case "schedule":
       return scheduleInWords(String(value));

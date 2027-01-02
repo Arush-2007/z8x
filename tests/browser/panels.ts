@@ -100,11 +100,21 @@ export async function choose(
   setting: string,
   option: string,
 ): Promise<void> {
-  await panel.getByRole("combobox", { name: setting }).click();
+  await panel.getByRole("combobox", { name: setting, exact: true }).click();
   await panel.page().getByRole("option", { name: option, exact: true }).click();
   // The panel is out of reach until the list has gone.
   await expect(panel).toBeVisible();
 }
+
+export const textbox = (panel: Locator, name: string): Locator =>
+  panel.getByRole("textbox", { name, exact: true });
+
+/** A card beside the panel, such as “Options”. */
+export const side = (panel: Locator, name: string): Locator =>
+  panel.getByRole("dialog", { name, exact: true });
+
+export const openOptions = (panel: Locator): Promise<void> =>
+  panel.getByRole("button", { name: "Options", exact: true }).click();
 
 /** The list of fields beside the panel. */
 export const pickerOf = (page: Page): Locator =>
