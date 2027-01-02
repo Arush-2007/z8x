@@ -90,6 +90,56 @@ test("each line of Options says what its card holds", async ({ signedIn }) => {
   });
 });
 
+test("a column that is gone pops up, also where it is set in a closed card", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("gone-in-card");
+  const google = await playGoogle(page);
+  const [leads, old] = google.files[chosen.spreadsheetId]?.tabs ?? [];
+  if (!leads || !old) throw new Error("No tab");
+  old.above = [["Leads of last year"]];
+  leads.above = [leads.names];
+  leads.names = ["Name", "98", "New"];
+  await openPage(page, {
+    steps: [
+      aStep("add", "google-sheets", {
+        ...chosen,
+        values: { Name: "Asha" },
+        serialNumbers: [{ column: "Status", start: "1" }],
+      }),
+    ],
+  });
+  const panel = await openPanel(page, NAME);
+  await expect(panel.getByText("2 of 3")).toBeVisible();
+  const popUp = page.getByRole("alert");
+  const shown = page.locator('[data-slot="problem-box"]');
+  await openOptions(panel);
+  const options = side(panel, "Options");
+  await textbox(options, "Heading row").fill("2");
+  const problem = "Column “Status” not found in row 2";
+  await expect(popUp).toHaveText(problem);
+  const numbers = line(options, "Number the row");
+  const at = async (of: Locator) => (await of.boundingBox())?.y ?? 0;
+  expect((await at(popUp)) - (await at(numbers))).toBeLessThan(60);
+
+  await numbers.click();
+  const number = side(panel, "Number the row");
+  await expect(popUp).toHaveText(problem);
+  await choose(number, "Column", "New");
+  await expect(shown).toBeHidden();
+  await done(number);
+  await options.getByRole("button", { name: "Close options" }).click();
+
+  // Another tab can lack it too, while Options is closed.
+  await choose(panel, "Tab", "Old");
+  await expect(popUp).toHaveText("Column “New” not found in row 2");
+  const button = panel.getByRole("button", { name: "Options", exact: true });
+  await expect(button).toHaveAccessibleDescription(/“New” not found/);
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(number).toBeVisible();
+  await expect(popUp).toHaveText("Column “New” not found in row 2");
+});
+
 test("fields without a column become new columns, and the preview shows the row", async ({
   signedIn,
 }) => {
@@ -270,7 +320,9 @@ test("Calculate has its lines as drawn, and the next step gets the results", asy
   await expect(remove).toHaveCount(2);
   await choose(line(2), "Column", "TOTAL AMOUNT");
   await panel.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(panel.getByText("is calculated already")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText(
+    "“Total of TOTAL AMOUNT” is calculated already",
+  );
   await choose(line(2), "Calculation", "Average");
 
   const each = panel.getByRole("combobox", { name: "One result for each" });

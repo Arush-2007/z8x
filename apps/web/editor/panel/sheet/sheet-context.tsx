@@ -19,6 +19,7 @@ import { tokenFor } from "../google/token";
 import { usePanel } from "../panel-context";
 import { readTable } from "../requests";
 import { missingScopes } from "../use-account";
+import { columnsToChoose } from "./missing-columns";
 import { seenIn, type TableSettings, tableSettingsOf } from "./table-settings";
 
 type Tab = { id: string; name: string };
@@ -30,8 +31,12 @@ type Tab = { id: string; name: string };
 interface Sheet {
   /** What was seen the last time. Null before a spreadsheet is chosen. */
   seen: SeenTab | null;
+  /** Those that a setting can name. Null until they are read. */
+  columns: string[] | null;
   /** Null until they are read. The panel does not need them to open. */
   tabs: Tab[] | null;
+  /** The row that names the columns. */
+  headingRow: number;
   isReading: boolean;
   /** While Google's window is open. */
   isChoosing: boolean;
@@ -49,7 +54,9 @@ const nothing = () => {};
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const SheetContext = createContext<Sheet>({
   seen: null,
+  columns: null,
   tabs: null,
+  headingRow: 1,
   isReading: false,
   isChoosing: false,
   problem: null,
@@ -245,11 +252,21 @@ function ChosenSheet({
   });
 
   const headingRow = form.values[names.headingRow];
+  /** Nobody may choose a name from the row that was read before. */
+  const forget = useRef(nothing);
+  useEffect(() => {
+    forget.current = () => {
+      const { seen } = now();
+      // Without any, the panel already asks for the right row, and goes on doing so.
+      if (seen?.columns?.length) write({}, { ...seen, columns: null });
+    };
+  });
   const lastHeadingRow = useRef(headingRow);
   // Another row names the columns, so those that were seen are old.
   useEffect(() => {
     if (lastHeadingRow.current === headingRow) return;
     lastHeadingRow.current = headingRow;
+    forget.current();
     reload.current(TYPING_MS);
   }, [headingRow]);
 
@@ -269,7 +286,9 @@ function ChosenSheet({
   const isCutOff = tabs === null || doing === "reading";
   const sheet: Sheet = {
     seen,
+    columns: columnsToChoose(node.input, form),
     tabs,
+    headingRow: Number(headingRow),
     isReading: doing !== null,
     isChoosing: doing === "choosing",
     problem,

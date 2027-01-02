@@ -31,6 +31,7 @@ import {
   type Form,
   type FormValue,
   type ListItem,
+  messagesIn,
   placeIn,
   type Row,
   type Setting,
@@ -39,10 +40,13 @@ import {
 } from "./form";
 import { Help, HelpButton } from "./help";
 import { ListField, RowMatchField } from "./lists";
-import { Messages } from "./message";
+import { Messages, problemIn } from "./message";
 import { usePanel, useProblems } from "./panel-context";
+import { PopUp } from "./pop-up";
 import { HeadingMissing } from "./sheet/heading-missing";
+import { missingIn } from "./sheet/missing-columns";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
+import { useSheet } from "./sheet/sheet-context";
 import {
   GoogleSheetField,
   SheetColumnField,
@@ -97,7 +101,6 @@ const FIELDS = {
 /** These have labels of their own, or need none. */
 const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule", "sheet-columns"];
 /** These show their messages or their help text in a place of their own. */
-const WITH_OWN_MESSAGES: Kind[] = ["formula"];
 const WITH_OWN_HELP: Kind[] = ["schedule"];
 
 /** The setting that holds what a formula or code uses, in every node with one. */
@@ -276,17 +279,18 @@ function CardLine({
   const { sources, problems } = usePanel();
   const { open } = useSide();
   const words = cardInWords(settings, form, sources);
-  const isWrong = [...problems.keys()].some((place) =>
-    settings.some(
-      ({ name }) => place === name || place?.startsWith(`${name}.`),
-    ),
-  );
+  const missing = problemIn(missingIn(settings, form, useSheet()));
+  const problem =
+    problemIn(settings.flatMap(({ name }) => messagesIn(problems, name))) ??
+    missing;
+  const isWrong = problem !== undefined;
   return (
     <button
       type="button"
       className="card-line"
       data-below={isBelow}
       data-wrong={isWrong}
+      data-problem={problem}
       onClick={() => open(cardOf(title))}
     >
       <span className={isBelow ? "sr-only" : undefined}>{title}</span>
@@ -295,6 +299,7 @@ function CardLine({
         <CircleAlert aria-label="Something is wrong here" className="size-4" />
       ) : null}
       <ChevronRight aria-hidden className="size-4 shrink-0" />
+      <PopUp problem={missing} />
     </button>
   );
 }
@@ -445,11 +450,6 @@ function SettingField({
   const own = useProblems(place);
   const ofValues = useProblems(values?.place ?? place);
   const messages = values ? [...own, ...ofValues] : own;
-  const shownBelow = WITH_OWN_MESSAGES.includes(kind)
-    ? values
-      ? ofValues
-      : []
-    : messages;
   const hasOwnHelp =
     WITH_OWN_HELP.includes(kind) ||
     (setting.field.kind === "list" && setting.field.inCards);
@@ -500,6 +500,7 @@ function SettingField({
     <Help
       id={`${id}-help`}
       text={help}
+      problem={problemIn(messages)}
       className={cn(
         "setting grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5",
         kind === "yes-no" && "step-toggle",
@@ -524,7 +525,7 @@ function SettingField({
           {text}
         </p>
       ))}
-      <Messages id={`${id}-messages`} messages={shownBelow} />
+      <Messages id={`${id}-messages`} messages={messages} />
     </Help>
   );
 }

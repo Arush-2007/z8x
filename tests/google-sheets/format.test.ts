@@ -724,8 +724,8 @@ describe("the settings", () => {
       }),
     ];
     expect(found).toEqual([
-      expect.stringContaining("rowFormats.0.columns.0: The tab has no column"),
-      expect.stringContaining("rowFormats.0.formula: The tab has no column"),
+      expect.stringContaining("rowFormats.0.columns.0: Column “"),
+      expect.stringContaining("rowFormats.0.formula: Column “"),
     ]);
   });
 
@@ -745,7 +745,7 @@ describe("the settings", () => {
       "columnFormats.3.options: Add at least one option",
       "columnFormats.4.symbol: Enter a symbol",
       "columnFormats.5.type: Choose a type, a colour, or how the text looks",
-      expect.stringContaining("columnFormats.0.column: The tab has no column"),
+      expect.stringContaining("columnFormats.0.column: Column “"),
     ]);
     // It would end the text inside Google's format.
     expect(problemsWith({ columnFormats: columnFormats.slice(6) })).toEqual([

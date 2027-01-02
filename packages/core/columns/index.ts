@@ -37,6 +37,10 @@ export function findColumn(columns: readonly string[], name: string): number {
   return columns.findIndex((column) => plain(column) === plain(name));
 }
 
+/** What a person reads about a column that a step names, and the table does not. */
+export const notFound = (name: string, headingRow: number) =>
+  `Column “${name}” not found in row ${headingRow}`;
+
 /**
  * The columns that seem renamed, by their old names. Empty when every other column
  * does not still stand where it was, so that a value never goes to a column that

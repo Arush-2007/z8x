@@ -38,6 +38,7 @@ import { Account } from "./account";
 import {
   type Form,
   type FormProblem,
+  messagesIn,
   openForm,
   placesOf,
   problemsInForm,
@@ -45,13 +46,15 @@ import {
   shownSettings,
   sortProblems,
 } from "./form";
-import { Help, HelpLayer } from "./help";
+import { Help, HelpLayer, showProblem } from "./help";
 import { Done } from "./lists";
-import { Messages } from "./message";
+import { Messages, problemIn } from "./message";
 import { NextRuns } from "./next-times";
 import { PanelProvider } from "./panel-context";
+import { PopUp } from "./pop-up";
 import { checkStep } from "./requests";
 import { inOptions, isChanged, SettingsForm } from "./settings-form";
+import { columnsToChoose, missingIn } from "./sheet/missing-columns";
 import { RowPreview } from "./sheet/row-preview";
 import { SheetProvider } from "./sheet/sheet-context";
 import { seenIn, tableSettingsOf } from "./sheet/table-settings";
@@ -139,6 +142,11 @@ export function StepPanel({
   const [side, setSide] = useState(() => firstCardWith(problems));
   const isInOptions =
     options.length > 0 && (side === OPTIONS || titleOfCard(side) !== null);
+  /** Where to look for what is wrong. A new one each time something was refused. */
+  const [wrongIn, setWrongIn] = useState(() =>
+    problems.length > 0 ? { card: firstCardWith(problems) } : null,
+  );
+  const saveRef = useRef<HTMLDivElement>(null);
   const optionsButton = useRef<HTMLButtonElement>(null);
   /** What opened the card, which gets the focus back. */
   const opener = useRef<HTMLElement | null>(null);
@@ -241,12 +249,24 @@ export function StepPanel({
     setProblems(found);
     const card = firstCardWith(found);
     setSide(card);
-    requestAnimationFrame(() =>
-      (card === null ? contentRef.current : host)
-        ?.querySelector('[data-slot="form-message"]')
-        ?.scrollIntoView({ block: "center" }),
-    );
+    setWrongIn({ card });
   };
+  // Once they are on the page, the pop-up opens at the first field that is wrong, or
+  // else at “Save”.
+  useEffect(() => {
+    if (wrongIn === null || (wrongIn.card !== null && !host)) return;
+    const first = (
+      wrongIn.card === null ? contentRef.current : host
+    )?.querySelector("[data-problem]");
+    // A group of fields may say which of them it is.
+    const field =
+      first?.querySelector("[data-problem]") ?? first ?? saveRef.current;
+    field?.scrollIntoView({ block: "center" });
+    showProblem(field);
+  }, [wrongIn, host]);
+  useEffect(() => {
+    if (failure !== null) showProblem(saveRef.current);
+  }, [failure]);
 
   const close = () => {
     tries.current++;
@@ -361,6 +381,24 @@ export function StepPanel({
   const hasChangedOptions = options.some((setting) =>
     isChanged(setting, form.values[setting.name]),
   );
+  /** What is wrong in Options, for its button while nobody sees them. */
+  const inOptionsNow = isInOptions
+    ? []
+    : [
+        ...options.flatMap(({ name }) => messagesIn(sorted, name)),
+        ...(table
+          ? missingIn(options, form, {
+              columns: columnsToChoose(node.input, form),
+              headingRow: Number(form.values[table.headingRow]),
+            })
+          : []),
+      ];
+  const optionsProblem = problemIn([...new Set(inOptionsNow)]);
+  /** What belongs to no field. */
+  const general = [
+    ...(sorted.get(null) ?? []),
+    ...(failure === null ? [] : [failure]),
+  ];
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent
@@ -471,12 +509,6 @@ export function StepPanel({
                       <NextRuns schema={node.input} form={form} />
                     ) : null}
                     {node.connection?.optional ? accountPart : null}
-                    <Messages messages={sorted.get(null) ?? []} />
-                    {failure ? (
-                      <p role="alert" className="text-destructive text-sm">
-                        {failure}
-                      </p>
-                    ) : null}
 
                     {isInOptions && !hasNoColumns ? (
                       <SidePanel
@@ -508,26 +540,37 @@ export function StepPanel({
               {!account?.hidesSettings &&
               !hasNoColumns &&
               options.length > 0 ? (
-                <Button
-                  ref={optionsButton}
-                  type="button"
-                  variant="outline"
-                  aria-label="Options"
-                  aria-description={
-                    hasChangedOptions ? "Some were changed" : undefined
-                  }
-                  aria-pressed={isInOptions}
-                  disabled={isSaving}
-                  onClick={() => open(isInOptions ? null : OPTIONS)}
-                >
-                  <SlidersHorizontal /> Options
-                  {hasChangedOptions ? (
-                    <span
-                      className="size-1.5 rounded-full bg-primary"
-                      title="Changed"
-                    />
-                  ) : null}
-                </Button>
+                <div data-problem={optionsProblem}>
+                  <Button
+                    ref={optionsButton}
+                    type="button"
+                    variant="outline"
+                    aria-label="Options"
+                    aria-invalid={optionsProblem !== undefined}
+                    aria-describedby={
+                      optionsProblem ? "options-problems" : undefined
+                    }
+                    aria-description={
+                      hasChangedOptions ? "Some were changed" : undefined
+                    }
+                    aria-pressed={isInOptions}
+                    disabled={isSaving}
+                    onClick={() => open(isInOptions ? null : OPTIONS)}
+                  >
+                    <SlidersHorizontal /> Options
+                    {hasChangedOptions ? (
+                      <span
+                        className="size-1.5 rounded-full bg-primary"
+                        title="Changed"
+                      />
+                    ) : null}
+                  </Button>
+                  <PopUp problem={optionsProblem} />
+                  <Messages
+                    id="options-problems"
+                    messages={optionsProblem ? [optionsProblem] : []}
+                  />
+                </div>
               ) : null}
               {account?.hidesSettings ? null : (
                 <RowPreview node={node} form={form} disabled={isSaving} />
@@ -541,14 +584,24 @@ export function StepPanel({
                 Cancel
               </Button>
               {account?.hidesSettings ? null : (
-                <Button
-                  form="step-settings"
-                  type="submit"
-                  disabled={isSaving || hasNoColumns}
-                  className="min-w-20"
+                <div
+                  ref={saveRef}
+                  className="relative"
+                  data-problem={problemIn(general)}
                 >
-                  Save
-                </Button>
+                  <Button
+                    form="step-settings"
+                    type="submit"
+                    disabled={isSaving || hasNoColumns}
+                    className="min-w-20"
+                    aria-describedby={
+                      general.length > 0 ? "step-problems" : undefined
+                    }
+                  >
+                    Save
+                  </Button>
+                  <Messages id="step-problems" messages={general} />
+                </div>
               )}
             </div>
             <div

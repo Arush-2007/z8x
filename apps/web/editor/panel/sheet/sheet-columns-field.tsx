@@ -1,6 +1,6 @@
 "use client";
 
-import { findColumn, letterOf } from "@z8x/core/columns";
+import { findColumn, letterOf, notFound } from "@z8x/core/columns";
 import { CircleAlert, Hash, Plus, RefreshCw, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { LongText } from "../../../components/long-text";
@@ -19,6 +19,7 @@ import type { FieldProps } from "../fields/field-props";
 import { type FormValue, newRow, type Row } from "../form";
 import { ShownText } from "../picker/shown-text";
 import { VariableInput } from "../picker/variable-input";
+import { PopUp } from "../pop-up";
 import { cardOf, useSide } from "../side-panel";
 import { AutoMap } from "./auto-map";
 import { columnsBeside, withCreated } from "./columns-beside";
@@ -165,7 +166,12 @@ function EveryColumn({
   const { form, onChange: changeForm } = useBeside();
   const { opened, open } = useSide();
   const { seen, isReading, reload } = useSheet();
-  const inTab = seen?.columns ?? [];
+  const now = seen?.columns ?? null;
+  // Until other columns are there, the last ones stay in sight, out of reach.
+  const [last, setLast] = useState(now);
+  if (now && now !== last) setLast(now);
+  const isLoading = isReading && seen !== null && now === null;
+  const inTab = now ?? (isLoading ? last : null) ?? [];
   const columns = withCreated(inTab, created);
   const matched = matchColumns(columns, value);
   const { missing } = matched;
@@ -235,7 +241,10 @@ function EveryColumn({
             : "Pick a spreadsheet and tab to load its columns."}
         </p>
       ) : (
-        <>
+        <div
+          className={cn("space-y-2", isLoading && "opacity-50")}
+          inert={isLoading}
+        >
           {missing.map((row) => (
             <MissingColumn
               key={row.key}
@@ -302,7 +311,7 @@ function EveryColumn({
               }
             </Column>
           ))}
-        </>
+        </div>
       )}
       {opened === AUTO_MAP ? (
         <AutoMap
@@ -392,13 +401,16 @@ function MissingColumn({
   onMove: (column: string) => void;
   onRemove: () => void;
 }) {
+  const problem = notFound(name, useSheet().headingRow);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
     <div
       role="group"
       aria-label={`${name} (not found)`}
       className="missing-column"
+      data-problem={problem}
     >
+      <PopUp problem={problem} />
       <span className="wrap-anywhere flex items-center gap-2 text-destructive text-sm">
         <CircleAlert aria-hidden className="size-4 shrink-0" />
         {name} missing

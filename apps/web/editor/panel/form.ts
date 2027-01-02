@@ -282,6 +282,15 @@ export function placesOf(
   });
 }
 
+/** The messages about a setting and everything inside it. */
+export const messagesIn = (
+  problems: Map<string | null, string[]>,
+  place: string,
+): string[] =>
+  [...problems].flatMap(([at, messages]) =>
+    at === place || at?.startsWith(`${place}.`) ? messages : [],
+  );
+
 /**
  * Sorts messages by the field they are shown under. One that belongs to no field
  * on the screen comes under `null`, so that it is never lost.

@@ -3,7 +3,6 @@ import {
   type Field,
   type InputItem,
   type RunArgs,
-  type SeenTab,
   type Shown,
   type ShowWhen,
   shown,
@@ -771,7 +770,7 @@ export const input = z
   })
   .superRefine((settings, problems) => {
     const named = CHECKS[settings.action](settings, problems);
-    reportMissing(settings.seen as SeenTab | undefined, named, problems);
+    reportMissing(settings, named, problems);
   })
   .describe(
     "Works with one tab of a spreadsheet. One row of the tab must name the columns, beginning in column A.",
