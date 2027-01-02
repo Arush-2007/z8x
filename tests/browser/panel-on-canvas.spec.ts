@@ -277,6 +277,14 @@ test("what is behind a panel or window is dimmed, always as much", async ({
     await expect
       .poll(async () => Math.abs((await leftOf(popUp)) - (await leftOf(url))))
       .toBeLessThan(2);
+    // One line, which ends above the next field.
+    const next = panel.getByLabel("Timeout (seconds)");
+    const [shown, below] = [
+      await popUp.boundingBox(),
+      await next.boundingBox(),
+    ];
+    if (!shown || !below) throw new Error("Nothing to see");
+    expect(shown.y + shown.height).toBeLessThanOrEqual(below.y);
 
     await panel.getByLabel("Endpoint URL").fill("https://example.com");
     await panel.getByRole("button", { name: "Close", exact: true }).click();
