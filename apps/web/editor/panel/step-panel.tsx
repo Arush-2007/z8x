@@ -109,6 +109,10 @@ export function StepPanel({
   const [hasOptionsOpen, setHasOptionsOpen] = useState(() =>
     problems.some(isAboutOptions),
   );
+  /** Where to look for what is wrong. A new one each time something was refused. */
+  const [wrongIn, setWrongIn] = useState(() =>
+    problems.length > 0 ? { isInOptions: problems.some(isAboutOptions) } : null,
+  );
   const saveRef = useRef<HTMLDivElement>(null);
   const optionsButton = useRef<HTMLButtonElement>(null);
   const closeOptions = () => {
@@ -194,24 +198,19 @@ export function StepPanel({
     setProblems(found);
     const isInOptions = found.some(isAboutOptions);
     setHasOptionsOpen(isInOptions);
-    showFirst(isInOptions);
+    setWrongIn({ isInOptions });
   };
-  /** Opens the pop-up at the first field that is wrong, or else at “Save”. */
-  const showFirst = (isInOptions: boolean) =>
-    requestAnimationFrame(() => {
-      const field =
-        (isInOptions ? host : contentRef.current)?.querySelector(
-          "[data-problem]",
-        ) ?? saveRef.current;
-      field?.scrollIntoView({ block: "center" });
-      showProblem(field);
-    });
-  // What is wrong already when the panel opens.
-  const shownAtFirst = useRef(showFirst);
-  const hasProblems = useRef(problems.length > 0);
+  // Once they are on the page, the pop-up opens at the first field that is wrong, or
+  // else at “Save”.
   useEffect(() => {
-    if (hasProblems.current) shownAtFirst.current(false);
-  }, []);
+    if (wrongIn === null) return;
+    const field =
+      (wrongIn.isInOptions ? host : contentRef.current)?.querySelector(
+        "[data-problem]",
+      ) ?? saveRef.current;
+    field?.scrollIntoView({ block: "center" });
+    showProblem(field);
+  }, [wrongIn, host]);
   useEffect(() => {
     if (failure !== null) showProblem(saveRef.current);
   }, [failure]);
