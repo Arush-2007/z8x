@@ -291,13 +291,14 @@ function Box({
       box.style.left = `${within(beside ?? at.left, window.innerWidth - width)}px`;
       box.style.top = `${within(y, window.innerHeight - height)}px`;
     };
-    place();
-    window.addEventListener("resize", place);
-    document.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      document.removeEventListener("scroll", place, true);
+    // The panel scrolls, and moves aside when a card beside it opens or closes.
+    let next = 0;
+    const follow = () => {
+      place();
+      next = requestAnimationFrame(follow);
     };
+    follow();
+    return () => cancelAnimationFrame(next);
   }, [anchor, isProblem]);
   return createPortal(
     <div
