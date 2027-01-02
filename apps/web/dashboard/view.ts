@@ -13,7 +13,7 @@ import {
   type WorkflowScope,
 } from "@z8x/adapters/postgres";
 import type { WorkflowStep } from "@z8x/core/contracts";
-import type { AnyNode } from "@z8x/core/node-format";
+import type { NodeInStep } from "@z8x/core/node-format";
 import { database } from "../database";
 import { formatDuration } from "../runs/format-duration";
 import { timeOf } from "../runs/run-name";
@@ -322,7 +322,7 @@ export function resultsOf(
 
 function groupName(
   { size, parentRunId, started }: RunGroup,
-  node: AnyNode | undefined,
+  node: NodeInStep | undefined,
 ): string {
   if (parentRunId) return `Split into ${inFull(size)} runs`;
   const said =

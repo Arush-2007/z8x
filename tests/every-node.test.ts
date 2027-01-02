@@ -5,6 +5,7 @@ import type { Json, JsonObject } from "@z8x/core/contracts";
 import { question } from "@z8x/core/engine";
 import {
   type AnyNode,
+  asSetIn,
   BusyError,
   type DescribedSchema,
   describeNodes,
@@ -39,6 +40,8 @@ const answer = z.strictObject({
 const example = z.strictObject({
   /** Settings that work. */
   settings: z.record(z.string(), z.unknown()),
+  /** Others with which the dashboards show something else of the node. */
+  otherSettings: z.array(z.record(z.string(), z.json())).default([]),
   /**
    * The item they give, for an action or a webhook trigger. Leave it out only if
    * it holds the time of the test.
@@ -108,17 +111,34 @@ function checkSettings(
 ) {
   const all = Object.entries(properties);
   // The panel fills these in by itself.
-  const hidden = all.flatMap(([, { field }]) =>
-    field?.kind === "google-sheet" ? field.seenSetting : [],
-  );
+  const hidden = all.flatMap(([, { field }]) => {
+    if (field?.kind === "google-sheet") return field.seenSetting;
+    return field?.kind === "sheet-columns" ? (field.newSetting ?? []) : [];
+  });
   for (const [name, schema] of all) {
     if (name === except || hidden.includes(name)) continue;
     const setting = `${place}.${name}`;
     checkSetting(schema, setting);
     if (schema.field?.kind === "google-sheet") {
-      const { tabSetting, seenSetting } = schema.field;
+      const { tabSetting, headingSetting, seenSetting } = schema.field;
       expect(properties[tabSetting]?.field?.kind).toBe("sheet-tab");
+      expect(properties[headingSetting]?.field?.kind).toBe("stepper");
       expect(properties, setting).toHaveProperty(seenSetting);
+    }
+    if (schema.field?.kind === "sheet-columns") {
+      const { numberedSetting, newSetting } = schema.field;
+      if (numberedSetting) {
+        expect(properties[numberedSetting]?.field?.kind).toBe("list");
+      }
+      if (newSetting) {
+        expect(properties[newSetting]?.type, setting).toBe("array");
+        // The panel fills it in by itself.
+        expect(properties[newSetting]?.field, setting).toBeUndefined();
+      }
+    }
+    if (schema.field?.kind === "row-match" && schema.field.warnIfWritten) {
+      const written = properties[schema.field.warnIfWritten.setting];
+      expect(written?.field?.kind, setting).toBe("sheet-columns");
     }
     const { showWhen } = schema.field ?? {};
     if (!showWhen) continue;
@@ -141,6 +161,12 @@ function checkSetting(schema: DescribedSchema, setting: string) {
   if (field.kind === "choice") {
     const options = [...(schema.enum as string[])];
     expect(Object.keys(field.names).sort(), setting).toEqual(options.sort());
+    const { icons, short, examples, helps } = field;
+    for (const more of [icons, short, examples, helps]) {
+      expect(options, setting).toEqual(
+        expect.arrayContaining(Object.keys(more ?? {})),
+      );
+    }
   }
   if (field.kind === "list" || field.kind === "row-match") {
     const items = schema.items ?? {};
@@ -162,7 +188,14 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   schedule: isText,
   "time-zone": isText,
   number: ({ type }) => type === "number" || type === "integer",
+  stepper: ({ type, minimum, maximum }) =>
+    type === "integer" &&
+    typeof minimum === "number" &&
+    typeof maximum === "number",
+  "first-number": isText,
+  colour: isText,
   "yes-no": ({ type }) => type === "boolean",
+  "text-style": ({ type }) => type === "boolean",
   choice: (schema) => Array.isArray(schema.enum),
   "name-and-value": ({ additionalProperties }) => Boolean(additionalProperties),
   "sheet-columns": ({ additionalProperties }) => Boolean(additionalProperties),
@@ -216,7 +249,9 @@ async function run(
       http: { send },
       code,
       files: { read: notHere, save: notHere },
+      halfway: { renewLogin: notHere, wait: notHere },
       memory: { seen: async () => new Set() },
+      stepId: "workflow-1:step-1",
       timeZone: "Asia/Kolkata",
     },
     resumed,
@@ -256,10 +291,25 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       expect(input.description, "add .describe() to its input").toBeTruthy();
 
       checkSettings(input, { place: "input" });
-      for (const [field, { title, namesFrom }] of Object.entries(
-        output.properties ?? {},
-      )) {
+      for (const [
+        field,
+        { title, namesFrom, namesWhile, offeredWhen },
+      ] of Object.entries(output.properties ?? {})) {
         expect(title, `output.${field} needs a title`).toBeTruthy();
+        for (const only of [namesWhile, offeredWhen]) {
+          if (!only) continue;
+          expect(input.properties?.[only.setting]?.enum).toEqual(
+            expect.arrayContaining(only.values),
+          );
+        }
+        for (const [, place = ""] of (namesWhile?.names ?? []).flatMap(
+          (name) => [...name.matchAll(/\{([^}]*)\}/g)],
+        )) {
+          const [setting = "", inside] = place.split(".");
+          const own = input.properties?.[setting];
+          const used = inside ? own?.items?.properties?.[inside] : own;
+          expect(used, `no setting ${place}`).toBeDefined();
+        }
         if (!namesFrom) continue;
         const names = namesFrom
           .split(".")
@@ -280,19 +330,22 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       expect(node.dashboard, "add `dashboard`, at least `about`").toBeDefined();
     });
 
-    if (node.dashboard) {
-      const {
-        output = {},
-        settings = {},
-        failedWay,
-        numbers = [],
-        about,
-        lines = [],
-        content,
-        each,
-        shownOnce,
-      } = node.dashboard;
-      test("the dashboards use only values that it has", async () => {
+    test("the dashboards use only values that it has", async () => {
+      const example = await exampleOf(node);
+      for (const written of [example.settings, ...example.otherSettings]) {
+        const inStep = asSetIn(node, written as JsonObject);
+        if (!inStep.dashboard) return;
+        const {
+          output = {},
+          settings = {},
+          failedWay,
+          numbers = [],
+          about,
+          lines = [],
+          content,
+          each,
+          shownOnce,
+        } = inStep.dashboard;
         const [described] = describeNodes({ all: [node], find: () => node });
         const types = {
           address: ["string"],
@@ -311,10 +364,13 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           }
         }
         const kept = { ...output, ...settings };
-        const { branches } = node;
+        const branches =
+          typeof node.branches === "function"
+            ? node.branches(written as JsonObject)
+            : node.branches;
         const allHold = (when: LineWords["when"]) => {
           if (when && "kept" in when) expect(kept).toHaveProperty(when.kept);
-          if (when && "branch" in when && typeof branches !== "function") {
+          if (when && "branch" in when) {
             expect(branches).toContain(when.branch);
           }
         };
@@ -339,7 +395,7 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           allHold(when);
         }
         expect(
-          branches !== undefined || lines.length > 0,
+          (branches ?? []).length > 0 || lines.length > 0,
           "without branches it needs `lines`",
         ).toBe(true);
         if (content) {
@@ -355,13 +411,22 @@ describe.each(newest.map((node) => [node.type, node] as const))(
         }
         if (each) expect(kept).toHaveProperty(each.searchBy);
         if (shownOnce) expect(output).toHaveProperty(shownOnce.kept);
-        if (!failedWay) return;
+        if (!failedWay) continue;
         for (const name of failedWay.reason) {
           expect(described?.output.properties).toHaveProperty(name);
         }
         expect(node.branches, "`failedWay` needs a branch").toBeDefined();
-      });
-    }
+      }
+    });
+
+    test("the panel can read the table that its settings name", () => {
+      const [described] = describeNodes({ all: [node], find: () => node });
+      const { properties = {} } = described?.input ?? {};
+      const needsIt = Object.values(properties).some(
+        ({ field }) => field?.kind === "google-sheet",
+      );
+      expect(node.readTable !== undefined, "add `readTable`").toBe(needsIt);
+    });
 
     if (node.connection) {
       const { app, scopes = [] } = node.connection;

@@ -1,5 +1,5 @@
 import type { Json, JsonObject, WorkflowStep } from "@z8x/core/contracts";
-import type { DescribedSchema } from "@z8x/core/node-format";
+import type { DescribedSchema, Field } from "@z8x/core/node-format";
 import { INPUTS, replaceReferences } from "@z8x/core/references";
 import {
   cronToPreset,
@@ -34,15 +34,10 @@ export function setupOf(
     ]),
   );
   return Object.entries(properties).flatMap(([name, one]): Setting[] => {
-    const { field, title = name } = one;
+    const { field } = one;
     if (!field) return [];
-    const { showWhen } = field;
-    if (
-      showWhen &&
-      !showWhen.values.includes(all[showWhen.setting] as string)
-    ) {
-      return [];
-    }
+    const title = titleOf(one, all) ?? name;
+    if (!isShown(field, properties, all)) return [];
     const value = readable(all[name] ?? null, one, nameOf, () =>
       seenIn(all, seenBeside(name, properties)),
     );
@@ -59,6 +54,29 @@ export function setupOf(
   });
 }
 
+/** Some lists of columns have another title for some of what a node does. */
+function titleOf({ title, field }: DescribedSchema, all: JsonObject) {
+  const some = field?.kind === "sheet-columns" ? field.someOnly : undefined;
+  return some?.values.includes(all[some.setting] as string)
+    ? some.title
+    : title;
+}
+
+/** Also hides what belongs to a setting that is hidden itself. */
+function isShown(
+  { showWhen }: Field,
+  properties: Record<string, DescribedSchema>,
+  all: JsonObject,
+): boolean {
+  if (!showWhen) return true;
+  const { setting, values } = showWhen;
+  const other = properties[setting]?.field;
+  return (
+    values.includes(all[setting] as string) &&
+    (!other || isShown(other, properties, all))
+  );
+}
+
 function readable(
   value: Json,
   schema: DescribedSchema,
@@ -72,6 +90,7 @@ function readable(
     case "choice":
       return field.names[String(value)] ?? String(value);
     case "yes-no":
+    case "text-style":
       return value === true ? "Yes" : "";
     case "schedule":
       return scheduleInWords(String(value));
@@ -97,6 +116,15 @@ function readable(
       return eachOf(value)
         .map((one) => {
           if (typeof one !== "object" || one === null) return text(one);
+          const { items } = schema;
+          if (items?.properties && !items.properties.operator) {
+            return setupOf(asObject(one), items, nameOf)
+              .map(
+                ({ title, value }) =>
+                  `${title}: ${value.replaceAll("\n", " and ")}`,
+              )
+              .join(", ");
+          }
           const { name, value: asked } = asObject(one);
           const about = [
             asked === undefined ? "" : text(asked),

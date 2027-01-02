@@ -1,6 +1,6 @@
 import type { JsonObject, WorkflowStep } from "@z8x/core/contracts";
 import type { DescribedSchema, NodeDescription } from "@z8x/core/node-format";
-import { fieldOf } from "@z8x/core/references";
+import { INPUTS, isSet, namesGivenIn, valueHeld } from "@z8x/core/references";
 import { type GivenByStep, whyNotReferable } from "./given-fields";
 
 /** A field that can be picked. */
@@ -12,17 +12,25 @@ export interface PickerField {
   example: string;
   /** Why it cannot be picked, or null. */
   blocked: string | null;
+  /** Whether it may hold more than is listed, because that was too much. */
+  isOpen?: boolean;
 }
 
 /** An earlier step, on the picker's first list. */
 export interface PickerSource {
   key: string;
   label: string;
-  /** The name of the node, unless the label says the same. */
+  /** What the step does, such as “Find Rows”, or else the name of the node. */
+  title: string;
+  /** The same, unless the label says it. */
   sublabel?: string;
   /** For its icon. */
   node: NodeDescription;
   fields: PickerField[];
+  /** Whether a run has shown all that it gives. Until then, more is possible. */
+  isComplete: boolean;
+  /** Whether it gave more fields of its own than are listed. */
+  isCut?: boolean;
   /** Said below the fields, such as that the workflow has never run. */
   note: string | null;
 }
@@ -40,22 +48,37 @@ export function pickerSources(
   given: Record<string, GivenByStep> | undefined,
 ): PickerSource[] {
   return earlierSteps.flatMap(({ step, node }) => {
-    const promised = promisedIn(node.output, step.settings);
-    const fields = fieldsOf(promised, given?.[step.id]).map((field) => ({
+    const fields = fieldsOf(step, node, given?.[step.id]).map((field) => ({
       ...field,
       path: `${step.name}.${field.path}`,
       blocked: whyNotReferable(field.path),
     }));
     if (fields.length === 0) return [];
+    const title = actionOf(node.input, step.settings) ?? node.name;
     return {
       key: step.id,
       label: step.name,
-      sublabel: node.name === step.name ? undefined : node.name,
+      title,
+      sublabel: title === step.name ? undefined : title,
       node,
       fields,
+      isComplete: given?.[step.id]?.isTooLarge === false,
+      isCut: given?.[step.id]?.isCut,
       note: noteFor(step.id, given),
     };
   });
+}
+
+/** What a step does, for a node that shows this in the title of its panel. */
+function actionOf(
+  input: DescribedSchema,
+  settings: JsonObject,
+): string | undefined {
+  for (const [name, { field }] of Object.entries(input.properties ?? {})) {
+    if (field?.kind === "choice" && field.look === "title") {
+      return field.names[String(valueHeld(name, input, settings))];
+    }
+  }
 }
 
 function noteFor(
@@ -78,26 +101,39 @@ interface Promised {
 
 /** Each promised field, followed by what was really found inside it. */
 function fieldsOf(
-  promised: Promised[],
+  { settings }: WorkflowStep,
+  { input, output }: NodeDescription,
   given: GivenByStep | undefined,
 ): Offered[] {
+  const promised = promisedIn(output, input, settings);
+  const isOffered = (path: string) => {
+    const { offeredWhen } = output.properties?.[path] ?? {};
+    return !offeredWhen || isSet(offeredWhen, input, settings);
+  };
   const fields = new Map<string, Offered>();
   const titles = new Map(promised.map(({ path, label }) => [path, label]));
-  const add = (path: string, label: string, example = "") => {
-    if (fields.has(path)) return;
-    fields.set(path, { path, label: titles.get(path) ?? label, example });
+  const add = (path: string, label: string, example = "", isOpen = false) => {
+    if (fields.has(path) || !isOffered(path)) return;
+    fields.set(path, {
+      path,
+      label: titles.get(path) ?? label,
+      example,
+      ...(isOpen ? { isOpen } : {}),
+    });
   };
   for (const { path, label } of promised) {
     const found = given?.fields.filter(
       (field) => field.path === path || field.path.startsWith(`${path}.`),
     );
-    add(path, label, found?.find((field) => field.path === path)?.example);
-    for (const { path: inner, name, example } of found ?? []) {
-      add(inner, name, example);
+    const own = found?.find((field) => field.path === path);
+    add(path, label, own?.example, own ? own.isOpen : given?.isCut);
+    for (const { path: inner, name, example, isOpen } of found ?? []) {
+      // The others have a turn of their own, because Postgres mixes up the order.
+      if (!titles.has(inner)) add(inner, name, example, isOpen);
     }
   }
-  for (const { path, name, example } of given?.fields ?? []) {
-    add(path, name, example);
+  for (const { path, name, example, isOpen } of given?.fields ?? []) {
+    add(path, name, example, isOpen);
   }
   return [...fields.values()];
 }
@@ -105,21 +141,80 @@ function fieldsOf(
 /** What the node says that it gives. Some names stand in the step's settings. */
 function promisedIn(
   { properties = {} }: DescribedSchema,
+  input: DescribedSchema,
   settings: JsonObject,
   before = "",
 ): Promised[] {
   return Object.entries(properties).flatMap(([name, inner]) => {
     const path = `${before}${name}`;
-    const names = inner.namesFrom ? fieldOf(settings, inner.namesFrom) : null;
     return [
       { path, label: inner.title ?? name },
-      ...(Array.isArray(names) ? names : []).map((name) => ({
+      ...namesGivenIn(inner, input, settings).map((name) => ({
         path: `${path}.${name}`,
-        label: String(name),
+        label: name,
       })),
-      ...promisedIn(inner, settings, `${path}.`),
+      ...promisedIn(inner, input, settings, `${path}.`),
     ];
   });
+}
+
+/** Like `orders.0.name`: the picker lists only the first entry of a list. */
+const ofFirstEntry = (path: string): string =>
+  path.replace(/\.\d+(?=\.|$)/g, ".0");
+
+/** Whether it goes into an entry of a list that is not listed, such as `orders.2`. */
+const isInLaterEntry = (path: string, { fields }: PickerSource): boolean =>
+  [...path.matchAll(/\.[1-9]\d*(?=\.)/g)].some(({ index }) => {
+    const first = `${ofFirstEntry(path.slice(0, index))}.0`;
+    return fields.some((field) => field.path === first);
+  });
+
+/**
+ * Whether a reference finds nothing, as far as the editor can tell: its step does
+ * not run before this one, or the step gives no such field. A field that only a
+ * run can show counts as there until one has, and so does one that may be among
+ * those that are not listed.
+ *
+ * @param path with the step's name in front
+ */
+export function isMissing(path: string, sources: PickerSource[]): boolean {
+  const [step = ""] = path.split(".", 1);
+  if (step === INPUTS) return false;
+  const source = sources.find(({ label }) => label === step);
+  if (!source) return true;
+  if (path === step) return false;
+  const wanted = ofFirstEntry(path);
+  if (source.fields.some((field) => ofFirstEntry(field.path) === wanted)) {
+    return false;
+  }
+  const around = source.fields.filter((field) =>
+    wanted.startsWith(`${field.path}.`),
+  );
+  if (around.length === 0) return !source.isCut;
+  return (
+    source.isComplete &&
+    !around.some(({ isOpen }) => isOpen) &&
+    !isInLaterEntry(path, source)
+  );
+}
+
+/** A step that is gone has only its id left, which says nothing to a person. */
+const ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+/** What a chip says: the step, and the last name of the path. */
+export function stepAndField(
+  path: string,
+  sources: PickerSource[],
+): { step: string; field: string } {
+  const [step = ""] = path.split(".", 1);
+  const field = sources
+    .flatMap(({ fields }) => fields)
+    .find((field) => field.path === path);
+  return {
+    step: ID.test(step) ? "Missing step" : step,
+    field:
+      field?.label ?? (path === step ? "" : (path.split(".").at(-1) ?? "")),
+  };
 }
 
 /** “OG_Sheets.Job No” and “og_sheets.jobno” are the same. */
@@ -145,26 +240,14 @@ export function filterSources(
   });
 }
 
-/**
- * The field that fits a name best, for filling in columns by their names. The
- * same name comes first, wherever it is. A name inside another one counts only
- * after that, or “Name” would get “Sender first name” from the trigger.
- */
-export function fieldNamed(
-  sources: PickerSource[],
-  name: string,
-): PickerField | undefined {
-  const wanted = normalized(name);
-  if (wanted === "") return undefined;
-  const fields = sources
-    .flatMap(({ fields }) => fields)
-    .filter(({ blocked }) => blocked === null)
-    .map((field) => ({ field, label: normalized(field.label) }))
-    .filter(({ label }) => label !== "");
-  const found =
-    fields.find(({ label }) => label === wanted) ??
-    fields.find(
-      ({ label }) => label.includes(wanted) || wanted.includes(label),
-    );
-  return found?.field;
-}
+/** Whether two names differ only in capitals, spaces and signs. */
+export const isSameName = (a: string, b: string): boolean =>
+  normalized(a) !== "" && normalized(a) === normalized(b);
+
+/** The fields that hold one value each, and not what stands around others. */
+export const singleFields = ({ fields }: PickerSource): PickerField[] =>
+  fields.filter(
+    ({ path, blocked }) =>
+      blocked === null &&
+      !fields.some((other) => other.path.startsWith(`${path}.`)),
+  );

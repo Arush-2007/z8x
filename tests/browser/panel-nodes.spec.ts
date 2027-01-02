@@ -18,6 +18,7 @@ import { LEADS, playGoogle } from "./google-page";
 import {
   aStep,
   choose,
+  expectText,
   filledIn,
   openPage,
   openPanel,
@@ -34,16 +35,10 @@ async function fillTab(panel: Locator) {
     .getByRole("button", { name: "Leads 2026" })
     .click();
   await choose(panel, "Tab", "Asha's leads");
-  await expect(panel.getByText("3 columns")).toBeVisible();
-}
-
-/** In the window with one line for each column. */
-async function fillColumn(panel: Locator, column: string, value: string) {
-  await panel.getByRole("button", { name: /configure columns/ }).click();
-  const all = panel.page().getByRole("dialog", { name: /columns/i });
-  await all.getByLabel(column, { exact: true }).fill(value);
-  await all.getByRole("button", { name: "Done" }).click();
-  await expect(all).toBeHidden();
+  await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
 }
 
 /** How a person fills in each node, and what that must save. */
@@ -114,13 +109,13 @@ const filled: Record<
         .getByLabel("Field", { exact: true })
         .fill("@<WEBHOOK_TRIGGER_1.body.state>@");
       await panel.getByLabel("Value", { exact: true }).fill("un-paid");
-      await panel.getByRole("button", { name: "Restraints" }).click();
+      await panel.getByRole("button", { name: "Comparison options" }).click();
       await panel.getByRole("switch", { name: "Ignore case" }).click();
-      await panel.getByLabel("Neglect characters").fill("- ");
+      await panel.getByLabel("Ignore characters").fill("- ");
       // It has no number to compare, so this setting goes, and is not saved.
-      await expect(panel.getByLabel("Compare as number")).toBeVisible();
+      await expect(panel.getByLabel("Compare as numbers")).toBeVisible();
       await choose(panel, "Operator", "Contains");
-      await expect(panel.getByLabel("Compare as number")).toBeHidden();
+      await expect(panel.getByLabel("Compare as numbers")).toBeHidden();
     },
     settings: {
       value: "@<hook.body.state>@",
@@ -139,7 +134,7 @@ const filled: Record<
       await choose(panel, "Change", "Find and replace");
       await panel.getByLabel("Find").fill("thank you");
       await panel.getByLabel("Replace with").fill("thanks");
-      await panel.getByRole("button", { name: "More options" }).click();
+      await panel.getByRole("button", { name: "Options", exact: true }).click();
       await panel.getByLabel("If the result is empty").fill("Hi");
     },
     settings: {
@@ -172,34 +167,28 @@ const filled: Record<
     },
   },
   "google-form": { fill: async () => {}, settings: {} },
-  "google-sheets-add": {
+  "google-sheets": {
     async fill(panel) {
+      await choose(panel, "Action", "Update Row");
       await fillTab(panel);
-      await fillColumn(panel, "Phone no.", "@<WEBHOOK_TRIGGER_1.body.phone>@");
+      await choose(panel, "Column", "Name");
+      await panel.getByLabel("Value", { exact: true }).fill("Asha");
+      await choose(panel, "If several rows match", "Update all rows");
+      await choose(panel, "Column to update 1", "Status");
+      await panel
+        .getByLabel("Status", { exact: true })
+        .fill("@<WEBHOOK_TRIGGER_1.body.status>@");
     },
     settings: {
+      action: "update",
       spreadsheetId: LEADS,
       sheetId: "0",
-      values: { "Phone no.": "@<hook.body.phone>@" },
+      updateConditions: [
+        { column: "Name", operator: "equals", compareTo: "Asha" },
+      ],
+      ifSeveralToUpdate: "all",
+      values: { Status: "@<hook.body.status>@" },
     },
-  },
-  "google-sheets-find": {
-    async fill(panel) {
-      await fillTab(panel);
-      await choose(panel, "Column", "Status");
-      await panel.getByLabel("Value", { exact: true }).fill("New");
-      await choose(panel, "When several rows fit", "Take the first one");
-    },
-    settings: {
-      spreadsheetId: LEADS,
-      sheetId: "0",
-      conditions: [{ column: "Status", operator: "equals", compareTo: "New" }],
-      take: "first",
-    },
-  },
-  "google-sheets-read": {
-    fill: fillTab,
-    settings: { spreadsheetId: LEADS, sheetId: "0" },
   },
   "google-sheets-trigger": {
     async fill(panel) {
@@ -215,24 +204,6 @@ const filled: Record<
       columns: ["Status"],
     },
   },
-  "google-sheets-update": {
-    async fill(panel) {
-      await fillTab(panel);
-      await panel
-        .getByLabel("Row number")
-        .fill("@<WEBHOOK_TRIGGER_1.body.row>@");
-      await choose(panel, "Column", "Name");
-      await panel.getByLabel("Value", { exact: true }).fill("Asha");
-      await fillColumn(panel, "Status", "Called");
-    },
-    settings: {
-      spreadsheetId: LEADS,
-      sheetId: "0",
-      rowNumber: "@<hook.body.row>@",
-      conditions: [{ column: "Name", operator: "equals", compareTo: "Asha" }],
-      values: { Status: "Called" },
-    },
-  },
   "http-request": {
     async fill(panel) {
       await choose(panel, "Method", "POST");
@@ -243,7 +214,7 @@ const filled: Record<
         .getByLabel("Request Body: value 1")
         .fill("@<WEBHOOK_TRIGGER_1.body.amount>@");
       await panel.getByLabel("Timeout (seconds)").fill("60");
-      await panel.getByRole("button", { name: "More options" }).click();
+      await panel.getByRole("button", { name: "Options", exact: true }).click();
       await panel.getByRole("button", { name: "Headers: add" }).click();
       await panel.getByLabel("Headers: name 1").fill("X-Shop");
       await panel.getByLabel("Headers: value 1").fill("42");
@@ -374,7 +345,8 @@ test("every node can be filled in, saved and opened again", async ({
       expect(saved.settings).toMatchObject(settings);
 
       await openPanel(page, name);
-      expect(await filledIn(panel)).toEqual(seen);
+      // The account comes a moment later than the rest.
+      await expect.poll(() => filledIn(panel)).toEqual(seen);
       await save(panel);
       expect(await savedStep(page, id)).toEqual(saved);
     });
@@ -513,7 +485,7 @@ test("a node that nobody has seen before gets a panel that works", async ({
   await panel.getByRole("button", { name: "Add person" }).click();
   await panel.getByLabel("Called").fill("Asha");
   await panel.getByRole("textbox", { name: "Program" }).fill("return 1;");
-  await panel.getByRole("button", { name: "More" }).click();
+  await panel.getByRole("button", { name: "Options", exact: true }).click();
   await panel.getByRole("textbox", { name: "Sum" }).fill("1 + 1");
   const seen = await filledIn(panel);
   await save(panel);
@@ -536,7 +508,7 @@ test("a node that nobody has seen before gets a panel that works", async ({
   });
 
   await openPanel(page, "MADE_UP_1");
-  expect(await filledIn(panel)).toEqual(seen);
+  await expect.poll(() => filledIn(panel)).toEqual(seen);
   // A hidden setting keeps nothing.
   await panel.getByRole("switch", { name: "Sure" }).click();
   await save(panel);
@@ -655,7 +627,7 @@ test("the only account is chosen already, and is no change by itself", async ({
   await accounts.click();
   await page.getByRole("option", { name: "Use another…" }).click();
   await page.getByRole("button", { name: "Keep editing" }).click();
-  await expect(panel.getByLabel("Short text")).toHaveValue("changed");
+  await expectText(panel.getByLabel("Short text"), "changed");
   await accounts.click();
   await page.getByRole("option", { name: "Use another…" }).click();
   await leaving(page, () =>
@@ -688,9 +660,7 @@ test("of several accounts one is chosen before the settings show", async ({
   await expect(
     panel.getByText("Google no longer accepts this login."),
   ).toBeVisible();
-  await expect(
-    panel.getByRole("button", { name: "Connect again" }),
-  ).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Reconnect" })).toBeVisible();
   await choose(panel, "Account", "carla@example.com");
   await expect(panel.getByRole("button", { name: "Allow" })).toBeHidden();
   await save(panel);
@@ -725,25 +695,43 @@ test("back from the app, the step names what other steps now lack", async ({
   );
 });
 
+const googleWithKey: ShownLogin = {
+  ...google,
+  kind: "key",
+  ways: [
+    {
+      id: "key",
+      name: "Key",
+      fields: [{ name: "token", title: "Google key", isSecret: true }],
+      page: { url: "https://example.com/keys", how: "Make a key there." },
+    },
+  ],
+};
+
+test("a key that was saved is used, also when the list cannot be read again", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("unlisted");
+  const panel = await openLonely(page, { login: googleWithKey, saved: [] });
+  await panel.getByLabel("Google key").fill("right");
+  await page.route("**/api/connections*", (route) =>
+    route.request().method() === "GET" ? route.abort() : route.fallback(),
+  );
+  await panel.getByRole("button", { name: "Save login" }).click();
+  await expect(panel.getByRole("alert")).toContainText(
+    "Check your connection and try again.",
+  );
+  await expect(panel.getByText("no longer exists")).toBeHidden();
+  await expect(panel.getByLabel("Short text")).toBeVisible();
+  await save(panel);
+  expect((await savedStep(page, "lonely")).connectionId).toBe("new-one");
+});
+
 test("an app with keys takes one in the panel, and a new one for an old one", async ({
   signedIn,
 }) => {
   const page = await signedIn("mohan");
-  const choice: LoginChoice = {
-    login: {
-      ...google,
-      kind: "key",
-      ways: [
-        {
-          id: "key",
-          name: "Key",
-          fields: [{ name: "token", title: "Google key", isSecret: true }],
-          page: { url: "https://example.com/keys", how: "Make a key there." },
-        },
-      ],
-    },
-    saved: [],
-  };
+  const choice: LoginChoice = { login: googleWithKey, saved: [] };
   const panel = await openLonely(page, choice, "deleted");
   await expect(panel.getByText("no longer exists")).toBeVisible();
   await expect(panel.getByText("Make a key there.")).toBeVisible();

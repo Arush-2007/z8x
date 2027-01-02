@@ -84,6 +84,29 @@ test("runs steps in order, and saves what a later step uses in full", async () =
   expect(run.finishedAt).not.toBeNull();
 });
 
+test("a step has the same id in every run, and a copy of it has another", async () => {
+  const steps: Parameters<typeof t.workflow>[1] = [
+    ["a", "who"],
+    ["b", "who"],
+  ];
+  const lines = ["begin > a", "begin > b"];
+  const workspaceId = await t.workspace();
+  const w = await t.workflow(workspaceId, steps, lines);
+  // As after copying a workflow, which keeps the ids of its steps.
+  const copy = await t.workflow(workspaceId, steps, lines);
+  work();
+  const idsIn = async (workflow: typeof w) => {
+    const { whole } = await runToEnd(workflow);
+    return ["a", "b"].map((id) => whole(id)?.output);
+  };
+  const ids = await idsIn(w);
+  expect(await idsIn(w)).toEqual(ids);
+  const all = [...ids, ...(await idsIn(copy))].map((one) =>
+    JSON.stringify(one),
+  );
+  expect(new Set(all).size).toBe(4);
+});
+
 test("a step with several lines runs once, and an empty path is skipped", async () => {
   const w = await t.workflow(
     await t.workspace(),

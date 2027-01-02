@@ -1,24 +1,28 @@
 "use client";
 
-import type { Json, JsonObject } from "@z8x/core/contracts";
-import type { DescribedSchema, SeenTab } from "@z8x/core/node-format";
+import type { TableAnswer } from "@z8x/core/contracts";
+import type { NodeDescription, SeenTab } from "@z8x/core/node-format";
 import {
   createContext,
   type ReactNode,
+  type RefObject,
   use,
   useEffect,
   useRef,
   useState,
 } from "react";
 import type { Form } from "../form";
-import { settingsOf } from "../form";
-import { GoogleRefusal } from "../google/ask";
 import { pickSpreadsheet } from "../google/picker";
 import { GoogleProblem } from "../google/problem";
 import { loadOAuth, loadPicker } from "../google/scripts";
-import { readColumns, readTabs, type Tab } from "../google/sheets";
-import { forgetToken, tokenFor } from "../google/token";
+import { tokenFor } from "../google/token";
 import { usePanel } from "../panel-context";
+import { readTable } from "../requests";
+import { missingScopes } from "../use-account";
+import { columnsToChoose } from "./missing-columns";
+import { seenIn, type TableSettings, tableSettingsOf } from "./table-settings";
+
+type Tab = { id: string; name: string };
 
 /**
  * The chosen spreadsheet, for every field that belongs to it. Only this file
@@ -27,9 +31,15 @@ import { usePanel } from "../panel-context";
 interface Sheet {
   /** What was seen the last time. Null before a spreadsheet is chosen. */
   seen: SeenTab | null;
+  /** Those that a setting can name. Null until they are read. */
+  columns: string[] | null;
   /** Null until they are read. The panel does not need them to open. */
   tabs: Tab[] | null;
+  /** The row that names the columns. */
+  headingRow: number;
   isReading: boolean;
+  /** While Google's window is open. */
+  isChoosing: boolean;
   problem: string | null;
   /** The step now uses another account than the one that chose the file. */
   isOtherAccount: boolean;
@@ -41,10 +51,14 @@ interface Sheet {
 }
 
 const nothing = () => {};
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const SheetContext = createContext<Sheet>({
   seen: null,
+  columns: null,
   tabs: null,
+  headingRow: 1,
   isReading: false,
+  isChoosing: false,
   problem: null,
   isOtherAccount: false,
   choose: nothing,
@@ -54,26 +68,37 @@ const SheetContext = createContext<Sheet>({
 
 export const useSheet = () => use(SheetContext);
 
+/** So that typing 12 does not ask for row 1 as well. */
+const TYPING_MS = 400;
+
 const NOT_SET_UP = "Choosing a spreadsheet is not set up on this platform yet.";
 
-export function SheetProvider({
-  schema,
+interface Props {
+  node: NodeDescription;
+  form: Form;
+  /** `isOtherTab` also when the same tab has other columns now. */
+  onChange: (form: Form, isOtherTab: boolean) => void;
+  /** Holds the last look at the tab until it has ended, for who has to wait. */
+  readingRef: RefObject<Promise<void> | null>;
+  children: ReactNode;
+}
+
+export function SheetProvider(props: Props) {
+  const names = tableSettingsOf(props.node.input);
+  return names ? <ChosenSheet {...props} names={names} /> : props.children;
+}
+
+function ChosenSheet({
+  node,
   form,
   onChange,
+  readingRef,
   children,
-}: {
-  schema: DescribedSchema;
-  form: Form;
-  onChange: (form: Form, ...changed: string[]) => void;
-  children: ReactNode;
-}) {
-  const settings = settingsOf(schema);
-  const setting = settings.find(({ field }) => field.kind === "google-sheet");
-  const field = setting?.field.kind === "google-sheet" ? setting.field : null;
-
+  names,
+}: Props & { names: TableSettings }) {
   const { account } = usePanel();
   const [tabs, setTabs] = useState<Tab[] | null>(null);
-  const [isReading, setIsReading] = useState(false);
+  const [doing, setDoing] = useState<"reading" | "choosing" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   /** The answers come later, when more may have been typed. */
   const latest = useRef({ form, onChange });
@@ -94,7 +119,7 @@ export function SheetProvider({
 
   const answer = account?.answer;
   const browser = answer && "login" in answer ? answer.login.browser : null;
-  const canChoose = field !== null && browser !== null;
+  const canChoose = browser !== null;
   useEffect(() => {
     if (!canChoose) return;
     // Google's window has to open right after the click. If this fails, the click
@@ -102,16 +127,29 @@ export function SheetProvider({
     Promise.all([loadOAuth(), loadPicker()]).catch(nothing);
   }, [canChoose]);
 
-  if (!setting || !field) return children;
-  const { tabSetting, seenSetting } = field;
+  const reload = useRef<(afterMs?: number) => void>(nothing);
+  const chosen = account?.chosen;
+  const works =
+    chosen &&
+    !chosen.isRefused &&
+    missingScopes(account.need, chosen).length === 0;
+  const readsWith = works ? chosen.id : null;
+  // Somebody may have changed the spreadsheet since the step was saved.
+  useEffect(() => {
+    if (readsWith === null) return;
+    const timer = setTimeout(() => reload.current());
+    return () => clearTimeout(timer);
+  }, [readsWith]);
+
   const connectionId = account?.connectionId ?? "";
 
   const now = () => {
     const { values, hidden } = latest.current.form;
     return {
-      spreadsheetId: String(values[setting.name] ?? ""),
-      tabId: String(values[tabSetting] ?? ""),
-      seen: seenIn(hidden[seenSetting]),
+      spreadsheetId: String(values[names.file] ?? ""),
+      tabId: String(values[names.tab] ?? ""),
+      headingRow: Number(values[names.headingRow]),
+      seen: seenIn(hidden[names.seen]),
     };
   };
   const write = (chosen: Record<string, string>, seen: SeenTab) => {
@@ -121,35 +159,33 @@ export function SheetProvider({
       hidden: {
         ...form.hidden,
         // In the order of what is saved, or the same would count as a change.
-        [seenSetting]: { ...seenIn(form.hidden[seenSetting]), ...seen },
+        [names.seen]: { ...seenIn(form.hidden[names.seen]), ...seen },
       },
     };
+    // Nothing new, so what is said below the settings still holds.
+    if (JSON.stringify(next) === JSON.stringify(form)) return;
     latest.current.form = next;
-    // Whether a column is there decides about every setting.
-    onChange(next, ...settings.map(({ name }) => name));
+    const tabIn = ({ values, hidden }: Form) =>
+      JSON.stringify([
+        values[names.file],
+        values[names.tab],
+        seenIn(hidden[names.seen])?.columns,
+      ]);
+    onChange(next, tabIn(next) !== tabIn(form));
   };
 
-  /** Asks Google something. `isLate` tells whether anybody still waits for it. */
-  const ask = async (
-    question: (token: string, isLate: () => boolean) => Promise<void>,
+  /** Does one thing at a time. `isLate` tells whether anybody still waits. */
+  const start = async (
+    what: "reading" | "choosing",
+    work: (isLate: () => boolean) => Promise<void>,
   ) => {
     const mine = ++asked.current;
     const isLate = () => asked.current !== mine;
-    setProblem(browser ? null : NOT_SET_UP);
-    if (!browser) return;
-    setIsReading(true);
-    let token: string | null = null;
+    setProblem(null);
+    setDoing(what);
     try {
-      token = await tokenFor({
-        clientId: browser.clientId,
-        scopes: account?.need.scopes ?? [],
-        email: account?.chosen?.accountName ?? null,
-      });
-      if (token !== null && !isLate()) await question(token, isLate);
+      await work(isLate);
     } catch (error) {
-      if (token && error instanceof GoogleRefusal && error.status === 401) {
-        forgetToken(token);
-      }
       if (!(error instanceof GoogleProblem)) console.error(error);
       if (!isLate()) {
         setProblem(
@@ -159,59 +195,129 @@ export function SheetProvider({
         );
       }
     } finally {
-      if (!isLate()) setIsReading(false);
+      if (!isLate()) setDoing(null);
     }
   };
 
-  const readTab = async (
-    token: string,
-    isLate: () => boolean,
-    spreadsheet: string,
-    tab: Tab,
-  ) => {
-    const columns = await readColumns(token, now().spreadsheetId, tab);
+  const read = (isLate: () => boolean, afterMs = 0): Promise<void> => {
+    const done =
+      afterMs === 0
+        ? readNow(isLate)
+        : pause(afterMs).then(() => (isLate() ? undefined : readNow(isLate)));
+    const ended = done.then(nothing, nothing).then(() => {
+      if (readingRef.current === ended) readingRef.current = null;
+    });
+    readingRef.current = ended;
+    return done;
+  };
+  /** Asks the worker, which has the saved login. Google asks nobody anything. */
+  const readNow = async (isLate: () => boolean) => {
+    const { spreadsheetId: file, tabId, headingRow } = now();
+    // Saving says what is wrong with the number of the row.
+    if (file === "" || !Number.isInteger(headingRow) || headingRow < 1) return;
+    const { type, version } = node;
+    const found: TableAnswer = await readTable({
+      type,
+      version,
+      connectionId,
+      file,
+      tab: tabId === "" ? null : tabId,
+      headingRow,
+    });
     if (isLate()) return;
-    write(
-      { [tabSetting]: tab.id },
-      { spreadsheet, tab: tab.name, columns, connectionId },
-    );
+    if ("problem" in found) {
+      account?.readAgain();
+      throw new GoogleProblem(found.problem);
+    }
+    setTabs(found.tabs);
+    const { name: spreadsheet, tab } = found;
+    if (tab) {
+      const { id, name, columns } = tab;
+      write(
+        { [names.tab]: id },
+        { spreadsheet, tab: name, columns, connectionId },
+      );
+    } else if (tabId !== "") {
+      const { seen } = now();
+      throw new GoogleProblem(
+        `The tab ${seen?.tab ? `“${seen.tab}” ` : ""}no longer exists. Choose another one.`,
+      );
+    }
+  };
+  useEffect(() => {
+    reload.current = (afterMs) => {
+      if (now().spreadsheetId === "") return;
+      void start("reading", (isLate) => read(isLate, afterMs));
+    };
+  });
+
+  const headingRow = form.values[names.headingRow];
+  /** Nobody may choose a name from the row that was read before. */
+  const forget = useRef(nothing);
+  useEffect(() => {
+    forget.current = () => {
+      const { seen } = now();
+      // Without any, the panel already asks for the right row, and goes on doing so.
+      if (seen?.columns?.length) write({}, { ...seen, columns: null });
+    };
+  });
+  const lastHeadingRow = useRef(headingRow);
+  // Another row names the columns, so those that were seen are old.
+  useEffect(() => {
+    if (lastHeadingRow.current === headingRow) return;
+    lastHeadingRow.current = headingRow;
+    forget.current();
+    reload.current(TYPING_MS);
+  }, [headingRow]);
+
+  /** Null when somebody closes one of Google's windows. */
+  const pick = async (isLate: () => boolean) => {
+    if (!browser) throw new GoogleProblem(NOT_SET_UP);
+    const token = await tokenFor({
+      clientId: browser.clientId,
+      scopes: account?.need.scopes ?? [],
+      email: account?.chosen?.accountName ?? null,
+    });
+    if (token === null || isLate()) return null;
+    return pickSpreadsheet(browser, token, left.current.signal);
   };
 
-  const readAll = async (token: string, isLate: () => boolean) => {
-    const { spreadsheetId, tabId } = now();
-    const { name, tabs } = await readTabs(token, spreadsheetId);
-    if (isLate()) return;
-    setTabs(tabs);
-    const only = tabs.length === 1 ? tabs[0] : undefined;
-    const tab = tabId === "" ? only : tabs.find(({ id }) => id === tabId);
-    if (tab) return readTab(token, isLate, name, tab);
-    if (tabId === "") return;
-    const gone = now().seen?.tab;
-    throw new GoogleProblem(
-      `The tab ${gone ? `“${gone}” ` : ""}no longer exists. Choose another one.`,
-    );
-  };
-
-  const seen = seenIn(form.hidden[seenSetting]);
+  const seen = seenIn(form.hidden[names.seen]);
+  const isCutOff = tabs === null || doing === "reading";
   const sheet: Sheet = {
     seen,
+    columns: columnsToChoose(node.input, form),
     tabs,
-    isReading,
+    headingRow: Number(headingRow),
+    isReading: doing !== null,
+    isChoosing: doing === "choosing",
     problem,
     isOtherAccount:
       seen !== null &&
       connectionId !== "" &&
       seen.connectionId !== connectionId,
     choose: () =>
-      ask(async (token, isLate) => {
-        if (!browser) return;
-        const file = await pickSpreadsheet(browser, token, left.current.signal);
-        if (!file || isLate()) return;
+      start("choosing", async (isLate) => {
+        // The click may have come before a look at the tab had an answer, which
+        // then came too late.
+        const readCutOff = async () => {
+          if (isCutOff && !isLate()) await read(isLate);
+        };
+        let file: Awaited<ReturnType<typeof pickSpreadsheet>>;
+        try {
+          file = await pick(isLate);
+        } catch (error) {
+          // The person hears what went wrong with their click.
+          await readCutOff().catch(nothing);
+          throw error;
+        }
+        if (!file) return readCutOff();
+        if (isLate()) return;
         const { spreadsheetId, tabId, seen } = now();
         const isSame = file.id === spreadsheetId;
         if (!isSame) setTabs(null);
         write(
-          { [setting.name]: file.id, [tabSetting]: isSame ? tabId : "" },
+          { [names.file]: file.id, [names.tab]: isSame ? tabId : "" },
           {
             tab: "",
             columns: null,
@@ -220,29 +326,24 @@ export function SheetProvider({
             connectionId,
           },
         );
-        await readAll(token, isLate);
+        await read(isLate);
       }),
     chooseTab(tab) {
       const { seen } = now();
-      const spreadsheet = seen?.spreadsheet ?? "";
       write(
-        { [tabSetting]: tab.id },
+        { [names.tab]: tab.id },
         // Whether this account can open it is known only when Google answers.
         {
           connectionId,
           ...seen,
-          spreadsheet,
+          spreadsheet: seen?.spreadsheet ?? "",
           tab: tab.name,
           columns: null,
         },
       );
-      void ask((token, isLate) => readTab(token, isLate, spreadsheet, tab));
+      void start("reading", (isLate) => read(isLate));
     },
-    reload: () => ask(readAll),
+    reload: () => reload.current(),
   };
   return <SheetContext value={sheet}>{children}</SheetContext>;
-}
-
-function seenIn(saved: Json | undefined): SeenTab | null {
-  return (saved as (JsonObject & SeenTab) | null | undefined) ?? null;
 }

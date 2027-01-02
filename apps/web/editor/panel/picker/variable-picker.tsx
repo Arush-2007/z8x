@@ -1,8 +1,7 @@
 "use client";
 
-import { Braces, ChevronRight } from "lucide-react";
+import { Braces, ChevronRight, Plus, Search } from "lucide-react";
 import {
-  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -12,16 +11,11 @@ import {
 } from "react";
 import { LongText } from "../../../components/long-text";
 import { Button } from "../../../components/ui/button";
-import { OverlayCloseAction } from "../../../components/ui/close-button";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-  PopoverTrigger,
-} from "../../../components/ui/popover";
+import { Input } from "../../../components/ui/input";
 import { cn } from "../../../lib/utils";
 import { StepIcon } from "../../step-icon";
 import { usePanel } from "../panel-context";
+import { SidePanel } from "../side-panel";
 import {
   filterSources,
   type PickerField,
@@ -30,17 +24,12 @@ import {
 } from "./picker-sources";
 
 /**
- * Fixed, so that going from one list to the other never moves or resizes it.
- */
-const HEIGHT = "h-[min(22rem,60vh)]";
-
-/**
- * The “insert a field” picker, in two lists: the earlier steps, and over it the
- * fields of the one that was opened.
+ * “Select field”, in two lists: the earlier steps, and the fields of the one that
+ * was opened. It stands beside the panel, and closes after a pick.
  *
- * It opens beside the whole panel, in the same place for every field. The person
- * stays in the field and goes on typing. After `@<`, what they type narrows the
- * lists, and the arrow keys and Enter belong to the picker.
+ * The button puts the person into its search. After `@<` they stay in the field
+ * and go on typing, which narrows the lists, and the arrow keys and Enter belong
+ * to the picker.
  */
 export function VariablePicker({
   isOpen,
@@ -49,6 +38,8 @@ export function VariablePicker({
   query,
   fieldRef,
   buttonClassName,
+  buttonText,
+  fieldButton = false,
 }: {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
@@ -61,169 +52,198 @@ export function VariablePicker({
   query: string | null;
   /** The field it writes into. */
   fieldRef: RefObject<HTMLElement | null>;
-  /**
-   * Shows a button that opens it, for the keypad of a formula. It then closes
-   * after each pick. Without a button it stays, so that several can be picked.
-   */
+  /** Shows a button that opens it, such as in the keypad of a formula. */
   buttonClassName?: string;
+  /** What the button says, instead of showing only braces. */
+  buttonText?: string;
+  /** Shows the button “+ Field” at the end of a field. */
+  fieldButton?: boolean;
 }) {
   const { sources: allSources, sourcesProblem } = usePanel();
-  const hasButton = buttonClassName !== undefined;
-  const openedByButton = useRef(false);
-  // A pick puts the caret behind what it wrote. The button must not take it back.
-  const hasPicked = useRef(false);
+  const [search, setSearch] = useState("");
   const [openedKey, setOpenedKey] = useState<string | null>(null);
-
-  const sources = query ? filterSources(allSources, query) : allSources;
-  // Once only one step can still be meant, its fields show without a click.
-  const onlyKey =
-    query && sources.length === 1 ? (sources[0]?.key ?? null) : null;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const prefix = query ? filterSources(allSources, query) : allSources;
+  const needle = search.toLowerCase().trim();
+  const sources = needle
+    ? prefix.flatMap((source) => {
+        const fields = source.fields.filter((field) =>
+          [source.node.name, field.path, field.label].some((text) =>
+            text.toLowerCase().includes(needle),
+          ),
+        );
+        return fields.length ? [{ ...source, fields }] : [];
+      })
+    : prefix;
   const opened =
-    sources.find(({ key }) => key === openedKey) ??
-    sources.find(({ key }) => key === onlyKey) ??
-    null;
-  const wasOpenedByHand = opened !== null && opened.key === openedKey;
-
-  const close = () => {
-    onOpenChange(false);
-    openedByButton.current = false;
-    setOpenedKey(null);
-  };
-  const goBack = wasOpenedByHand ? () => setOpenedKey(null) : close;
-  const pick = ({ path, blocked }: PickerField) => {
-    if (blocked) return;
-    hasPicked.current = true;
-    onPick(path);
-    if (hasButton) close();
-  };
-
-  const listKey = `${query ?? ""} ${opened?.key ?? ""}`;
-  const count = opened ? opened.fields.length : sources.length;
-  const [active, setActive] = useActiveRow(listKey, count);
-  useKeys(isOpen && query !== null, fieldRef, {
-    move: (by) => count > 0 && setActive((active + by + count) % count),
-    accept: () => {
-      if (!opened) return setOpenedKey(sources[active]?.key ?? null);
-      const field = opened.fields[active];
-      if (field) pick(field);
-    },
-  });
-
-  return (
-    <Popover
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) return close();
-        openedByButton.current = true;
-        hasPicked.current = false;
-        onOpenChange(true);
-      }}
-    >
-      {hasButton ? (
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            className={buttonClassName}
-            aria-label="Insert a field from upstream nodes"
-          >
-            <Braces className="size-4" />
-          </Button>
-        </PopoverTrigger>
-      ) : null}
-      <PopoverAnchor virtualRef={besideDialogOf(fieldRef)} />
-      <PopoverContent
-        side="right"
-        align="center"
-        sideOffset={16}
-        collisionPadding={16}
-        className="w-80 overflow-hidden border-primary/60 p-0"
-        aria-label="Insert a field"
-        onOpenAutoFocus={(event) => {
-          if (!openedByButton.current) event.preventDefault();
-        }}
-        onCloseAutoFocus={(event) => {
-          if (!hasButton || hasPicked.current) event.preventDefault();
-        }}
-        onInteractOutside={(event) => {
-          const { target } = event.detail.originalEvent;
-          if (target instanceof Node && fieldRef.current?.contains(target)) {
-            event.preventDefault();
-          }
-        }}
-        onEscapeKeyDown={(event) => {
-          if (!wasOpenedByHand) return;
-          event.preventDefault();
-          setOpenedKey(null);
-        }}
-      >
-        {sources.length === 0 ? (
-          <>
-            <Header title="Insert a field" onClose={close} />
-            <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-              {query ? (
-                <>
-                  Nothing starts with{" "}
-                  <span className="break-all font-mono text-foreground">
-                    {query}
-                  </span>
-                  .
-                </>
-              ) : (
-                "No previous steps are connected before this one yet."
-              )}
-            </div>
-          </>
-        ) : (
-          <div className={cn("relative flex flex-col", HEIGHT)}>
-            <Header title="Insert a field" onClose={close} />
-            <Body>
-              {sources.map((source, index) => (
-                <SourceRow
-                  key={source.key}
-                  source={source}
-                  isActive={!opened && query !== null && index === active}
-                  onOpen={() => setOpenedKey(source.key)}
-                />
-              ))}
-            </Body>
-            {opened ? (
-              <div className="absolute inset-0 flex flex-col bg-popover">
-                <Header
-                  title={opened.label}
-                  onClose={goBack}
-                  closeLabel={
-                    wasOpenedByHand ? "Back to the list of nodes" : "Close"
-                  }
-                />
-                <Body note={sourcesProblem ?? opened.note}>
-                  {opened.fields.map((field, index) => (
-                    <FieldRow
-                      key={field.path}
-                      field={field}
-                      isActive={query !== null && index === active}
-                      onPick={() => pick(field)}
-                    />
-                  ))}
-                </Body>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
+    prefix.find((source) => source.key === openedKey) ??
+    (query && sources.length === 1 ? sources[0] : undefined);
+  const fields =
+    sources.find((source) => source.key === opened?.key)?.fields ?? [];
+  const count = opened ? fields.length : sources.length;
+  const [active, setActive] = useActiveRow(
+    JSON.stringify([query, search, opened?.key]),
+    count,
   );
-}
-
-/** The dialog around the field, or the field itself outside of one. */
-function besideDialogOf(fieldRef: RefObject<HTMLElement | null>) {
-  return {
-    get current() {
-      const field = fieldRef.current;
-      const dialog = field?.closest('[data-slot="dialog-content"]');
-      return (dialog ?? field) as HTMLElement;
-    },
+  /** @param focus where the person goes on: where they were, or nowhere new */
+  const close = (focus: "button" | "field" | "none") => {
+    setSearch("");
+    setOpenedKey(null);
+    onOpenChange(false);
+    if (focus === "none") return;
+    // Only then, because Options is hidden for as long as this shows.
+    requestAnimationFrame(() =>
+      (focus === "button" && query === null && button.current
+        ? button.current
+        : fieldRef.current?.querySelector<HTMLElement>(
+            "[role=textbox],input,textarea",
+          )
+      )?.focus({ preventScroll: true }),
+    );
   };
+  const pick = (field?: PickerField) => {
+    if (!field || field.blocked) return;
+    onPick(field.path);
+    close("field");
+  };
+  const show = (key: string | null) => {
+    setOpenedKey(key);
+    if (query === null) searchRef.current?.focus();
+  };
+  const move = (by: number) => {
+    if (count) setActive((active + by + count) % count);
+  };
+  const accept = () => {
+    if (opened) pick(fields[active]);
+    else show(sources[active]?.key ?? null);
+  };
+  useKeys(isOpen && query !== null, fieldRef, { move, accept });
+  useEffect(() => {
+    if (!isOpen) return;
+    const outside = (event: Event) => {
+      const target = event.target;
+      if (
+        !(target instanceof Element) ||
+        fieldRef.current?.contains(target) ||
+        list.current?.closest(".step-side")?.contains(target)
+      )
+        return;
+      // The full example opens its own dialog.
+      if (
+        target.closest('[data-slot="dialog-content"]') ===
+        fieldRef.current?.closest('[data-slot="dialog-content"]')
+      )
+        close("none");
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  });
+  const typing = query !== null || (!fieldButton && !buttonClassName);
+  return (
+    <>
+      {fieldButton || buttonClassName ? (
+        <Button
+          type="button"
+          variant={fieldButton ? "ghost" : buttonText ? "link" : "outline"}
+          ref={button}
+          className={fieldButton ? "field-button" : buttonClassName}
+          aria-label={
+            fieldButton
+              ? "Select field"
+              : (buttonText ?? "Insert a field from upstream nodes")
+          }
+          aria-pressed={isOpen}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => (isOpen ? close("button") : onOpenChange(true))}
+        >
+          {fieldButton ? (
+            <>
+              <Plus />
+              <span>Field</span>
+            </>
+          ) : (
+            <>
+              <Braces />
+              {buttonText}
+            </>
+          )}
+        </Button>
+      ) : null}
+      {isOpen ? (
+        <SidePanel
+          picker
+          typing={typing}
+          title={opened?.title ?? "Select field"}
+          onBack={openedKey ? () => show(null) : undefined}
+          onClose={() => close("button")}
+        >
+          <div ref={list} className="flex min-h-0 flex-col gap-4 p-5">
+            <div className="relative">
+              <Search className="absolute top-3 left-3 size-4 text-muted-foreground" />
+              <Input
+                ref={searchRef}
+                aria-label="Search fields"
+                placeholder="Search fields"
+                className="pl-9"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "ArrowDown") move(1);
+                  else if (event.key === "ArrowUp") move(-1);
+                  else if (event.key === "Enter") accept();
+                  else return;
+                  event.preventDefault();
+                }}
+              />
+            </div>
+            <div className="themed-scrollbar min-h-0 space-y-2 overflow-y-auto overscroll-contain">
+              <p className="wrap-anywhere font-semibold text-sm">
+                {opened?.label ?? "Previous steps"}
+              </p>
+              <ul className="space-y-2">
+                {opened
+                  ? fields.map((field, index) => (
+                      <FieldRow
+                        key={field.path}
+                        field={field}
+                        isActive={index === active}
+                        onPick={() => pick(field)}
+                      />
+                    ))
+                  : sources.map((source, index) => (
+                      <SourceRow
+                        key={source.key}
+                        source={source}
+                        isActive={index === active}
+                        onOpen={() => show(source.key)}
+                      />
+                    ))}
+              </ul>
+              {!count ? (
+                <p className="text-muted-foreground text-sm">
+                  {query || search
+                    ? "No matching fields."
+                    : "No previous steps are connected before this one yet."}
+                </p>
+              ) : null}
+              {sourcesProblem || opened?.note ? (
+                <p className="text-muted-foreground text-xs">
+                  {sourcesProblem ?? opened?.note}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </SidePanel>
+      ) : null}
+    </>
+  );
 }
 
 /** Which row Enter takes. A different list starts again at its first row. */
@@ -252,6 +272,7 @@ function useKeys(
   useEffect(() => {
     if (!isListening) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       const { target, key } = event;
       if (!(target instanceof Node && fieldRef.current?.contains(target))) {
         return;
@@ -277,46 +298,6 @@ const useScrollIntoView = (isActive: boolean) =>
     [isActive],
   );
 
-const Header = ({
-  title,
-  onClose,
-  closeLabel,
-}: {
-  title: string;
-  onClose: () => void;
-  closeLabel?: string;
-}) => (
-  <div className="relative border-b px-8 py-2 text-center text-sm font-medium">
-    <span className="break-words">{title}</span>
-    <OverlayCloseAction
-      className="top-1.5 right-1.5"
-      onClick={onClose}
-      aria-label={closeLabel}
-    />
-  </div>
-);
-
-const Body = ({
-  note,
-  children,
-}: {
-  note?: string | null;
-  children: ReactNode;
-}) => (
-  <div
-    className="themed-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-1"
-    onWheel={(event) => {
-      // The dialog below stops every wheel outside of itself.
-      event.currentTarget.scrollTop += event.deltaY;
-    }}
-  >
-    <ul>{children}</ul>
-    {note ? (
-      <p className="px-2 py-1.5 text-xs text-muted-foreground">{note}</p>
-    ) : null}
-  </div>
-);
-
 const SourceRow = ({
   source,
   isActive,
@@ -332,21 +313,21 @@ const SourceRow = ({
       ref={useScrollIntoView(isActive)}
       data-active={isActive || undefined}
       className={cn(
-        "flex min-h-13 w-full items-center gap-2.5 rounded-md px-2 py-2 text-left hover:bg-muted",
-        isActive && "bg-muted",
+        "flex min-h-16 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left hover:bg-muted",
+        isActive && "bg-primary/10 text-primary",
       )}
       onClick={onOpen}
     >
-      <span className="flex size-4 shrink-0 items-center justify-center">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
         <StepIcon node={source.node} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block break-words text-sm font-medium text-foreground">
-          {source.label}
+          {source.title}
         </span>
         {source.sublabel ? (
-          <span className="block break-words text-xs text-muted-foreground">
-            {source.sublabel}
+          <span className="block break-words text-xs text-muted-foreground step-source">
+            {source.label}
           </span>
         ) : null}
       </span>
@@ -370,7 +351,7 @@ const FieldRow = ({
       ref={useScrollIntoView(isActive)}
       className={cn(
         "relative rounded-md px-2 py-1.5 text-sm hover:bg-muted",
-        isActive && "bg-muted",
+        isActive && "bg-primary/10 text-primary",
         blocked && "opacity-60",
       )}
     >
@@ -379,6 +360,7 @@ const FieldRow = ({
         type="button"
         data-active={isActive || undefined}
         aria-disabled={blocked !== null}
+        title={written(path)}
         aria-labelledby={id}
         className={cn(
           "absolute inset-0 rounded-md",
@@ -394,15 +376,17 @@ const FieldRow = ({
           {example ? (
             <LongText
               label="Example"
-              className="max-w-[55%] shrink-0 text-muted-foreground text-xs"
+              className="ml-auto max-w-[55%] shrink-0 text-muted-foreground text-xs"
             >
               {example}
             </LongText>
           ) : null}
+          <Plus
+            aria-hidden
+            className="size-4 shrink-0 self-center text-primary"
+          />
         </span>
-        <span className="w-full break-all font-mono text-xs text-muted-foreground">
-          {written(path)}
-        </span>
+
         {blocked ? (
           <span className="text-xs text-muted-foreground">{blocked}</span>
         ) : null}

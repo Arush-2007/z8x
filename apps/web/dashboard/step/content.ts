@@ -5,10 +5,17 @@ import {
   type WorkflowScope,
 } from "@z8x/adapters/postgres";
 import { findColumn } from "@z8x/core/columns";
-import { ANSWER_LOST, type Json, type JsonObject } from "@z8x/core/contracts";
+import {
+  ANSWER_LOST,
+  type Json,
+  type JsonObject,
+  type WorkflowStep,
+} from "@z8x/core/contracts";
 import type { LineContent, SeenTab } from "@z8x/core/node-format";
-import { nodes } from "@z8x/nodes";
+import { namesGivenIn } from "@z8x/core/references";
 import { database } from "../../database";
+import { describe } from "../../runs/describe-step";
+import { nodeIn } from "../step-table";
 
 const MOST_BYTES = 1024 * 1024;
 const ROWS_SHOWN = 100;
@@ -56,16 +63,15 @@ export async function readContent(
   const step = versions
     .get(newest.version)
     ?.steps.find(({ id }) => id === stepId);
-  const content =
-    step && nodes.find(step.type, step.version)?.dashboard?.content;
+  const content = step && nodeIn(step)?.dashboard?.content;
   if (!content) return null;
-  return contentOf(lines, content, step.settings);
+  return contentOf(lines, content, step);
 }
 
 export function contentOf(
   lines: OpenedLine[],
   content: LineContent,
-  settings: JsonObject,
+  step: Pick<WorkflowStep, "type" | "version" | "settings">,
 ): OpenedContent {
   if (lines.every(({ isGone }) => isGone)) {
     return { kind: "gone", month: lines[0]?.month ?? null };
@@ -77,7 +83,7 @@ export function contentOf(
   }
   switch (content.kind) {
     case "rows":
-      return rowsOf(items, content, settings);
+      return rowsOf(items, content, step);
     case "fields":
       return {
         kind: "fields",
@@ -107,14 +113,21 @@ function itemsOf({ output, branches, way }: OpenedLine): JsonObject[] {
 function rowsOf(
   items: JsonObject[],
   { field, marked }: Extract<LineContent, { kind: "rows" }>,
-  settings: JsonObject,
+  step: Parameters<typeof contentOf>[2],
 ): OpenedContent {
+  const { settings } = step;
   const seen = asObject(settings.seen) as Partial<SeenTab>;
   const rows = items.map((item) => ({ item, row: asObject(item[field]) }));
   const named = new Set(rows.flatMap(({ row }) => Object.keys(row)));
-  // Postgres does not keep the order of the columns. The panel saw it.
+  const { input, output } = describe(step) ?? {};
+  const inOrder = namesGivenIn(
+    output?.properties?.[field] ?? {},
+    input ?? {},
+    settings,
+  );
+  // Postgres does not keep the order of the columns. The settings tell it.
   const columns = [
-    ...(seen.columns ?? []).filter((column) => named.delete(column)),
+    ...inOrder.filter((column) => named.delete(column)),
     ...named,
   ];
   const changed = new Set<string>();

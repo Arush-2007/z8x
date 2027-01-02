@@ -1,7 +1,11 @@
 import type { ActionLine } from "../contracts/history-store";
 import type { Json, JsonObject } from "../contracts/json";
 import type { RunOutput } from "../engine/plan";
-import type { AnyNode, KeptAs } from "../node-format/define-node";
+import {
+  asSetIn,
+  type KeptAs,
+  type NodeInStep,
+} from "../node-format/define-node";
 import { PermanentError } from "../node-format/errors";
 import { INPUTS, referencesIn } from "../references/reference";
 import { asText, resolveSettings } from "../references/resolve";
@@ -29,7 +33,7 @@ export async function withKeptValues(
     const isSame = line.version === source.run.version;
     // Before the run was moved, the step may have had other settings.
     const settings = isSame ? step.settings : {};
-    return planOf(line, settings, node, reader);
+    return planOf(line, settings, asSetIn(node, step.settings), reader);
   });
   const referred = new Set(plans.flatMap((plan) => plan?.referred ?? []));
   const name = nameOf(source, outputs, reader);
@@ -86,7 +90,7 @@ interface Plan {
 function planOf(
   line: Draft,
   written: JsonObject,
-  node: AnyNode,
+  node: NodeInStep,
   reader: Reader,
 ): Plan {
   const { output = {}, settings = {}, failedWay } = node.dashboard ?? {};

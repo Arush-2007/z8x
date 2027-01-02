@@ -1,11 +1,20 @@
-import type { WorkflowStep } from "@z8x/core/contracts";
-import type { NodeDescription } from "@z8x/core/node-format";
-import { describe, expect, test } from "vitest";
+import type { JsonObject, WorkflowStep } from "@z8x/core/contracts";
 import {
-  fieldNamed,
+  describeNodes,
+  type Field,
+  type NodeDescription,
+} from "@z8x/core/node-format";
+import { nodes } from "@z8x/nodes";
+import { describe, expect, test } from "vitest";
+import { fieldsIn } from "./given-fields";
+import {
   filterSources,
+  isMissing,
+  isSameName,
   type PickerSource,
   pickerSources,
+  singleFields,
+  stepAndField,
 } from "./picker-sources";
 
 const earlier = (
@@ -15,7 +24,12 @@ const earlier = (
   nodeName = "Google Form Trigger",
 ) => ({
   step: { id, name, settings: {} } as unknown as WorkflowStep,
-  node: { name: nodeName, icon: "circle", output } as NodeDescription,
+  node: {
+    name: nodeName,
+    icon: "circle",
+    input: {},
+    output,
+  } as unknown as NodeDescription,
 });
 
 const form = earlier("s1", "GOOGLE_FORM_1", {
@@ -94,6 +108,64 @@ describe("pickerSources", () => {
     ]);
   });
 
+  test("offers the results of Calculate by their names, and no row number", () => {
+    const node = describeNodes(nodes).find(
+      ({ type }) => type === "google-sheets",
+    );
+    if (!node) throw new Error("There is no node for sheets");
+    const settings = {
+      action: "calculate",
+      seen: { columns: ["VEHICLE NUMBER", "TOTAL AMOUNT"] },
+      calculations: [
+        { how: "total", column: "TOTAL AMOUNT" },
+        { how: "largest", column: "TOTAL AMOUNT" },
+        // Not chosen yet.
+        { how: "total", column: "" },
+      ],
+      eachOf: "VEHICLE NUMBER",
+    };
+    const { step } = earlier("s1", "CALCULATE_1", {});
+    const names = (more: JsonObject = {}, given = {}) =>
+      pickerSources(
+        [{ node, step: { ...step, settings: { ...settings, ...more } } }],
+        given,
+      )
+        .flatMap(singleFields)
+        .map(({ label }) => label);
+    const results = [
+      "VEHICLE NUMBER",
+      "Total of TOTAL AMOUNT",
+      "Largest of TOTAL AMOUNT",
+      "Number of rows",
+    ];
+    expect(names()).toEqual(results);
+    expect(names({ eachOf: "" })).toEqual(results.slice(1));
+    const ran = [
+      { path: "rowNumber", name: "rowNumber", example: "" },
+      { path: "result", name: "result", example: "calculated" },
+      { path: "row.Number of rows", name: "Number of rows", example: "2" },
+    ];
+    expect(names({}, { s1: { isTooLarge: false, fields: ran } })).toEqual(
+      results,
+    );
+    const ofRow = [
+      "Row number",
+      "VEHICLE NUMBER",
+      "TOTAL AMOUNT",
+      "What happened",
+    ];
+    expect(names({ action: "find" })).toEqual(ofRow);
+    // A new step has no action saved. Its panel opens with the first one.
+    const unsaved = { ...step, settings: {} };
+    const [source] = pickerSources([{ node, step: unsaved }], {});
+    expect(source?.title).toBe("Add Row");
+    expect(source?.fields.map(({ label }) => label)).toEqual([
+      "Row number",
+      "Row",
+      "What happened",
+    ]);
+  });
+
   test("adds what the step really gave, below the field that holds it", () => {
     const [source] = pickerSources([form], {
       s1: {
@@ -133,11 +205,102 @@ describe("pickerSources", () => {
   });
 });
 
+describe("isMissing", () => {
+  const ran = {
+    s1: {
+      isTooLarge: false,
+      fields: [
+        { path: "responses", name: "responses", example: "{…}" },
+        { path: "responses.list", name: "list", example: "[…]" },
+        { path: "responses.list.0", name: "0", example: "a" },
+      ],
+    },
+  };
+  const isMissingAfter = (
+    given: Parameters<typeof pickerSources>[1],
+    path: string,
+  ) => isMissing(path, pickerSources([form], given));
+
+  test("a step that is gone, and a field that it never gives", () => {
+    expect(isMissingAfter({}, "GONE_1.formId")).toBe(true);
+    expect(isMissingAfter({}, "GOOGLE_FORM_1.unknown")).toBe(true);
+    expect(isMissingAfter({}, "GOOGLE_FORM_1.formId")).toBe(false);
+    expect(isMissingAfter({}, "GOOGLE_FORM_1")).toBe(false);
+  });
+
+  test("a field inside another one is only known after a run", () => {
+    const inner = "GOOGLE_FORM_1.responses.Phone";
+    expect(isMissingAfter({}, inner)).toBe(false);
+    expect(
+      isMissingAfter({ s1: { fields: [], isTooLarge: true } }, inner),
+    ).toBe(false);
+    expect(isMissingAfter(ran, inner)).toBe(true);
+  });
+
+  test("every entry of a list is there when the first one is", () => {
+    expect(isMissingAfter(ran, "GOOGLE_FORM_1.responses.list.4")).toBe(false);
+  });
+
+  test("nothing is missing that the list of fields leaves out", () => {
+    const wide = Object.fromEntries(
+      Array.from({ length: 400 }, (_, n) => [`q${n}`, n]),
+    );
+    const after = (item: JsonObject, path: string) =>
+      isMissingAfter(
+        { s1: { ...fieldsIn([item]), isTooLarge: false } },
+        `GOOGLE_FORM_1.${path}`,
+      );
+    // Nested too deep, and only there.
+    const deep = { responses: { a: { b: { c: { d: { e: { f: 1 } } } } } } };
+    expect(after(deep, "responses.a.b.c.d.e.f")).toBe(false);
+    expect(after(deep, "responses.a.b.x")).toBe(true);
+    // Past the last field that is listed, also for what the node promises.
+    expect(after({ responses: wide }, "responses.q399")).toBe(false);
+    expect(after({ extra: wide, responses: { a: 1 } }, "responses.a")).toBe(
+      false,
+    );
+    expect(after(wide, "q399")).toBe(false);
+    // Only the second entry has it.
+    const list: JsonObject = {
+      responses: { list: [{ a: 1 }, { a: 1, b: 2 }] },
+    };
+    expect(after(list, "responses.list.1.b")).toBe(false);
+    expect(after(list, "responses.list.0.b")).toBe(true);
+    // The list had no entry yet.
+    expect(after({ responses: { list: [] } }, "responses.list.0.a")).toBe(
+      false,
+    );
+  });
+
+  test("the workflow's own inputs are not listed, so they are never missing", () => {
+    expect(isMissingAfter(ran, "inputs.city")).toBe(false);
+  });
+});
+
+test("a chip says the step and the last name of the path", () => {
+  const sources = pickerSources([form], {});
+  expect(stepAndField("GOOGLE_FORM_1.formId", sources)).toEqual({
+    step: "GOOGLE_FORM_1",
+    field: "Form ID",
+  });
+  expect(stepAndField("GOOGLE_FORM_1.responses.a.City", sources)).toEqual({
+    step: "GOOGLE_FORM_1",
+    field: "City",
+  });
+  const gone = "0b6e5f0a-9d0c-4a51-8a55-3f4d5a6b7c8d";
+  expect(stepAndField(`${gone}.total`, sources)).toEqual({
+    step: "Missing step",
+    field: "total",
+  });
+});
+
 describe("filterSources", () => {
   const source = (label: string, paths: string[]): PickerSource => ({
     key: label,
     label,
+    title: label,
     node: {} as NodeDescription,
+    isComplete: false,
     note: null,
     fields: paths.map((path) => ({
       label: path,
@@ -184,23 +347,56 @@ describe("filterSources", () => {
   });
 });
 
-test("a name finds the same name first, and then one that holds it", () => {
-  const field = (label: string, blocked: string | null = null) => ({
-    label,
-    path: `S.${label}`,
+test("names are the same without their capitals, spaces and signs", () => {
+  expect(isSameName("PHONE no.", "phone_no")).toBe(true);
+  expect(isSameName("फ़ोन", "फ़ोन ")).toBe(true);
+  expect(isSameName("Name", "First name")).toBe(false);
+  expect(isSameName("--", "")).toBe(false);
+});
+
+test("what stands around other fields, or cannot be picked, is no single field", () => {
+  const field = (path: string, blocked: string | null = null) => ({
+    label: path,
+    path,
     example: "",
     blocked,
   });
-  const sources = [
-    {
-      fields: [field("Sender first name"), field("कुल"), field("<Total>", "no")],
-    },
-    { fields: [field("Name"), field("फ़ोन")] },
-  ] as PickerSource[];
-  const found = (name: string) => fieldNamed(sources, name)?.label;
-  expect(found("NAME")).toBe("Name");
-  expect(found("first_name")).toBe("Sender first name");
-  expect(found("फ़ोन")).toBe("फ़ोन");
-  expect(found("Total")).toBeUndefined();
-  expect(found("--")).toBeUndefined();
+  const source = {
+    fields: [
+      field("S.row"),
+      field("S.row.Name"),
+      field("S.row.a>b", "no"),
+      field("S.rowNumber"),
+    ],
+  } as PickerSource;
+  expect(singleFields(source).map(({ path }) => path)).toEqual([
+    "S.row.Name",
+    "S.rowNumber",
+  ]);
+});
+
+test("a step is called what it does, if its panel has that in the title", () => {
+  const { step, node } = earlier("s1", "READ", {
+    properties: { row: { title: "Row" } },
+  });
+  const action: Field = {
+    kind: "choice",
+    look: "title",
+    names: { find: "Find Rows" },
+  };
+  const [source] = pickerSources(
+    [
+      {
+        step: { ...step, settings: { action: "find" } },
+        node: {
+          ...node,
+          input: {
+            properties: { action: { field: action } },
+          } as unknown as NodeDescription["input"],
+        },
+      },
+    ],
+    undefined,
+  );
+  expect(source).toMatchObject({ title: "Find Rows", sublabel: "Find Rows" });
 });

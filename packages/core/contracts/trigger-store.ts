@@ -99,6 +99,13 @@ export interface OldRun {
   family: string[] | null;
 }
 
+/** A run that was deleted with its workflow, and may have left files. */
+export interface DeletedRun {
+  id: string;
+  workspaceId: string;
+  runId: string;
+}
+
 export interface Health {
   /** Null when no worker has ever run. */
   secondsSinceWorkerWasAlive: number | null;
@@ -231,6 +238,20 @@ export interface TriggerStore {
 
   /** Deletes runs with their steps. */
   deleteRuns(runIds: string[]): Promise<void>;
+
+  /**
+   * Runs that were deleted with their workflow, once no worker can save files for
+   * them any more.
+   *
+   * @param after the last one of the look before
+   */
+  deletedRuns(look: {
+    after: DeletedRun | null;
+    atMost: number;
+  }): Promise<DeletedRun[]>;
+
+  /** Forgets runs whose files are removed. */
+  forgetDeletedRuns(ids: string[]): Promise<void>;
 
   health(options: { waitingTooLongMs: number }): Promise<Health>;
 }

@@ -33,14 +33,27 @@ test("references have the names of their steps", () => {
 test("a spreadsheet has the name that the panel saw, not its id", () => {
   const seen = { spreadsheet: "Shop orders", tab: "Orders", columns: [] };
   const tab = { spreadsheetId: "1AbC", sheetId: "0" };
-  expect(setup("google-sheets-read", { ...tab, seen })).toEqual({
+  expect(setup("google-sheets-trigger", { ...tab, seen })).toMatchObject({
     Spreadsheet: "Shop orders",
     Tab: "Orders",
   });
-  expect(setup("google-sheets-read", tab)).toEqual({
+  expect(setup("google-sheets-trigger", tab)).toMatchObject({
     Spreadsheet: "1AbC",
     Tab: "0",
   });
+});
+
+test("the panel and the dashboard use the same comparison labels", () => {
+  expect(
+    setup("condition", { operator: "before", compareTo: "today" }),
+  ).toMatchObject({ Operator: "Before (date)" });
+  expect(
+    setup("condition", {
+      operator: "equals",
+      asNumbers: true,
+      ignoreCharacters: ",",
+    }),
+  ).toHaveProperty("Ignore characters", ",");
 });
 
 test("questions are sentences", () => {
@@ -51,12 +64,34 @@ test("questions are sentences", () => {
   expect(Object.values(setup("switch", { cases }))).toEqual([
     "Delhi: [Form › city] equals 1\nNone: [Form › city] is empty",
   ]);
-  const conditions = [
+  const findConditions = [
     { column: "Order", operator: "equals", compareTo: "@<form.order>@" },
   ];
-  expect(Object.values(setup("google-sheets-find", { conditions }))).toContain(
+  const find = { action: "find", findConditions };
+  expect(Object.values(setup("google-sheets", find))).toContain(
     "Order equals [Form › order]",
   );
+});
+
+test("the columns have the title that the panel gives them", () => {
+  const values = { Status: "Paid" };
+  const titled = (action: string) => setup("google-sheets", { action, values });
+  expect(titled("add")).toHaveProperty("Match the columns", "Status: Paid");
+  expect(titled("update")).toHaveProperty("Columns to update", "Status: Paid");
+});
+
+test("each entry of a list says what is set in it", () => {
+  const columnFormats: JsonObject[] = [
+    { column: "Price", type: "currency", bold: true },
+    { column: "Status", type: "text" },
+  ];
+  expect(
+    setup("google-sheets", { action: "format", columnFormats }),
+  ).toMatchObject({
+    Action: "Format Sheet",
+    "Format columns":
+      "Column: Price, Type: Currency, Show as: Rupees, Bold: Yes\nColumn: Status, Type: Text",
+  });
 });
 
 test("what a choice hides is left out, and so is what is empty", () => {
@@ -72,6 +107,19 @@ test("what a choice hides is left out, and so is what is empty", () => {
     Unit: "Days",
   });
   expect(setup("webhook-trigger", {})).toEqual({});
+  // The position is hidden itself, so what depends on it is hidden too.
+  const groupConditions = [
+    { column: "Order", operator: "equals", compareTo: "1" },
+  ];
+  const kept = { position: "under-group", groupConditions };
+  expect(setup("google-sheets", { action: "add", ...kept })).toHaveProperty(
+    "Match all conditions",
+  );
+  expect(setup("google-sheets", { action: "find", ...kept })).toEqual({
+    Action: "Find Rows",
+    "Heading row": "1",
+    "If several rows match": "Return all rows",
+  });
 });
 
 test("a separator of blanks is still seen", () => {

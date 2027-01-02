@@ -16,6 +16,7 @@ import { postgresHistoryStore } from "./postgres/history";
 import { postgresMemory } from "./postgres/memory";
 import { postgresRunStore } from "./postgres/runs";
 import { postgresSpreadsheetStore } from "./postgres/spreadsheets";
+import { postgresTableStore } from "./postgres/tables";
 import { areEmailsShown, resendEmailSender, resendSettings } from "./resend";
 import { createCodeRunner } from "./sandbox";
 import { isOnThisComputer } from "./this-computer";
@@ -57,6 +58,7 @@ export function connectAdapters(
       memory: postgresMemory(database),
       history: postgresHistoryStore(database),
       spreadsheets: postgresSpreadsheetStore(database),
+      tables: postgresTableStore(database),
       emails: emailStore(database),
       emailSender,
     },
@@ -75,7 +77,10 @@ function chooseEmailSender(
   );
 }
 
-function chooseFileStore(env: Record<string, string | undefined>): FileStore {
+/** Also for the owner's commands, which use no other adapter besides the database. */
+export function chooseFileStore(
+  env: Record<string, string | undefined>,
+): FileStore {
   const settings = s3Settings(env);
   if (settings) return s3FileStore(settings);
   if (env.FILES_FOLDER) return localFileStore(env.FILES_FOLDER);

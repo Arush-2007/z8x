@@ -1,4 +1,9 @@
-import type { Health, OldRun, TriggerStore } from "@z8x/core/contracts";
+import type {
+  DeletedRun,
+  Health,
+  OldRun,
+  TriggerStore,
+} from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import type { Database } from "../client";
 import { Prisma } from "../generated/client";
@@ -13,7 +18,13 @@ export function upkeepQueries(
   database: Database,
 ): Pick<
   TriggerStore,
-  "workerAlive" | "removeOld" | "oldRuns" | "deleteRuns" | "health"
+  | "workerAlive"
+  | "removeOld"
+  | "oldRuns"
+  | "deleteRuns"
+  | "deletedRuns"
+  | "forgetDeletedRuns"
+  | "health"
 > {
   return {
     async workerAlive(workerId) {
@@ -99,6 +110,21 @@ export function upkeepQueries(
           SELECT r.id FROM runs r
           WHERE r.id = ANY(${runIds}::uuid[])
           ORDER BY r.id FOR UPDATE)`;
+    },
+
+    async deletedRuns({ after, atMost }) {
+      return database.$queryRaw<DeletedRun[]>`
+        SELECT id::text, workspace_id::text AS "workspaceId", owner_id AS "runId"
+        FROM files WHERE owner = 'run' AND delete_at <= now()
+          ${after ? sql`AND id > ${after.id}::uuid` : Prisma.empty}
+        ORDER BY id LIMIT ${atMost}`;
+    },
+
+    async forgetDeletedRuns(ids) {
+      await database.$executeRaw`
+        DELETE FROM files WHERE id IN (
+          SELECT id FROM files WHERE id = ANY(${ids}::uuid[])
+          ORDER BY id FOR UPDATE)`;
     },
 
     async health({ waitingTooLongMs }) {

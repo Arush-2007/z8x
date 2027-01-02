@@ -126,8 +126,8 @@ test("each email is a line, with a search and a filter on every page", async () 
 test("a run is found by its name or its whole number", async () => {
   const toSheet: Step = [
     "add",
-    "google-sheets-add",
-    { ...sheet(), values: { Order: "1" } },
+    "google-sheets",
+    { action: "add", ...sheet(), values: { Order: "1" } },
     "a-login",
   ];
   const workflow = await publish([toSheet], ["order > add"]);

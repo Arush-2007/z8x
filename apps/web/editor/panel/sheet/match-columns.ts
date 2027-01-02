@@ -1,8 +1,10 @@
 import { findColumn } from "@z8x/core/columns";
 import { newRow, type Row } from "../form";
 import {
-  fieldNamed,
+  isSameName,
+  type PickerField,
   type PickerSource,
+  singleFields,
   written,
 } from "../picker/picker-sources";
 
@@ -26,7 +28,10 @@ export function matchColumns(columns: string[], rows: Row[]): Matched {
   };
 }
 
-/** Writes a value for a column, whether it had one before or not. */
+/**
+ * Writes a value for a column, whether it had one before or not. A column without
+ * a value has no row.
+ */
 export function withColumn(
   columns: string[],
   rows: Row[],
@@ -35,6 +40,7 @@ export function withColumn(
 ): Row[] {
   const place = columns.indexOf(name);
   const old = rows.find((row) => findColumn(columns, row.name) === place);
+  if (value === "") return rows.filter((row) => row !== old);
   return old
     ? rows.map((row) =>
         row === old ? { ...row, name, value, saved: undefined } : row,
@@ -42,17 +48,44 @@ export function withColumn(
     : [...rows, newRow(name, value)];
 }
 
-/** Gives every column without a value the field with the same name, if any. */
+export interface Automatic {
+  /** Columns without a value, each with the field of the same name. */
+  matches: { column: string; field: PickerField }[];
+  /** Fields for which there is no column, each name once. */
+  unmatched: PickerField[];
+}
+
+/** @param taken columns that get their value in another way, such as a number */
 export function matchByName(
   columns: string[],
   rows: Row[],
-  sources: PickerSource[],
-): Row[] {
-  let next = rows;
-  for (const { name, row } of matchColumns(columns, rows).columns) {
-    if (row && isFilled(row)) continue;
-    const field = fieldNamed(sources, name);
-    if (field) next = withColumn(columns, next, name, written(field.path));
-  }
-  return next;
+  taken: string[],
+  source: PickerSource,
+): Automatic {
+  const fields = singleFields(source);
+  return {
+    matches: matchColumns(columns, rows).columns.flatMap(({ name, row }) => {
+      if ((row && isFilled(row)) || findColumn(taken, name) !== -1) return [];
+      const field = fields.find(({ label }) => isSameName(label, name));
+      return field ? [{ column: name, field }] : [];
+    }),
+    unmatched: fields.filter(
+      ({ label }, index) =>
+        label.trim() !== "" &&
+        !columns.some((name) => isSameName(name, label)) &&
+        fields.findIndex((other) => isSameName(other.label, label)) === index,
+    ),
+  };
 }
+
+/** Writes each field into its column. */
+export const withFields = (
+  columns: string[],
+  rows: Row[],
+  matches: Automatic["matches"],
+): Row[] =>
+  matches.reduce(
+    (next, { column, field }) =>
+      withColumn(columns, next, column, written(field.path)),
+    rows,
+  );

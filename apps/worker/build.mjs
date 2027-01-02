@@ -18,6 +18,7 @@ await build({
     ...(!program && {
       "plan-set": command("plan-set"),
       "payment-add": command("payment-add"),
+      "customer-delete": command("customer-delete"),
     }),
   },
   outdir: folder,

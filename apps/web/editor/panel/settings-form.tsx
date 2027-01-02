@@ -1,17 +1,13 @@
 "use client";
 
 import type { DescribedSchema } from "@z8x/core/node-format";
-import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, CircleAlert, Ellipsis } from "lucide-react";
 import { type ComponentType, type ReactNode, useId, useState } from "react";
-import { LongText } from "../../components/long-text";
 import { Button } from "../../components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "../../components/ui/collapsible";
 import { Label } from "../../components/ui/label";
 import { cn } from "../../lib/utils";
+import { BesideProvider, useBeside } from "./beside";
+import { warnsOf } from "./conditions";
 import type { FieldProps } from "./fields/field-props";
 import { JsonField } from "./fields/json-field";
 import {
@@ -29,26 +25,35 @@ import {
   TimeZoneField,
   YesNoField,
 } from "./fields/simple-fields";
+import { StepperField } from "./fields/stepper-field";
+import { ColourField, StyleBar } from "./fields/style-fields";
 import {
   type Form,
   type FormValue,
-  ITSELF,
   type ListItem,
-  newItem,
+  messagesIn,
   placeIn,
   type Row,
   type Setting,
   settingsOf,
   shownSettings,
 } from "./form";
-import { Messages } from "./message";
+import { Help, HelpButton } from "./help";
+import { ListField, RowMatchField } from "./lists";
+import { Messages, problemIn } from "./message";
 import { usePanel, useProblems } from "./panel-context";
+import { PopUp } from "./pop-up";
+import { HeadingMissing } from "./sheet/heading-missing";
+import { missingIn } from "./sheet/missing-columns";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
+import { useSheet } from "./sheet/sheet-context";
 import {
   GoogleSheetField,
   SheetColumnField,
   SheetTabField,
 } from "./sheet/sheet-fields";
+import { cardOf, useSide } from "./side-panel";
+import { cardInWords } from "./summary";
 
 type Kind = Setting["field"]["kind"];
 
@@ -66,14 +71,27 @@ const FIELDS = {
   schedule: ScheduleField,
   "time-zone": TimeZoneField,
   json: JsonField,
-  list: ListField,
+  list: (props: FieldProps<ListItem[]>) => (
+    <ListField
+      {...props}
+      Settings={SettingsForm}
+      fieldOf={(kind) => FIELDS[kind]}
+    />
+  ),
   code: CodeField,
   formula: FormulaField,
   "google-sheet": GoogleSheetField,
   "sheet-tab": SheetTabField,
   "sheet-column": SheetColumnField,
   "sheet-columns": SheetColumnsField,
-  "row-match": RowMatchField,
+  "row-match": (props: FieldProps<ListItem[]>) => (
+    <RowMatchField {...props} Settings={SettingsForm} />
+  ),
+  stepper: StepperField,
+  "first-number": TextField,
+  colour: ColourField,
+  /** `StyleBar` shows all of them together. */
+  "text-style": () => null,
   // Each takes the kind of value that `form.ts` makes for it.
 } satisfies Record<Kind, unknown> as unknown as Record<
   Kind,
@@ -81,13 +99,23 @@ const FIELDS = {
 >;
 
 /** These have labels of their own, or need none. */
-const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule"];
+const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule", "sheet-columns"];
 /** These show their messages or their help text in a place of their own. */
-const WITH_OWN_MESSAGES: Kind[] = ["formula"];
 const WITH_OWN_HELP: Kind[] = ["schedule"];
 
 /** The setting that holds what a formula or code uses, in every node with one. */
 const VALUES = "values";
+
+/** Which settings of a step are shown in one place: a `card` is one of Options. */
+export type Part = "all" | "panel" | "options" | { card: string };
+
+const isIn = (part: Part, { field }: Setting): boolean => {
+  if (part === "all") return true;
+  // It stands in the title.
+  if (field.kind === "choice" && field.look === "title") return false;
+  if (typeof part === "object") return field.card === part.card;
+  return (field.group !== undefined) === (part === "options");
+};
 
 /** Every setting that a schema describes, for a node or for one item of a list. */
 export function SettingsForm({
@@ -95,17 +123,20 @@ export function SettingsForm({
   form,
   onChange,
   place = "",
-  isQuestion = false,
+  part = "all",
+  remove,
 }: {
   schema: DescribedSchema;
   form: Form;
   onChange: (form: Form, changed: string) => void;
   /** Where these settings are, such as `cases.0`. */
   place?: string;
-  /** Shows them beside each other and without labels, as one question. */
-  isQuestion?: boolean;
+  part?: Part;
+  /** The button that removes a question, at the end of its line. */
+  remove?: ReactNode;
 }) {
   const shown = shownSettings(schema, form);
+  const line = lineOf(schema);
   const program = shown.find(({ field }) => isProgram(field.kind));
   // Shown together with the formula or code that uses them.
   const valuesSetting =
@@ -113,7 +144,6 @@ export function SettingsForm({
     shown.find(
       ({ name, field }) => name === VALUES && field.kind === "name-and-value",
     );
-  const groups = new Set<string>();
 
   const change = (values: Record<string, FormValue>, changed: string) =>
     onChange(
@@ -121,15 +151,19 @@ export function SettingsForm({
       placeIn(place, changed),
     );
 
-  const show = (setting: Setting, isSmall: boolean) => (
+  const show = (setting: Setting) => (
     <SettingField
       key={setting.name}
       setting={setting}
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
-      isSmall={isSmall}
-      isLabelHidden={isQuestion && !isSmall}
+      isLabelHidden={
+        line.includes(setting.name) ||
+        // The card says it already.
+        (typeof part === "object" && part.card === setting.schema.title)
+      }
+      help={helpFor(setting, form)}
       values={
         setting === program && valuesSetting
           ? {
@@ -147,52 +181,248 @@ export function SettingsForm({
     />
   );
 
-  const parts = shown.map((setting) => {
-    if (setting === valuesSetting) return null;
-    const { group } = setting.field;
-    if (!group) return show(setting, false);
-    // The whole group is shown in the place of its first setting.
-    if (groups.has(group)) return null;
-    groups.add(group);
-    const members = shown.filter(({ field }) => field.group === group);
+  const settings = shown.filter(
+    (setting) =>
+      setting !== valuesSetting &&
+      // A question keeps its options below its line.
+      (line.length > 0 || isIn(part, setting)),
+  );
+  const parts =
+    line.length > 0
+      ? questionOf(settings, { line, show, form, place, remove })
+      : inGroups(settings, part).map((group) => {
+          const [first] = group;
+          if (!first) return null;
+          const { name, field } = first;
+          if (part === "options" && field.card !== undefined) {
+            return (
+              <CardLine
+                key={name}
+                title={field.card}
+                settings={group}
+                // It has to do with the setting above it, which stands there too.
+                isBelow={settings.some(
+                  (other) => other.name === field.showWhen?.setting,
+                )}
+                form={form}
+              />
+            );
+          }
+          if (field.kind === "text-style") {
+            return (
+              <StyleBar
+                key={name}
+                settings={group}
+                values={form.values}
+                onChange={(name, isOn) => change({ [name]: isOn }, name)}
+              />
+            );
+          }
+          if (group.length === 1) return show(first);
+          return (
+            <div key={name} className="step-places">
+              {group.map(show)}
+            </div>
+          );
+        });
+  return (
+    <BesideProvider
+      value={{
+        settings: settingsOf(schema),
+        form,
+        onChange: (next, changed) => onChange(next, placeIn(place, changed)),
+      }}
+    >
+      {part === "panel" ? (
+        <HeadingMissing settings={settings} show={show}>
+          {parts}
+        </HeadingMissing>
+      ) : (
+        parts
+      )}
+    </BesideProvider>
+  );
+}
+
+/** Settings that share one line, one bar or one card. Most stand alone. */
+function inGroups(settings: Setting[], part: Part): Setting[][] {
+  const groups: Setting[][] = [];
+  for (const setting of settings) {
+    const group = groups.at(-1);
+    const last = group?.at(-1);
+    if (group && last && areTogether(last, setting, part)) group.push(setting);
+    else groups.push([setting]);
+  }
+  return groups;
+}
+
+const areTogether = (a: Setting, b: Setting, part: Part): boolean =>
+  (part === "options" &&
+    a.field.card !== undefined &&
+    a.field.card === b.field.card) ||
+  (a.field.kind === "google-sheet" && b.name === a.field.tabSetting) ||
+  (a.field.kind === b.field.kind &&
+    (a.field.kind === "text-style" || a.field.kind === "colour"));
+
+/** One line of Options, which says what is set in its card. */
+function CardLine({
+  title,
+  settings,
+  isBelow,
+  form,
+}: {
+  title: string;
+  settings: Setting[];
+  isBelow: boolean;
+  form: Form;
+}) {
+  const { sources, problems } = usePanel();
+  const { open } = useSide();
+  const words = cardInWords(settings, form, sources);
+  const missing = problemIn(missingIn(settings, form, useSheet()));
+  const problem =
+    problemIn(settings.flatMap(({ name }) => messagesIn(problems, name))) ??
+    missing;
+  const isWrong = problem !== undefined;
+  return (
+    <button
+      type="button"
+      className="card-line"
+      data-below={isBelow}
+      data-wrong={isWrong}
+      data-problem={problem}
+      onClick={() => open(cardOf(title))}
+    >
+      <span className={isBelow ? "sr-only" : undefined}>{title}</span>
+      <span className="card-words">{words}</span>
+      {isWrong ? (
+        <CircleAlert aria-label="Something is wrong here" className="size-4" />
+      ) : null}
+      <ChevronRight aria-hidden className="size-4 shrink-0" />
+      <PopUp problem={missing} />
+    </button>
+  );
+}
+
+/** A question in one line, with what else is set for it folded below. */
+function questionOf(
+  settings: Setting[],
+  {
+    line,
+    show,
+    form,
+    place,
+    remove,
+  }: {
+    line: string[];
+    show: (setting: Setting) => ReactNode;
+    form: Form;
+    place: string;
+    remove: ReactNode;
+  },
+): ReactNode[] {
+  const inLine = settings.filter(({ name }) => line.includes(name));
+  const options = settings.filter(({ field }) => field.group !== undefined);
+  return settings.map((setting) => {
+    if (options.includes(setting)) return null;
+    if (!inLine.includes(setting)) return show(setting);
+    // The whole question is shown in the place of its first setting.
+    if (setting !== inLine[0]) return null;
     return (
-      <Group
-        key={group}
-        title={group}
-        places={members.map(({ name }) => placeIn(place, name))}
-        summary={members
-          .filter((member) => isChanged(member, form.values[member.name]))
-          .map(({ schema: { title } }) => title)
-          .join(" · ")}
+      <Question
+        key="question"
+        isAboutColumn={setting.field.kind === "sheet-column"}
+        places={options.map(({ name }) => placeIn(place, name))}
+        isChanged={options.some((one) => isChanged(one, form.values[one.name]))}
+        options={options.map(show)}
+        remove={remove}
       >
-        {members.map((member) => show(member, true))}
-      </Group>
+        {inLine.map(show)}
+      </Question>
     );
   });
-  if (!isQuestion) return parts;
-  const isInGroup = (index: number) => shown[index]?.field.group !== undefined;
-  const question = parts.filter((_, index) => !isInGroup(index));
+}
+
+/**
+ * The settings of a `comparison` that stand in one line: what it is about, which
+ * is the setting before the operator, the operator, and the value. Empty for
+ * settings that ask no question.
+ */
+function lineOf({ properties = {} }: DescribedSchema): string[] {
+  const names = Object.keys(properties);
+  const at = names.indexOf("operator");
+  const isQuestion =
+    at > 0 &&
+    properties.operator?.field?.kind === "choice" &&
+    names.includes("compareTo");
+  return isQuestion ? [names[at - 1] ?? "", "operator", "compareTo"] : [];
+}
+
+/** The settings of a step that stand in Options, beside the panel. */
+export const inOptions = (schema: DescribedSchema, form: Form): Setting[] =>
+  // A question has them below its line.
+  lineOf(schema).length > 0
+    ? []
+    : shownSettings(schema, form).filter(
+        ({ field }) => field.group !== undefined,
+      );
+
+function Question({
+  isAboutColumn,
+  places,
+  isChanged,
+  children,
+  options,
+  remove,
+}: {
+  /** A list of columns needs less room than a text. */
+  isAboutColumn: boolean;
+  places: string[];
+  isChanged: boolean;
+  children: ReactNode;
+  options: ReactNode;
+  remove: ReactNode;
+}) {
+  const [isOpened, setIsOpened] = useState(false);
+  const { problems } = usePanel();
+  // A message must never stay folded away.
+  const isOpen = isOpened || places.some((place) => problems.has(place));
   return (
-    <>
-      <div
-        className={cn(
-          "grid items-start gap-2",
-          question.length > 2
-            ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
-            : "grid-cols-2",
-        )}
-      >
-        {question}
+    <div className="question">
+      <div className="question-line">
+        <div className="question-fields" data-about-column={isAboutColumn}>
+          {children}
+        </div>
+        {places.length > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="relative mt-1 size-8"
+            aria-label="Comparison options"
+            aria-description={isChanged ? "Some are on" : undefined}
+            aria-expanded={isOpen}
+            onClick={() => setIsOpened(!isOpen)}
+          >
+            <Ellipsis />
+            {isChanged ? (
+              <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+            ) : null}
+          </Button>
+        ) : null}
+        {remove}
       </div>
-      {parts.filter((_, index) => isInGroup(index))}
-    </>
+      {places.length > 0 && isOpen ? (
+        <div className="mt-4 space-y-4 border-t pt-4">{options}</div>
+      ) : null}
+    </div>
   );
 }
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
 
 /** Whether a folded setting has anything in it that a person may want to know. */
-function isChanged({ schema }: Setting, value: FormValue | undefined) {
+export function isChanged({ schema }: Setting, value: FormValue | undefined) {
   if (Array.isArray(value)) return value.length > 0;
   if (value !== null && typeof value === "object") {
     return value.rows.length > 0 || value.text !== "";
@@ -205,51 +435,56 @@ function SettingField({
   place,
   value,
   onChange,
-  isSmall,
   isLabelHidden,
+  help: helpText,
   values,
 }: Omit<FieldProps, "control"> & {
   isLabelHidden: boolean;
+  help: string | undefined;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
   const id = useId();
-  const { title, description } = setting.schema;
+  const { title } = setting.schema;
   const { kind } = setting.field;
   const Field = FIELDS[kind];
   const own = useProblems(place);
   const ofValues = useProblems(values?.place ?? place);
   const messages = values ? [...own, ...ofValues] : own;
-  const shownBelow = WITH_OWN_MESSAGES.includes(kind)
-    ? values
-      ? ofValues
-      : []
-    : messages;
-  const help = WITH_OWN_HELP.includes(kind) ? undefined : description;
+  const hasOwnHelp =
+    WITH_OWN_HELP.includes(kind) ||
+    (setting.field.kind === "list" && setting.field.inCards);
+  const help = hasOwnHelp ? undefined : helpText;
+  const { inline, note, warning } = setting.field;
+  const beside = useBeside();
+  const warnings = [warning, warnsOf(setting, beside)].filter(Boolean);
 
   // The items of such a list say what they are: “Case 1”.
   const isGroupList =
-    kind === "list" && setting.schema.items?.properties !== undefined;
+    setting.field.kind === "list" &&
+    setting.schema.items?.properties !== undefined &&
+    !setting.field.inLine;
   const label =
     WITHOUT_LABEL.includes(kind) || isGroupList ? null : (
       <Label
+        id={`${id}-label`}
         htmlFor={id}
         data-error={messages.length > 0}
         className={cn(
           "data-[error=true]:text-destructive",
-          isSmall && "font-normal text-xs",
+          "text-muted-foreground font-normal text-[13px]",
           isLabelHidden && "sr-only",
         )}
       >
         {title}
       </Label>
     );
+  const name = title ?? setting.name;
   const field = (
     <Field
       setting={setting}
       place={place}
       value={value}
       onChange={onChange}
-      isSmall={isSmall}
       values={values}
       control={{
         id,
@@ -261,320 +496,55 @@ function SettingField({
       }}
     />
   );
-  const texts = (
-    <>
-      {help ? (
-        <p
-          id={`${id}-help`}
-          className={cn(
-            "text-muted-foreground",
-            isSmall ? "text-[11px]" : "text-sm",
-          )}
-        >
-          <WithBraces text={help} />
-        </p>
-      ) : null}
-      <Messages id={`${id}-messages`} messages={shownBelow} />
-    </>
-  );
-
-  if (kind === "yes-no" && !isSmall) {
-    return (
-      <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-        <div className="space-y-1">
-          {label}
-          {texts}
-        </div>
-        {field}
-      </div>
-    );
-  }
-  if (isSmall && ["yes-no", "text", "number"].includes(kind)) {
-    return (
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          {label}
-          <div className="shrink-0">{field}</div>
-        </div>
-        {texts}
-      </div>
-    );
-  }
   return (
-    <div
+    <Help
+      id={`${id}-help`}
+      text={help}
+      problem={problemIn(messages)}
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)] gap-2",
+        "setting grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5",
+        kind === "yes-no" && "step-toggle",
+        inline && "step-inline",
+        `kind-${kind}`,
         isProgram(kind) && "gap-4",
       )}
     >
-      {label}
+      <div className="setting-label">
+        {label}
+        <HelpButton
+          name={name}
+          title={label ? undefined : name}
+          text={withOptions(help, setting)}
+        />
+      </div>
       {field}
-      {texts}
-    </div>
-  );
-}
-
-/** The help texts name the button with braces, which looks like code. */
-const WithBraces = ({ text }: { text: string }) =>
-  text.split("{ }").map((part, index) => (
-    // biome-ignore lint/suspicious/noArrayIndexKey: a part is only its place
-    <span key={index}>
-      {index > 0 ? <span className="font-mono">{"{ }"}</span> : null}
-      {part}
-    </span>
-  ));
-
-/** Settings that start folded, such as “Restraints”. */
-function Group({
-  title,
-  places,
-  summary,
-  children,
-}: {
-  title: string;
-  places: string[];
-  summary: string;
-  children: ReactNode;
-}) {
-  const [isOpened, setIsOpened] = useState(false);
-  const { problems } = usePanel();
-  const hasProblems = [...problems.keys()].some((problem) =>
-    places.some(
-      (place) => problem === place || problem?.startsWith(`${place}.`),
-    ),
-  );
-  // A message must never stay folded away.
-  const isOpen = isOpened || hasProblems;
-  return (
-    <Collapsible open={isOpen} onOpenChange={setIsOpened}>
-      <div className="relative flex items-center gap-1.5 py-1 text-muted-foreground text-xs">
-        {/* A click anywhere on the line opens it, except on the dots. */}
-        <CollapsibleTrigger className="flex shrink-0 items-center gap-1.5 rounded-sm text-left font-medium transition-colors after:absolute after:inset-0 hover:text-foreground">
-          <ChevronRight
-            className={cn(
-              "size-3.5 shrink-0 transition-transform",
-              isOpen && "rotate-90",
-            )}
-          />
-          {title}
-        </CollapsibleTrigger>
-        {!isOpen && summary ? (
-          <LongText
-            label="Changed settings"
-            whole={summary}
-            className="text-muted-foreground/70"
-          >
-            → {summary}
-          </LongText>
-        ) : null}
-      </div>
-      <CollapsibleContent className="pt-1.5">
-        <div className="space-y-2.5 rounded-md border bg-muted/30 p-3">
-          {children}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-/** Repeats the fields of one item, such as a case of Switch. */
-function ListField({
-  setting: { schema, field },
-  value,
-  onChange,
-  place,
-  control,
-}: FieldProps<ListItem[]>) {
-  const items = schema.items ?? {};
-  const itemName = field.kind === "list" ? field.itemName : "";
-  const least = Number(schema.minItems ?? 0);
-  const canRemove = value.length > least;
-  const removeButton = (item: ListItem, index: number) =>
-    canRemove ? (
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={() => onChange(value.filter((other) => other !== item))}
-        aria-label={`Remove ${itemName} ${index + 1}`}
-      >
-        <Trash2 className="size-4" />
-      </Button>
-    ) : null;
-  const change = (item: ListItem, form: Form) =>
-    onChange(
-      value.map((other) => (other === item ? { ...item, form } : other)),
-    );
-  const isGroups = items.properties !== undefined;
-
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
-    <div
-      role="group"
-      {...control}
-      aria-label={schema.title}
-      className={isGroups ? "space-y-6" : "space-y-2"}
-    >
-      {value.map((item, index) =>
-        isGroups ? (
-          <div key={item.key} className="space-y-4 rounded-lg border p-4">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-sm">
-                {capitalized(itemName)} {index + 1}
-              </span>
-              {removeButton(item, index)}
-            </div>
-            <SettingsForm
-              schema={items}
-              form={item.form}
-              onChange={(form) => change(item, form)}
-              place={placeIn(place, index)}
-            />
-          </div>
-        ) : (
-          <SingleItem
-            key={item.key}
-            schema={items}
-            item={item}
-            place={placeIn(place, index)}
-            label={`${capitalized(itemName)} ${index + 1}`}
-            onChange={(form) => change(item, form)}
-          >
-            {removeButton(item, index)}
-          </SingleItem>
-        ),
-      )}
-      <Button
-        type="button"
-        variant="outline"
-        size={isGroups ? "default" : "sm"}
-        className="w-full"
-        onClick={() => onChange([...value, newItem(schema, field)])}
-      >
-        <Plus className={cn("size-4", isGroups && "mr-2")} />
-        Add {itemName}
-      </Button>
-    </div>
-  );
-}
-
-/** Conditions about a row. Each one is a column and a question about it. */
-function RowMatchField({
-  setting: { schema, field },
-  value,
-  onChange,
-  place,
-  control,
-}: FieldProps<ListItem[]>) {
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
-    <div
-      role="group"
-      {...control}
-      aria-label={schema.title}
-      className="space-y-3"
-    >
-      {value.map((item, index) => (
-        // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
-        <div
-          key={item.key}
-          role="group"
-          aria-label={`Condition ${index + 1}`}
-          className="space-y-3 rounded-lg border p-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground text-xs">
-              Condition {index + 1}
-            </span>
-            {value.length > Number(schema.minItems ?? 0) ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onChange(value.filter((one) => one !== item))}
-                aria-label={`Remove condition ${index + 1}`}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            ) : null}
-          </div>
-          <SettingsForm
-            schema={schema.items ?? {}}
-            form={item.form}
-            onChange={(form) =>
-              onChange(
-                value.map((one) => (one === item ? { ...item, form } : one)),
-              )
-            }
-            place={placeIn(place, index)}
-            isQuestion
-          />
-        </div>
+      {note ? <p className="step-note">{note}</p> : null}
+      {warnings.map((text) => (
+        <p key={text} className="step-warning">
+          <CircleAlert aria-hidden className="size-4 shrink-0" />
+          {text}
+        </p>
       ))}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => onChange([...value, newItem(schema, field)])}
-      >
-        <Plus className="mr-1.5 size-3.5" />
-        Add condition
-      </Button>
-    </div>
-  );
-}
-
-/** An item that is a single field, such as the name of a field of the body. */
-function SingleItem({
-  schema,
-  item,
-  place,
-  label,
-  onChange,
-  children,
-}: {
-  schema: DescribedSchema;
-  item: ListItem;
-  place: string;
-  label: string;
-  onChange: (form: Form) => void;
-  children: ReactNode;
-}) {
-  const id = useId();
-  const messages = useProblems(place);
-  const [setting] = settingsOf(schema);
-  if (!setting) return null;
-  const Field = FIELDS[setting.field.kind];
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-2">
-        <Label htmlFor={id} className="sr-only">
-          {label}
-        </Label>
-        <div className="min-w-0 flex-1">
-          <Field
-            setting={setting}
-            place={place}
-            value={item.form.values[ITSELF] ?? ""}
-            onChange={(value) =>
-              onChange({ ...item.form, values: { [ITSELF]: value } })
-            }
-            isSmall={false}
-            values={null}
-            control={{
-              id,
-              "aria-invalid": messages.length > 0,
-              "aria-describedby":
-                messages.length > 0 ? `${id}-messages` : undefined,
-            }}
-          />
-        </div>
-        {children}
-      </div>
       <Messages id={`${id}-messages`} messages={messages} />
-    </div>
+    </Help>
   );
 }
 
-const capitalized = (text: string) =>
-  text.charAt(0).toUpperCase() + text.slice(1);
+/** The help text of a setting, with what fits the setting that it depends on. */
+function helpFor({ schema, field }: Setting, form: Form): string | undefined {
+  const { helpWhen } = field;
+  const more = helpWhen?.texts[String(form.values[helpWhen.setting] ?? "")];
+  return [schema.description, more].filter(Boolean).join(" ") || undefined;
+}
+
+/** On a touch screen, the help text of a choice also explains its options. */
+function withOptions(
+  help: string | undefined,
+  { field }: Setting,
+): string | undefined {
+  if (field.kind !== "choice") return help;
+  const options = Object.entries(field.helps ?? {}).map(
+    ([option, text]) => `${field.names[option] ?? option}: ${text}`,
+  );
+  return [help, ...options].filter(Boolean).join("\n\n");
+}

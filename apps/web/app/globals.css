@@ -22,6 +22,7 @@
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
+  --color-behind: var(--behind);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
@@ -98,6 +99,8 @@
   --border: oklch(0.915 0.006 247.88);
   --input: oklch(0.983 0.0028 250.57);
   --ring: oklch(0.54 0.175 255.3);
+  /* Lies over the page while a panel or window is open. */
+  --behind: rgb(0 0 0 / 0.5);
   --chart-1: oklch(0.67 0.11 252);
   --chart-2: oklch(0.59 0.14 266);
   --chart-3: oklch(0.62 0.09 220);
@@ -158,6 +161,7 @@
   --border: oklch(0.33 0.02 260.66);
   --input: oklch(0.31 0.018 260.66);
   --ring: oklch(0.69 0.148 253.93);
+  --behind: rgb(0 0 0 / 0.6);
   --chart-1: oklch(0.69 0.11 252);
   --chart-2: oklch(0.62 0.13 266);
   --chart-3: oklch(0.64 0.08 220);
@@ -296,4 +300,13 @@
     scrollbar-width: thin;
     scrollbar-color: var(--primary) transparent;
   }
+}
+
+/* The borders of the controls in the settings panel, which are clearer than the
+   others. Its other rules are in editor/panel/panel.css. */
+:root {
+  --step-outline: #c9ced4;
+}
+.dark {
+  --step-outline: #525864;
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import type { Row } from "../form";
+import { Messages } from "../message";
 import { VariableInput } from "../picker/variable-input";
 import { isShortName } from "./short-names";
 
@@ -27,12 +28,8 @@ export function ValuesList({
   if (values.length === 0) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a look of its own
-    <div
-      role="group"
-      aria-label={title}
-      className="space-y-2.5 rounded-md border bg-muted/30 p-3"
-    >
-      <p className="font-medium text-muted-foreground text-xs">{title}</p>
+    <div role="group" aria-label={title} className="space-y-2.5">
+      <p className="text-[13px] text-muted-foreground">{title}</p>
       {values.map((row) => (
         <div key={row.key} className="flex items-start gap-2">
           <ValueName
@@ -45,7 +42,6 @@ export function ValuesList({
           <div className="min-w-0 flex-1">
             <VariableInput
               aria-label={`Value of ${row.name}`}
-              className="h-8 font-mono text-xs md:text-xs"
               value={row.value}
               onChange={(value) =>
                 onChange(
@@ -80,6 +76,7 @@ function ValueName({
   otherNames: string[];
   onRename: (name: string) => void;
 }) {
+  const id = useId();
   const [typed, setTyped] = useState(name);
   const problem =
     typed === name
@@ -95,10 +92,11 @@ function ValueName({
     else if (typed !== name) onRename(typed);
   };
   return (
-    <div className="w-32 shrink-0">
+    <div className="w-32 shrink-0" data-problem={problem ?? undefined}>
       <Input
         aria-label={`Name of ${name}`}
         aria-invalid={problem !== null}
+        aria-describedby={problem ? `${id}-problem` : undefined}
         className="h-8 font-mono text-xs md:text-xs"
         autoComplete="off"
         spellCheck={false}
@@ -111,9 +109,7 @@ function ValueName({
           if (!problem) finish();
         }}
       />
-      {problem ? (
-        <p className="mt-1 text-destructive text-xs">{problem}</p>
-      ) : null}
+      <Messages id={`${id}-problem`} messages={problem ? [problem] : []} />
     </div>
   );
 }

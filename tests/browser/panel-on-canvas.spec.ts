@@ -1,7 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Database } from "@z8x/adapters/postgres";
+import { postgresTableStore } from "@z8x/adapters/postgres/tables";
 import type { WorkflowDraft } from "@z8x/core/contracts";
-import { pickerOf, save } from "./panels";
+import { googleChoice, LEADS, playGoogle } from "./google-page";
+import { expectText, pickerOf, save } from "./panels";
 import { addWorkflow, draftOf, expect, test } from "./setup";
 
 /** A form, two branches that come together again, and a step after them. */
@@ -49,7 +51,8 @@ const settingsIn = async (database: Database, id: string, stepId: string) => {
   const { steps } = draft as WorkflowDraft;
   return steps.find((step) => step.id === stepId)?.settings;
 };
-const textOf = (panel: Locator) => panel.getByLabel("Text", { exact: true });
+const textOf = (panel: Locator) =>
+  panel.getByRole("textbox", { name: "Text", exact: true });
 const saveState = (page: Page) => page.locator("header").getByRole("status");
 
 test("the picker offers the steps that run before this one", async ({
@@ -64,11 +67,11 @@ test("the picker offers the steps that run before this one", async ({
   );
   await page.goto(path);
   const offered = () =>
-    pickerOf(page).getByRole("listitem").locator("span.text-foreground");
+    pickerOf(page).getByRole("listitem").locator("span.step-source");
 
   // Not the other branch, which never runs together with this one.
   let panel = await open(page, "FORMAT_TEXT_1");
-  await textOf(panel).click();
+  await panel.getByRole("button", { name: "Select field" }).click();
   await expect(offered()).toHaveText(["GOOGLE_FORM_1", "CONDITION_1"]);
   await page.keyboard.press("Escape");
   await panel.getByRole("button", { name: "Close", exact: true }).click();
@@ -76,6 +79,7 @@ test("the picker offers the steps that run before this one", async ({
 
   panel = await open(page, "FORMAT_TEXT_3");
   await textOf(panel).fill("");
+  await panel.getByRole("button", { name: "Select field" }).click();
   await expect(offered()).toHaveText([
     "GOOGLE_FORM_1",
     "CONDITION_1",
@@ -118,24 +122,87 @@ test("a new name shows in every panel, and undo takes it back", async ({
   );
   await page.goto(path);
   const panel = await open(page, "FORMAT_TEXT_1");
-  await panel.getByTitle("Click to rename").click();
-  await panel.getByLabel("Node name").fill("WELCOME");
-  await panel.getByLabel("Node name").press("Enter");
+  await panel.getByRole("button", { name: "Rename step" }).click();
+  await page.getByLabel("Step name", { exact: true }).fill("WELCOME");
+  await page.getByLabel("Step name", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(step(page, "WELCOME")).toBeVisible();
 
   const last = await open(page, "FORMAT_TEXT_3");
-  await expect(textOf(last)).toHaveValue("@<WELCOME.text>@");
+  await expectText(textOf(last), "@<WELCOME.text>@");
   // Nothing was changed, so closing does not ask.
   await last.getByRole("button", { name: "Close", exact: true }).click();
   await expect(last).toBeHidden();
   await page.keyboard.press("Control+z");
   await expect(step(page, "FORMAT_TEXT_1")).toBeVisible();
   await open(page, "FORMAT_TEXT_3");
-  await expect(textOf(last)).toHaveValue("@<FORMAT_TEXT_1.text>@");
+  await expectText(textOf(last), "@<FORMAT_TEXT_1.text>@");
   expect(await settingsIn(database, workflowId, "last")).toEqual({
     text: "@<yes.text>@",
   });
+});
+
+test("the columns come from the worker, without Google's window", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("columns");
+  const { path, workspaceId } = await addWorkflow(
+    database,
+    "columns",
+    draftOf([
+      [
+        "read",
+        "google-sheets",
+        "GOOGLE_SHEETS_1",
+        {
+          spreadsheetId: LEADS,
+          sheetId: "0",
+          seen: {
+            spreadsheet: "Leads 2026",
+            tab: "Leads",
+            columns: ["Name", "Phone no."],
+          },
+        },
+      ],
+    ]),
+  );
+  const { id } = await database.connection.create({
+    data: {
+      workspaceId,
+      app: "google",
+      name: "asha@example.com",
+      encryptedData: Buffer.from("x"),
+      lockedKey: Buffer.from("x"),
+      masterKeyVersion: "x",
+    },
+  });
+  const choice = googleChoice("asha@example.com");
+  choice.saved = choice.saved.map((login) => ({ ...login, id }));
+  const google = await playGoogle(page, { choice });
+  // The real web app asks, and the test answers as the worker does.
+  await page.unroute("**/api/tables");
+  const tables = postgresTableStore(database);
+  await page.goto(path);
+  const panel = await open(page, "GOOGLE_SHEETS_1");
+  await expect
+    .poll(async () => {
+      const [asked] = await tables.take(1);
+      if (!asked) return null;
+      const columns = ["Name", "Phone no.", "City"];
+      const tab = { id: "0", name: "Leads", columns };
+      await tables.answer(asked, { name: "Leads 2026", tabs: [tab], tab });
+      return asked;
+    })
+    .toMatchObject({
+      workspaceId,
+      connectionId: id,
+      file: LEADS,
+      tab: "0",
+      headingRow: 1,
+    });
+  await expect(panel.getByText("0 of 3")).toBeVisible();
+  expect(google.asked.logins).toEqual([]);
 });
 
 test("a broken reference is said under its field, and keys stay in the panel", async ({
@@ -169,4 +236,61 @@ test("a broken reference is said under its field, and keys stay in the panel", a
   await expect
     .poll(() => settingsIn(database, workflowId, "if"))
     .toMatchObject({ compareTo: "b" });
+});
+
+test("what is behind a panel or window is dimmed, always as much", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("dimmed");
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const { path } = await addWorkflow(
+    database,
+    "dimmed",
+    draftOf([["ask", "http-request", "HTTP_REQUEST_1"]], []),
+  );
+  await page.goto(path);
+  const behind = page.locator('[data-slot$="-overlay"]').last();
+  const dimmed = ["rgba(0, 0, 0, 0.5)", "rgba(0, 0, 0, 0.6)"];
+
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => localStorage.setItem("theme", theme), theme);
+    await page.reload();
+    const colour = dimmed[theme === "dark" ? 1 : 0] ?? "";
+
+    await page.getByRole("button", { name: "Add nodes" }).click();
+    await expect(behind).toHaveAttribute("data-slot", "sheet-overlay");
+    await expect(behind).toHaveCSS("background-color", colour);
+    await page.keyboard.press("Escape");
+    await expect(behind).toBeHidden();
+
+    const panel = await open(page, "HTTP_REQUEST_1");
+    await expect(behind).toHaveAttribute("data-slot", "dialog-overlay");
+    await expect(behind).toHaveCSS("background-color", colour);
+
+    // Saving closes the card, so the panel moves, and its pop-up with it.
+    await panel.getByRole("button", { name: "Options", exact: true }).click();
+    await panel.getByRole("button", { name: "Save" }).click();
+    const popUp = page.locator('[data-slot="problem-box"]');
+    const url = panel.locator(".setting[data-problem]");
+    const leftOf = async (of: Locator) => (await of.boundingBox())?.x ?? -1;
+    await expect
+      .poll(async () => Math.abs((await leftOf(popUp)) - (await leftOf(url))))
+      .toBeLessThan(2);
+    // One line, which ends above the next field.
+    const next = panel.getByLabel("Timeout (seconds)");
+    const [shown, below] = [
+      await popUp.boundingBox(),
+      await next.boundingBox(),
+    ];
+    if (!shown || !below) throw new Error("Nothing to see");
+    expect(shown.y + shown.height).toBeLessThanOrEqual(below.y);
+
+    await panel.getByLabel("Endpoint URL").fill("https://example.com");
+    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(behind).toHaveAttribute("data-slot", "alert-dialog-overlay");
+    await expect(behind).toHaveCSS("background-color", colour);
+    await page.getByRole("button", { name: "Close without saving" }).click();
+    await expect(behind).toBeHidden();
+  }
 });

@@ -27,7 +27,7 @@ export async function GET(
   }
   const given: Record<string, GivenByStep> = {};
   for (const [stepId, { items, isTooLarge }] of samples) {
-    given[stepId] = { fields: fieldsIn(items), isTooLarge };
+    given[stepId] = { ...fieldsIn(items), isTooLarge };
   }
   return Response.json({ given });
 }

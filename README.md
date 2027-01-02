@@ -6,6 +6,12 @@ Each published workflow is a version that never changes. Each run is a row in Po
 
 Built by Arav Jain, with help from Claude.
 
+## Edit a step
+
+Open a step and use the pencil to rename it. Choose **+ Field** or type `@<` to search earlier steps. The purple chips show the step and field names. Copying a chip gives its reference as text. A red chip means the step or field could not be found. Code has **Insert a field** for the same, and a formula has the key with the braces.
+
+A node that does one of several things, such as Google Sheets, has them as a menu in its title. **Options** opens extra settings. The three dots beside a comparison open its options. **Escape** closes the innermost panel first. **Save** applies the whole step, including its options. **Cancel** lets you discard changes.
+
 ## Start it on a new computer
 
 **On Windows, first:** Docker needs WSL 2. Right-click Command Prompt or PowerShell, choose "Run as administrator", type `wsl --install`, and restart the computer.
@@ -92,7 +98,7 @@ For Google, these are the same `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` tha
 2. Under "Credentials", make an OAuth client id of the type "Web application". Under "Authorized JavaScript origins", add `BETTER_AUTH_URL`. Under "Authorized redirect URIs", add `<BETTER_AUTH_URL>/connections/callback` and `<BETTER_AUTH_URL>/api/auth/callback/google`.
 3. Under "Credentials", make an API key. Limit it to the websites `<BETTER_AUTH_URL>/*` and `https://docs.google.com/*`, and to the Google Picker API. Google's window needs the second website. This is `GOOGLE_PICKER_KEY`. It opens the window in which people choose a spreadsheet, and their browser can see it.
 
-A Sheets step can open only the spreadsheets that people have chosen in that window, with the account that the step uses. The client id and the API key must come from the same project, or Google does not open them for us.
+A Sheets step can open only the spreadsheets that people have chosen in that window, with the account that the step uses. The window opens only for that. The worker reads the tabs and the columns with the saved login, so it has to run while somebody fills in a Sheets step. The client id and the API key must come from the same project, or Google does not open them for us.
 
 A Send Email step asks for one more permission, `https://www.googleapis.com/auth/gmail.send`, and only when somebody connects an account at such a step. It can send emails and read none. Google calls it [sensitive](https://developers.google.com/workspace/gmail/api/auth/scopes), so before customers use it:
 
@@ -110,6 +116,15 @@ Two commands change the plan of a customer. Both ask one question after another,
 - `npm run plan:set` sets a plan and its last day without a payment, or takes the end away. Use it for a workspace of our own, which should never end, and to correct the end after a wrong payment: the next payment follows the end that you set.
 
 Workspaces from before there were plans are on Basic without an end, so they never stop, and they cannot publish a workflow with an AI step. `npm run plan:set` changes that too.
+
+## Deleting a customer
+
+`npm run customer:delete`, or `./manage.sh customer:delete` on the server, deletes a customer who asks for it: the workspace with everything in it, its files, and the sign-ins of its people. It shows what will go, also the payments, so that you can copy them into your own books first. It deletes only after you have typed the whole email address, and nobody can undo it.
+
+If a step is working at that moment, the command waits until it has ended. If something fails on the way, run it again and search for the id or the name of the workspace, because its people are gone by then.
+
+- The backups still hold the customer until they are deleted as well.
+- Connected accounts are deleted here. The customer can also take the permission back at Google, under https://myaccount.google.com/connections.
 
 ## Emails
 

@@ -12,8 +12,11 @@ export interface ResultFiles {
   runId: string;
 }
 
+/** Every file of a workspace lies in this folder. */
+export const RUN_FILES = "runs";
+
 /** Everything that a run saves in files lies there, and is deleted with it. */
-export const folderOfRun = (runId: string) => `runs/${runId}`;
+export const folderOfRun = (runId: string) => `${RUN_FILES}/${runId}`;
 
 /** The whole output, in the row if it is small and otherwise in a file. */
 export async function inFull(

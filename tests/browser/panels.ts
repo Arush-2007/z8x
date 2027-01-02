@@ -67,19 +67,26 @@ export async function savedStep(page: Page, id: string): Promise<WorkflowStep> {
 
 /** Everything that a person sees filled in, with the folded settings opened. */
 export async function filledIn(panel: Locator): Promise<string[]> {
-  const folded = panel.locator('[data-slot="collapsible-trigger"]');
-  for (const group of await folded.all()) {
-    if ((await group.getAttribute("aria-expanded")) === "false") {
-      await group.click();
-    }
+  const options = panel.getByRole("button", { name: "Options", exact: true });
+  if (
+    (await options.count()) &&
+    (await options.getAttribute("aria-pressed")) === "false"
+  )
+    await options.click();
+  for (const toggle of await panel
+    .getByRole("button", { name: "Comparison options" })
+    .all()) {
+    if ((await toggle.getAttribute("aria-expanded")) === "false")
+      await toggle.click();
   }
   const controls = panel.locator(
     // Radix adds hidden inputs, which hold the same.
-    "input:not([aria-hidden]), textarea, [role=combobox], [role=radio], [role=switch]",
+    "[contenteditable=true],input:not([aria-hidden]), textarea, [role=combobox], [role=radio], [role=switch]",
   );
   return Promise.all(
     (await controls.all()).map(async (control) => {
       const role = await control.getAttribute("role");
+      if (role === "textbox") return editorText(control);
       if (role === null) return control.inputValue();
       return role === "combobox"
         ? control.innerText()
@@ -93,15 +100,25 @@ export async function choose(
   setting: string,
   option: string,
 ): Promise<void> {
-  await panel.getByRole("combobox", { name: setting }).click();
+  await panel.getByRole("combobox", { name: setting, exact: true }).click();
   await panel.page().getByRole("option", { name: option, exact: true }).click();
   // The panel is out of reach until the list has gone.
   await expect(panel).toBeVisible();
 }
 
+export const textbox = (panel: Locator, name: string): Locator =>
+  panel.getByRole("textbox", { name, exact: true });
+
+/** A card beside the panel, such as “Options”. */
+export const side = (panel: Locator, name: string): Locator =>
+  panel.getByRole("dialog", { name, exact: true });
+
+export const openOptions = (panel: Locator): Promise<void> =>
+  panel.getByRole("button", { name: "Options", exact: true }).click();
+
 /** The list of fields beside the panel. */
 export const pickerOf = (page: Page): Locator =>
-  page.getByRole("dialog", { name: "Insert a field" });
+  page.getByRole("dialog", { name: "Select field" });
 
 /** Publishes a workflow as it is in the database. */
 export async function publish(
@@ -170,4 +187,25 @@ export async function addRun(
       output,
     })),
   });
+}
+
+/** Read both plain text and each chip's full underlying reference. */
+export function editorText(control: Locator) {
+  return control.evaluate(
+    (el: {
+      childNodes: ArrayLike<{
+        dataset?: { reference?: string };
+        textContent: string | null;
+      }>;
+    }) =>
+      Array.from(
+        el.childNodes,
+        (node) => node.dataset?.reference ?? node.textContent,
+      ).join(""),
+  );
+}
+export async function expectText(control: Locator, value: string | RegExp) {
+  const actual = expect.poll(() => editorText(control));
+  if (typeof value === "string") await actual.toBe(value);
+  else await actual.toMatch(value);
 }

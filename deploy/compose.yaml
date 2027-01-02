@@ -84,13 +84,20 @@ services:
       FILES_KEY_ID: ${FILES_KEY_ID:-}
       FILES_SECRET_KEY: ${FILES_SECRET_KEY:-}
 
-  # The owner's commands about plans and payments, which are in the worker's image.
+  # The owner's commands about customers, which are in the worker's image. Deleting
+  # one also deletes their files.
   owner:
     <<: *database-certificate
     image: z8x-worker:${VERSION:?}
     profiles: [once]
     networks: [inside]
-    environment: *database
+    environment:
+      <<: *database
+      FILES_BUCKET: ${FILES_BUCKET:?}
+      FILES_REGION: ${FILES_REGION:?}
+      FILES_ENDPOINT: ${FILES_ENDPOINT:-}
+      FILES_KEY_ID: ${FILES_KEY_ID:-}
+      FILES_SECRET_KEY: ${FILES_SECRET_KEY:-}
 
   # Copies the database every night. `manage.sh` also uses it for single tasks.
   backup:

@@ -1,4 +1,4 @@
-import { findColumn } from "@z8x/core/columns";
+import { findColumn, notFound } from "@z8x/core/columns";
 import { comparison } from "@z8x/core/compare";
 import { type SeenTab, shown, z } from "@z8x/core/node-format";
 
@@ -17,6 +17,7 @@ export const tabSettings = {
         field: {
           kind: "google-sheet",
           tabSetting: "sheetId",
+          headingSetting: "headingRow",
           seenSetting: "seen",
         },
       }),
@@ -30,9 +31,21 @@ export const tabSettings = {
     .meta(
       shown({
         title: "Tab",
-        description:
-          "The first row of the tab must name the columns. The step still finds the tab when somebody renames it.",
+        description: "The step still finds the tab when somebody renames it.",
         field: { kind: "sheet-tab" },
+      }),
+    ),
+  headingRow: z.coerce
+    .number("Write the number of the row with the column names")
+    .int("The heading row must be a whole number")
+    .min(1, "The first row of a tab is 1")
+    .max(100, "The heading row can be at most row 100")
+    .default(1)
+    .meta(
+      shown({
+        title: "Heading row",
+        description: "The row that names the columns.",
+        field: { kind: "stepper", inline: true, group: "Options" },
       }),
     ),
   /** Only for the panel. A step always reads the columns as they are now. */
@@ -47,7 +60,7 @@ export const tabSettings = {
 };
 
 /** A column that a setting names, and where that is, such as `["values", "Name"]`. */
-interface Named {
+export interface Named {
   name: string;
   path: (string | number)[];
 }
@@ -57,7 +70,7 @@ interface Named {
  * in the panel, such as one that was renamed. Use it in `superRefine`.
  */
 export function reportMissing(
-  seen: SeenTab | undefined,
+  { seen, headingRow }: { seen?: SeenTab | undefined; headingRow: number },
   named: Named[],
   problems: Pick<z.core.$RefinementCtx, "addIssue">,
 ): void {
@@ -71,16 +84,20 @@ export function reportMissing(
       code: "custom",
       path,
       message: columns
-        ? `The tab has no column “${name}”. If it was renamed, choose the new name`
+        ? notFound(name, headingRow)
         : `The columns of the tab “${tab}” were not read. Reload the columns`,
     });
   }
 }
 
-export const inConditions = (conditions: { column: string }[]): Named[] =>
+/** @param setting the name of the setting that holds them */
+export const inConditions = (
+  conditions: { column: string }[],
+  setting: string,
+): Named[] =>
   conditions.map(({ column }, index) => ({
     name: column,
-    path: ["conditions", index, "column"],
+    path: [setting, index, "column"],
   }));
 
 export const inValues = (values: Record<string, string>): Named[] =>
@@ -104,46 +121,16 @@ export const conditions = z
   .meta(
     shown({
       title: "Match rows where…",
-      description: "A row must fit all of them.",
       field: { kind: "row-match" },
-    }),
-  );
-
-/** What a row becomes, by the names of its columns. */
-export const newValues = z
-  .record(
-    z.string(),
-    z.string("Write a value for the column"),
-    "Add at least one column",
-  )
-  .refine(
-    (values) => Object.keys(values).some((column) => column.trim() !== ""),
-    "Add at least one column",
-  )
-  .meta(
-    shown({
-      title: "Match the columns",
-      description:
-        "A column without a value stays empty. Google reads a value as if somebody typed it, so 500 is a number. A formula is written as plain text.",
-      field: { kind: "sheet-columns" },
     }),
   );
 
 /** One row, as every Sheets node gives it. */
 export const rowFields = {
-  /** As the spreadsheet counts: the names are in row 1. */
+  /** As the spreadsheet counts: the first row of the tab is 1. */
   rowNumber: z.number().meta(shown({ title: "Row number" })),
-  /** By column, as the spreadsheet shows them. */
+  /** By column. Numbers come without their format, such as 5000 for `₹ 5,000`. */
   row: z
     .record(z.string(), z.string())
     .meta(shown({ title: "Row", namesFrom: "seen.columns" })),
 };
-/** For a node that may find no row. The number is then null. */
-export const maybeRowFields = {
-  ...rowFields,
-  rowNumber: z
-    .number()
-    .nullable()
-    .meta(shown({ title: "Row number" })),
-};
-export const noRow = { rowNumber: null, row: {} };

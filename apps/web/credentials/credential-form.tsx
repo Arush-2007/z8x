@@ -12,9 +12,10 @@ import {
   CardHeader,
   CardTitle,
 } from "../components/ui/card";
+import { HelpLayer, showProblem } from "../editor/panel/help";
 import { useChange } from "../lib/use-change";
 import { renameCredentialAction } from "./actions";
-import { Field, KeyFields } from "./key-fields";
+import { Field, KeyFields, SaveButton } from "./key-fields";
 import { loginAddress } from "./requests";
 import type { ShownLogin } from "./shown-logins";
 import { keyTypesOf, useKeyForm } from "./use-key-form";
@@ -42,6 +43,7 @@ export function NewCredentialForm({
       description="Add a new API key or credential to your account"
       onSubmit={submit}
       isBusy={form.isSaving}
+      problem={form.problem}
       button="Create"
     >
       <KeyFields form={form} withName iconOf={(app) => icons[app]} />
@@ -68,7 +70,12 @@ export function EditCredentialForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (name.trim() === "") return setNameProblem("Name is required");
+    if (name.trim() === "") {
+      setNameProblem("Name is required");
+      // At a second try it is already there, so nothing new would open.
+      showProblem(event.currentTarget.querySelector("[data-problem]"));
+      return;
+    }
     if (isReplacing && (await form.save()) === null) return;
     rename.run(
       () => renameCredentialAction(id, name),
@@ -85,6 +92,7 @@ export function EditCredentialForm({
       description="Update your API key or credential details"
       onSubmit={submit}
       isBusy={form.isSaving || rename.isPending}
+      problem={form.problem}
       button="Update"
     >
       <Field
@@ -140,6 +148,7 @@ function FormCard({
   description,
   onSubmit,
   isBusy,
+  problem,
   button,
   children,
 }: {
@@ -147,11 +156,14 @@ function FormCard({
   description: string;
   onSubmit: (event: FormEvent) => void;
   isBusy: boolean;
+  /** What belongs to none of the fields. */
+  problem: string | null;
   button: string;
   children: ReactNode;
 }) {
   return (
     <Card className="shadow-none">
+      <HelpLayer />
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
@@ -160,9 +172,9 @@ function FormCard({
         <form onSubmit={onSubmit} noValidate className="space-y-6">
           {children}
           <div className="flex gap-4">
-            <Button type="submit" disabled={isBusy}>
+            <SaveButton type="submit" disabled={isBusy} problem={problem}>
               {button}
-            </Button>
+            </SaveButton>
             <Button type="button" variant="outline" asChild>
               <Link href="/credentials">Cancel</Link>
             </Button>

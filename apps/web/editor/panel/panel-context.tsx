@@ -8,6 +8,7 @@ import { useGivenFields } from "./picker/use-given-fields";
 import type { AccountState } from "./use-account";
 
 interface Panel {
+  neverFilled: string[];
   /** What the variable picker offers. */
   sources: PickerSource[];
   /** Why the picker shows less than it could, or null. */
@@ -19,6 +20,7 @@ interface Panel {
 }
 
 const PanelContext = createContext<Panel>({
+  neverFilled: [],
   sources: [],
   sourcesProblem: null,
   problems: new Map(),
@@ -33,12 +35,14 @@ export const useProblems = (place: string): string[] =>
 
 /** What every field of the panel shares. Reads the latest runs when it opens. */
 export function PanelProvider({
+  neverFilled,
   workflowId,
   earlierSteps,
   problems,
   account,
   children,
 }: {
+  neverFilled: string[];
   workflowId: string;
   earlierSteps: { step: WorkflowStep; node: NodeDescription }[];
   problems: Map<string | null, string[]>;
@@ -55,8 +59,8 @@ export function PanelProvider({
     [earlierSteps, given],
   );
   const panel = useMemo(
-    () => ({ sources, sourcesProblem, problems, account }),
-    [sources, sourcesProblem, problems, account],
+    () => ({ neverFilled, sources, sourcesProblem, problems, account }),
+    [neverFilled, sources, sourcesProblem, problems, account],
   );
   return <PanelContext value={panel}>{children}</PanelContext>;
 }
