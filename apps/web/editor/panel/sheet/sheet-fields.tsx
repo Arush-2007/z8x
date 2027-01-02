@@ -1,7 +1,8 @@
 "use client";
 
-import { findColumn } from "@z8x/core/columns";
+import { findColumn, notFound } from "@z8x/core/columns";
 import { FileSpreadsheetIcon, Loader2Icon, RefreshCwIcon } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import {
@@ -13,8 +14,19 @@ import {
 } from "../../../components/ui/select";
 import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
+import { showProblem } from "../help";
+import { Messages } from "../message";
 import { usePanel } from "../panel-context";
 import { useSheet } from "./sheet-context";
+
+/** Shows what is wrong as soon as it is, without a click on “Save”. */
+function useShown(problem: string | null) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problem !== null) showProblem(ref.current);
+  }, [problem]);
+  return ref;
+}
 
 /** Opens Google's own window for choosing a spreadsheet. */
 export function GoogleSheetField({
@@ -24,14 +36,16 @@ export function GoogleSheetField({
 }: FieldProps<string>) {
   const { seen, isReading, isChoosing, problem, isOtherAccount, choose } =
     useSheet();
+  const ref = useShown(problem);
   const email = usePanel().account?.chosen?.accountName;
   const name = value === "" ? "" : seen?.spreadsheet || value;
   return (
-    <div className="space-y-2">
+    <div ref={ref} className="space-y-2" data-problem={problem ?? undefined}>
       <Button
         {...control}
         type="button"
         variant="outline"
+        aria-invalid={problem !== null || control["aria-invalid"]}
         aria-label={`${setting.schema.title}: ${name || "none chosen"}`}
         disabled={isChoosing}
         onClick={choose}
@@ -50,7 +64,7 @@ export function GoogleSheetField({
         )}
       </Button>
       {problem ? (
-        <p role="alert" className="break-words text-destructive text-sm">
+        <p role="alert" className="sr-only">
           {problem}
         </p>
       ) : null}
@@ -139,8 +153,16 @@ export function SheetColumnField({
   onChange,
   control,
 }: FieldProps<string>) {
-  const columns = useSheet().seen?.columns ?? [];
-  if (columns.length === 0) {
+  const { seen, isReading, headingRow } = useSheet();
+  const id = useId();
+  const columns = seen?.columns ?? [];
+  const column = columns[findColumn(columns, value)];
+  const isMissing =
+    columns.length > 0 && value.trim() !== "" && column === undefined;
+  const problem = isMissing ? notFound(value, headingRow) : null;
+  const ref = useShown(problem);
+  const isLoading = isReading && seen !== null && seen.columns === null;
+  if (columns.length === 0 && !isLoading) {
     return (
       <Input
         {...control}
@@ -151,33 +173,43 @@ export function SheetColumnField({
       />
     );
   }
-  const column = columns[findColumn(columns, value)];
-  const isMissing = value.trim() !== "" && column === undefined;
   return (
-    <Select
-      value={isMissing ? MISSING : (column ?? "")}
-      // Radix also reports an empty value when the list changes.
-      onValueChange={(name) => name !== "" && onChange(name)}
-    >
-      <SelectTrigger
-        {...control}
-        aria-invalid={isMissing || control["aria-invalid"]}
-        className="w-full"
+    <div ref={ref} data-problem={problem ?? undefined}>
+      <Select
+        disabled={isLoading}
+        value={isMissing ? MISSING : (column ?? "")}
+        // Radix also reports an empty value when the list changes.
+        onValueChange={(name) => name !== "" && onChange(name)}
       >
-        <SelectValue placeholder={setting.schema.title} />
-      </SelectTrigger>
-      <SelectContent>
-        {isMissing ? (
-          <SelectItem value={MISSING} disabled>
-            {value} (not found)
-          </SelectItem>
-        ) : null}
-        {columns.map((name) => (
-          <SelectItem key={name} value={name}>
-            {name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <SelectTrigger
+          {...control}
+          aria-invalid={isMissing || control["aria-invalid"]}
+          aria-describedby={
+            [control["aria-describedby"], isMissing && id]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+          aria-busy={isLoading}
+          className="w-full"
+        >
+          <SelectValue
+            placeholder={isLoading ? value || "Loading…" : setting.schema.title}
+          />
+        </SelectTrigger>
+        <SelectContent>
+          {isMissing ? (
+            <SelectItem value={MISSING} disabled>
+              {value} (not found)
+            </SelectItem>
+          ) : null}
+          {columns.map((name) => (
+            <SelectItem key={name} value={name}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Messages id={id} messages={problem ? [problem] : []} />
+    </div>
   );
 }

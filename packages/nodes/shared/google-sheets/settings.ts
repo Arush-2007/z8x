@@ -1,4 +1,4 @@
-import { findColumn } from "@z8x/core/columns";
+import { findColumn, notFound } from "@z8x/core/columns";
 import { comparison } from "@z8x/core/compare";
 import { type SeenTab, shown, z } from "@z8x/core/node-format";
 
@@ -70,7 +70,7 @@ export interface Named {
  * in the panel, such as one that was renamed. Use it in `superRefine`.
  */
 export function reportMissing(
-  seen: SeenTab | undefined,
+  { seen, headingRow }: { seen?: SeenTab | undefined; headingRow: number },
   named: Named[],
   problems: Pick<z.core.$RefinementCtx, "addIssue">,
 ): void {
@@ -84,7 +84,7 @@ export function reportMissing(
       code: "custom",
       path,
       message: columns
-        ? `The tab has no column “${name}”. If it was renamed, choose the new name`
+        ? notFound(name, headingRow)
         : `The columns of the tab “${tab}” were not read. Reload the columns`,
     });
   }

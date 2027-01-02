@@ -1,5 +1,6 @@
 "use client";
 
+import { Input } from "../../../components/ui/input";
 import {
   Select,
   SelectContent,
@@ -8,42 +9,57 @@ import {
   SelectValue,
 } from "../../../components/ui/select";
 import { Switch } from "../../../components/ui/switch";
+import { Textarea } from "../../../components/ui/textarea";
+import { HelpOption } from "../help";
+import { usePanel } from "../panel-context";
 import { VariableInput, VariableTextarea } from "../picker/variable-input";
 import type { FieldProps } from "./field-props";
 import { COMMON_TIMEZONES } from "./schedule-presets";
-
-const SMALL = "h-8 w-40 font-mono text-xs md:text-xs";
 
 export const TextField = ({
   setting,
   value,
   onChange,
   control,
-  isSmall,
-}: FieldProps<string>) => (
-  <VariableInput
-    {...control}
-    placeholder={setting.field.placeholder}
-    className={isSmall ? SMALL : undefined}
-    value={value}
-    onChange={onChange}
-  />
-);
+}: FieldProps<string>) =>
+  usePanel().neverFilled?.includes(setting.name) ? (
+    <Input
+      {...control}
+      value={value}
+      placeholder={setting.field.placeholder}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ) : (
+    <VariableInput
+      {...control}
+      placeholder={setting.field.placeholder}
+      value={value}
+      onChange={onChange}
+    />
+  );
 
 export const LongTextField = ({
   setting,
   value,
   onChange,
   control,
-}: FieldProps<string>) => (
-  <VariableTextarea
-    {...control}
-    placeholder={setting.field.placeholder}
-    className="min-h-[120px]"
-    value={value}
-    onChange={onChange}
-  />
-);
+}: FieldProps<string>) =>
+  usePanel().neverFilled?.includes(setting.name) ? (
+    <Textarea
+      {...control}
+      value={value}
+      placeholder={setting.field.placeholder}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ) : (
+    <VariableTextarea
+      {...control}
+      placeholder={setting.field.placeholder}
+      className="min-h-[120px]"
+      value={value}
+      onChange={onChange}
+    />
+  );
 
 /** Not a number input, because the number may come from an earlier step. */
 export const NumberField = ({
@@ -51,17 +67,23 @@ export const NumberField = ({
   value,
   onChange,
   control,
-  isSmall,
-}: FieldProps<string>) => (
-  <VariableInput
-    {...control}
-    inputMode="decimal"
-    placeholder={setting.field.placeholder}
-    className={isSmall ? SMALL : undefined}
-    value={value}
-    onChange={onChange}
-  />
-);
+}: FieldProps<string>) =>
+  usePanel().neverFilled?.includes(setting.name) ? (
+    <Input
+      {...control}
+      value={value}
+      placeholder={setting.field.placeholder}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ) : (
+    <VariableInput
+      {...control}
+      inputMode="decimal"
+      placeholder={setting.field.placeholder}
+      value={value}
+      onChange={onChange}
+    />
+  );
 
 export const YesNoField = ({
   value,
@@ -85,9 +107,12 @@ export function ChoiceField({
       </SelectTrigger>
       <SelectContent>
         {Object.entries(names).map(([option, name]) => (
-          <SelectItem key={option} value={option}>
-            {name}
-          </SelectItem>
+          <HelpOption
+            key={option}
+            value={option}
+            name={name}
+            text={field.kind === "choice" ? field.helps?.[option] : undefined}
+          />
         ))}
       </SelectContent>
     </Select>

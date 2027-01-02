@@ -32,6 +32,8 @@ interface Sheet {
   seen: SeenTab | null;
   /** Null until they are read. The panel does not need them to open. */
   tabs: Tab[] | null;
+  /** The row that names the columns. */
+  headingRow: number;
   isReading: boolean;
   /** While Google's window is open. */
   isChoosing: boolean;
@@ -50,6 +52,7 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const SheetContext = createContext<Sheet>({
   seen: null,
   tabs: null,
+  headingRow: 1,
   isReading: false,
   isChoosing: false,
   problem: null,
@@ -245,11 +248,20 @@ function ChosenSheet({
   });
 
   const headingRow = form.values[names.headingRow];
+  /** Nobody may choose a name from the row that was read before. */
+  const forget = useRef(nothing);
+  useEffect(() => {
+    forget.current = () => {
+      const { seen } = now();
+      if (seen) write({}, { ...seen, columns: null });
+    };
+  });
   const lastHeadingRow = useRef(headingRow);
   // Another row names the columns, so those that were seen are old.
   useEffect(() => {
     if (lastHeadingRow.current === headingRow) return;
     lastHeadingRow.current = headingRow;
+    forget.current();
     reload.current(TYPING_MS);
   }, [headingRow]);
 
@@ -270,6 +282,7 @@ function ChosenSheet({
   const sheet: Sheet = {
     seen,
     tabs,
+    headingRow: Number(headingRow),
     isReading: doing !== null,
     isChoosing: doing === "choosing",
     problem,

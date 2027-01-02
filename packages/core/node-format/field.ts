@@ -10,7 +10,12 @@ export type Field = FieldKind & {
   placeholder?: string;
   showWhen?: ShowWhen;
   /**
-   * A heading that starts folded, such as “Restraints”. Settings with the same
+   * More help text for some values of another setting beside it, such as how to
+   * write a date once the person compares with one.
+   */
+  helpWhen?: { setting: string; texts: Record<string, string> };
+  /**
+   * A heading that starts folded, such as “Options”. Settings with the same
    * heading are shown together, in the place of the first one.
    */
   group?: string;
@@ -50,6 +55,7 @@ type FieldKind =
       kind: "choice";
       /** What people read for each option, in the order they are listed. */
       names: Record<string, string>;
+      helps?: Record<string, string>;
     }
   | {
       /**
@@ -113,7 +119,7 @@ export interface ShowWhen {
 /** What `.meta()` holds for a setting, or for a field of the output. */
 export type Shown = {
   title: string;
-  /** The help text below it. */
+  /** Its help text, which shows in a small box beside it. */
   description?: string;
   /** Every setting has one. A field of the output has none. */
   field?: Field;

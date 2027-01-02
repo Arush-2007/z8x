@@ -6,6 +6,12 @@ Each published workflow is a version that never changes. Each run is a row in Po
 
 Built by Arav Jain, with help from Claude.
 
+## Edit a step
+
+Open a step and use the pencil to rename it. Choose **+ Field** or type `@<` to search earlier steps. The purple chips show the step and field names. Copying a chip gives its reference as text. A red chip means the step or field could not be found. Code has **Insert a field** for the same, and a formula has the key with the braces.
+
+**Options** opens extra settings. The three dots beside a comparison open its options. **Escape** closes the innermost panel first. **Save** applies the whole step, including its options. **Cancel** lets you discard changes.
+
 ## Start it on a new computer
 
 **On Windows, first:** Docker needs WSL 2. Right-click Command Prompt or PowerShell, choose "Run as administrator", type `wsl --install`, and restart the computer.

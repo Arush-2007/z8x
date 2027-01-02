@@ -7,8 +7,6 @@ import { Textarea } from "../../../components/ui/textarea";
 import { cn } from "../../../lib/utils";
 import { newRow, type Row, type Setting } from "../form";
 import { caretIn, writeAndFocus } from "../insert";
-import { Messages } from "../message";
-import { useProblems } from "../panel-context";
 import { written } from "../picker/picker-sources";
 import { useVariableField } from "../picker/use-variable-field";
 import { VariablePicker } from "../picker/variable-picker";
@@ -73,7 +71,12 @@ function Values({ setting, value, values }: ProgramProps) {
 
 export function CodeField(props: ProgramProps) {
   const { setting, value, control, onChange } = props;
-  const field = useVariableField<HTMLTextAreaElement>({ value, onChange });
+  const field = useVariableField<HTMLTextAreaElement>({
+    value,
+    onChange,
+    // In a narrow window the list lies over the code.
+    opensOnFocus: false,
+  });
   return (
     <div className="min-w-0 space-y-4">
       <div ref={field.fieldRef} className="min-w-0">
@@ -92,6 +95,8 @@ export function CodeField(props: ProgramProps) {
         <VariablePicker
           {...field.picker}
           onPick={(path) => pickInto(field, props, path)}
+          buttonClassName="add-button"
+          buttonText="Insert a field"
         />
       </div>
       <Values {...props} />
@@ -127,8 +132,7 @@ const NUMBER_KEYS = [
 ] as const;
 
 export function FormulaField(props: ProgramProps) {
-  const { setting, value, control, onChange, place } = props;
-  const messages = useProblems(place);
+  const { setting, value, control, onChange } = props;
   const field = useVariableField<HTMLInputElement>({
     value,
     onChange,
@@ -161,15 +165,11 @@ export function FormulaField(props: ProgramProps) {
       </div>
 
       <div className="min-h-10 overflow-hidden rounded-md bg-muted/50 px-3 py-2">
-        {messages.length > 0 ? (
-          <Messages id={control["aria-describedby"]} messages={messages} />
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            {value.trim() === ""
-              ? "Nothing to calculate yet."
-              : "Calculated when the workflow runs."}
-          </p>
-        )}
+        <p className="text-muted-foreground text-sm">
+          {value.trim() === ""
+            ? "Nothing to calculate yet."
+            : "Calculated when the workflow runs."}
+        </p>
       </div>
 
       <div className="grid min-w-0 grid-cols-5 gap-2">

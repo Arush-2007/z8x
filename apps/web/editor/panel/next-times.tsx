@@ -38,10 +38,7 @@ export function NextRuns({
   }, [cron, timeZone]);
 
   return (
-    <div
-      aria-live="polite"
-      className="rounded-md border bg-muted/40 p-3 text-sm"
-    >
+    <div aria-live="polite" className="text-sm">
       {cron === "" ? (
         <span className="text-muted-foreground">Enter a schedule above.</span>
       ) : answer === null ? (

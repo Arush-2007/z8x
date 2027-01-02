@@ -13,6 +13,4 @@ export interface FieldProps<Value extends FormValue = FormValue> {
     "aria-invalid": boolean;
     "aria-describedby": string | undefined;
   };
-  /** Inside a folded group, where everything is smaller. */
-  isSmall: boolean;
 }

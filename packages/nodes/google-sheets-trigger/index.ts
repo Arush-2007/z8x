@@ -84,13 +84,13 @@ const input = z
         }),
       ),
   })
-  .superRefine(({ seen, on, columns }, problems) => {
+  .superRefine(({ seen, headingRow, on, columns }, problems) => {
     if (on === "added" || on === "deleted") return;
     const named = columns.map((name, index) => ({
       name,
       path: ["columns", index],
     }));
-    reportMissing(seen, named, problems);
+    reportMissing({ seen, headingRow }, named, problems);
   })
   .describe(
     "Looks at the tab every few minutes, and starts with every row that is new, changed or deleted since, as you choose. Rows that are there now do not start the workflow. The heading row of the tab must name the columns.",

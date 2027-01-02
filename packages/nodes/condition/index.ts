@@ -1,7 +1,7 @@
-import { COMPARE_TO_HELP, comparison, matches } from "@z8x/core/compare";
+import { comparison, matches } from "@z8x/core/compare";
 import { defineNode, NodeError, shown, z } from "@z8x/core/node-format";
 
-const { value, compareTo } = comparison.shape;
+const { value } = comparison.shape;
 
 /** Sorts the items of a list into two branches. */
 export default defineNode({
@@ -13,10 +13,7 @@ export default defineNode({
   input: comparison
     .extend({
       value: value.describe(
-        "The value to test. Type a fixed value, or insert a reference to a previous node with the { } button.",
-      ),
-      compareTo: compareTo.describe(
-        `Type a fixed value, or insert a reference to a previous node with the { } button. Compared as string unless both sides are valid numbers for greater/less than. ${COMPARE_TO_HELP}`,
+        "The value to test. Type a fixed value, or insert a reference to a previous node with the button “+ Field”.",
       ),
     })
     .describe(

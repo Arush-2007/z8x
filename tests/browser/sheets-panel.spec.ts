@@ -11,6 +11,7 @@ import {
   addPublished,
   aStep,
   choose,
+  expectText,
   openPage,
   openPanel,
   pickerOf,
@@ -29,6 +30,8 @@ const seen = {
 };
 const chosen = { spreadsheetId: LEADS, sheetId: "0", seen };
 const finding = aStep("read", "google-sheets", { action: "find", ...chosen });
+
+const RED = "oklch(0.6368 0.2078 25.3313)";
 
 const inPicker = (page: Page) =>
   page.frameLocator('iframe[title="Google Picker"]');
@@ -110,16 +113,19 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   await match.getByLabel("Status").fill("New");
   await match.getByRole("button", { name: "Auto-map by name" }).click();
   // The columns of an earlier step are known before anything has run.
-  await expect(match.getByLabel("Name", { exact: true })).toHaveValue(
+  await expectText(
+    match.getByLabel("Name", { exact: true }),
     "@<GOOGLE_SHEETS_1.row.Name>@",
   );
-  await expect(match.getByLabel("Status")).toHaveValue("New");
-  await match.getByLabel("Phone no.").fill("");
-  await match.getByLabel("Phone no.").pressSequentially("@<google_sheets_1");
+  await expectText(match.getByLabel("Status"), "New");
+  await match.getByRole("textbox", { name: "Phone no." }).fill("");
+  await match
+    .getByRole("textbox", { name: "Phone no." })
+    .pressSequentially("@<google_sheets_1");
   await expect(
-    pickerOf(page).getByText("@<GOOGLE_SHEETS_1.row.Phone no.>@"),
+    pickerOf(page).getByTitle("@<GOOGLE_SHEETS_1.row.Phone no.>@"),
   ).toBeVisible();
-  await match.getByLabel("Phone no.").fill("");
+  await match.getByRole("textbox", { name: "Phone no." }).fill("");
   await match.getByRole("button", { name: "Done" }).click();
   await expect(panel.getByText("2 of 3 mapped")).toBeVisible();
   await save(panel);
@@ -189,7 +195,7 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   ).toBeVisible();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
-    panel.getByText("The tab has no column “Status”."),
+    panel.getByText("Column “Status” not found in row 1").first(),
   ).toBeVisible();
   await panel.getByRole("button", { name: /configure columns/ }).click();
   await match.getByRole("button", { name: "Remove Name" }).click();
@@ -230,6 +236,73 @@ test("the columns come from the row that is said to name them", async ({
     headingRow: 3,
     seen: { columns: ["No.", "Phone no.", "City", "Status"] },
   });
+});
+
+test("another heading row says at once which chosen columns it does not have", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("wrong-heading");
+  const google = await setUp(
+    page,
+    aStep("find", "google-sheets", {
+      action: "find",
+      ...chosen,
+      findConditions: [
+        { column: "Status", operator: "equals", compareTo: "New" },
+      ],
+    }),
+  );
+  const leads = google.files[LEADS]?.tabs[0];
+  if (!leads) throw new Error("No tab");
+  // Below the names stands a row like every other.
+  leads.above = [leads.names];
+  leads.names = ["Asha", "98", "New"];
+  const panel = await openPanel(page, "GOOGLE_SHEETS_1");
+  const column = panel.getByRole("combobox", { name: "Column" });
+  await expect(column).toHaveText("Status");
+  await expect(column).toBeEnabled();
+
+  let answer = () => {};
+  const isHeld = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route("**/api/tables", async (route) => {
+    await isHeld;
+    await route.fallback();
+  });
+  const row = panel.getByRole("textbox", { name: "Heading row" });
+  await row.fill("2");
+  // Until the new names are there, nobody can choose one of the old.
+  await expect(column).toBeDisabled();
+  await expect(column).toHaveText("Status");
+  const popUp = page.getByRole("alert");
+  await expect(popUp).toBeHidden();
+
+  answer();
+  await expect(popUp).toHaveText("Column “Status” not found in row 2");
+  await expect(column).toHaveText("Status (not found)");
+  await expect(column).toHaveAccessibleDescription(
+    "Column “Status” not found in row 2",
+  );
+  await expect(column).toHaveCSS("border-top-color", RED);
+  const field = await column.boundingBox();
+  const box = await popUp.boundingBox();
+  if (!field || !box) throw new Error("Nothing to see");
+  expect(Math.abs(box.y - field.y - field.height)).toBeLessThan(12);
+
+  // It goes when the person goes on, and comes back at the field.
+  await panel.getByRole("heading", { name: "Google Sheets" }).click();
+  const shown = page.locator('[data-slot="problem-box"]');
+  await expect(shown).toBeHidden();
+  await column.hover();
+  await expect(shown).toHaveText("Column “Status” not found in row 2");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(popUp).toBeVisible();
+
+  await row.fill("1");
+  await expect(column).toHaveText("Status");
+  await expect(shown).toBeHidden();
+  await save(panel);
 });
 
 test("each action has settings of its own, and only those are saved", async ({
@@ -311,7 +384,7 @@ test("a renamed column is missing, keeps its value, and changes no other step", 
   await expect(column).toHaveText("phone no. (not found)");
   await panel.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
-    panel.getByText("The tab has no column “phone no.”."),
+    panel.getByText("Column “phone no.” not found in row 1").first(),
   ).toBeVisible();
   await choose(panel, "Column", "Mobile");
   await panel.getByRole("button", { name: /configure columns/ }).click();
@@ -396,7 +469,7 @@ test("a column that is gone is reported, and so is a tab", async ({
   await expect(panel.getByText("Not in the tab: “Status”")).toBeVisible();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
-    panel.getByText("The tab has no column “phone no.”."),
+    panel.getByText("Column “phone no.” not found in row 1").first(),
   ).toBeVisible();
 
   leads.names = ["Name", "State", "Mobile"];
@@ -716,7 +789,9 @@ test("saving waits for the look at the tab that opening the panel began", async 
   page.on("request", (request) => {
     if (request.url().includes("/api/settings-check")) checks++;
   });
-  const missing = page.getByText("The tab has no column “Status”.");
+  const missing = page
+    .getByRole("alert")
+    .filter({ hasText: "Column “Status” not found in row 1" });
 
   const letGo = await holdNextRead(page);
   const asked = page.waitForRequest("**/api/tables");
