@@ -21,13 +21,10 @@ export const SHAPE_LEFT = MIDDLE - 34;
 /** A step with three or more ways out is a list, with a row for each. */
 export const LIST_WIDTH = 160;
 export const LIST_HEAD = 58;
+/** The least from one way out of a list to the next. */
 export const LIST_ROW = 36;
 /** The same space on the right as on the left. */
 export const LIST_BOX_WIDTH = SHAPE_LEFT + LIST_WIDTH + SHAPE_LEFT;
-
-/** How far below `MIDDLE` a row of a list has its way out. */
-export const rowOffset = (row: number) =>
-  SHAPE_TOP + LIST_HEAD + (row + 0.5) * LIST_ROW - MIDDLE;
 
 /**
  * The widest that a step's name may be. The name is drawn outside the box, so
@@ -40,6 +37,10 @@ export const STEP_PITCH = NODE_LABEL_MAX_WIDTH + 60;
 
 /** From one row to the next: the box, its name and its kind, and space. */
 export const ROW_PITCH = NODE_SIZE + 52 + 28;
+/** The same for a step whose texts are known. They still fit when they grow. */
+export const CLOSE_PITCH = 140;
+/** Beside a list, where a short name has room to stay in one line. */
+export const LIST_PITCH = 110;
 
 /** React Flow's own limit of 0.5 would never show a large workflow as a whole. */
 export const MIN_ZOOM = 0.1;

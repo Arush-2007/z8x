@@ -133,9 +133,7 @@ export function useNewSteps() {
         );
         // In a fork, the other way may go straight on.
         const offset =
-          shapeOf(ways) === "fork"
-            ? index * ROW_PITCH
-            : wayOffset(ways.length, index);
+          shapeOf(ways) === "fork" ? index * ROW_PITCH : wayOffset(ways, index);
         added(addAfter(shown(), { id, branch, offset }, node), node);
       },
 

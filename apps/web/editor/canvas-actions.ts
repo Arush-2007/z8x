@@ -75,6 +75,7 @@ export function useCanvasActions() {
         shown().edges.flatMap(({ source, sourceHandle }) =>
           source === id ? [sourceHandle] : [],
         ),
+        data.rows,
       );
     return {
       undo: () => step("undo"),

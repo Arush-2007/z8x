@@ -5,25 +5,25 @@ import {
   type NodeProps,
   Position,
   useNodeConnections,
+  useStore,
   useStoreApi,
   useUpdateNodeInternals,
 } from "@xyflow/react";
 import { PlusIcon, TriangleAlertIcon, ZapIcon } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
-import { useEditor } from "./editor-context";
 import {
-  LIST_HEAD,
-  LIST_ROW,
-  MIDDLE,
-  SHAPE_LEFT,
-  SHAPE_TOP,
-  WAY_OUT,
-} from "./lib/canvas-metrics";
+  memo,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { useEditor } from "./editor-context";
+import { MIDDLE, SHAPE_LEFT, SHAPE_TOP, WAY_OUT } from "./lib/canvas-metrics";
 import type { StepNode } from "./lib/draft";
 import { kindOf } from "./lib/kind";
-import { shownName } from "./lib/shown-name";
+import { shownName, WIDE_NAME } from "./lib/shown-name";
 import { useValue } from "./lib/value";
-import { shapeOf, type Way, wayOffset, waysOf } from "./lib/ways";
+import { listHeight, shapeOf, type Way, wayOffset, waysOf } from "./lib/ways";
 import { SelectedBadge, StatusBadge } from "./status-badge";
 import { StepIcon } from "./step-icon";
 import { ListShape, StepShape } from "./step-shape";
@@ -60,9 +60,7 @@ export const StepNodeView = memo(
           data-colour={node?.iconColour}
           className="step"
           style={
-            isList
-              ? { height: SHAPE_TOP * 2 + LIST_HEAD + ways.length * LIST_ROW }
-              : undefined
+            isList ? { height: SHAPE_TOP * 2 + listHeight(ways) } : undefined
           }
           onDoubleClick={() => openStep.set(id)}
         >
@@ -70,20 +68,29 @@ export const StepNodeView = memo(
             <>
               <ListShape
                 isStart={isStart}
+                height={listHeight(ways)}
                 colours={ways.map(({ colour }) => colour).join()}
+                downs={ways.map(({ down }) => down).join()}
               />
-              <div className="step-head-row" title={name}>
-                <StepIcon node={data} className="step-icon" />
-                <div>
-                  <p className="step-name">{name}</p>
-                  <p className="step-kind">{kind}</p>
+              <ListTexts>
+                <div className="step-head-row" title={name}>
+                  <StepIcon node={data} className="step-icon" />
+                  <div>
+                    <p className="step-name">{name}</p>
+                    <p className="step-kind">{kind}</p>
+                  </div>
                 </div>
-              </div>
-              {ways.map((way) => (
-                <p key={way.id} className="step-way-row" title={way.name}>
-                  {way.name}
-                </p>
-              ))}
+                {ways.map((way) => (
+                  <p
+                    key={way.id}
+                    className="step-way-row"
+                    title={way.name}
+                    style={{ top: SHAPE_TOP + way.down }}
+                  >
+                    {way.name}
+                  </p>
+                ))}
+              </ListTexts>
             </>
           ) : (
             <>
@@ -120,12 +127,12 @@ export const StepNodeView = memo(
               way={way}
               isList={isList}
               isOpen={!lines.has(way.id)}
-              top={MIDDLE + wayOffset(ways.length, index)}
+              top={MIDDLE + wayOffset(ways, index)}
               isLower={shape === "fork" && index === 1}
             />
           ))}
         </div>
-        {!isList && <StepText name={name} kind={kind} />}
+        {!isList && <StepText id={id} name={name} kind={kind} />}
       </>
     );
   },
@@ -142,10 +149,10 @@ function useWays({ id, data }: Shown) {
   const lines = new Set(
     connections.map(({ sourceHandle }) => sourceHandle ?? null),
   );
-  const ways = waysOf(branches, lines);
+  const ways = waysOf(branches, lines, data.rows);
 
   // React Flow measures the points only when a step is first drawn.
-  const key = JSON.stringify(ways.map((way) => way.id));
+  const key = JSON.stringify(ways.map(({ id, down }) => [id, down]));
   const measured = useRef(key);
   const measure = useUpdateNodeInternals();
   useEffect(() => {
@@ -227,35 +234,73 @@ function WayOut({
 const SMALLEST = 10 / 13;
 /** With more, hardly a word would fit in a line. */
 const MOST = 1.8;
-/** At 100%. Names that grow become longer than wide, so that they never touch. */
-const WIDEST = 130;
+/** In a list, more would not fit in a row. */
+const MOST_IN_LIST = 1.6;
 
 /**
- * The name does not get too small to read when the canvas is made smaller. It is
- * changed without a redraw, and by itself: a variable on the canvas would make the
- * browser style everything again.
+ * Texts do not get too small to read when the canvas is made smaller. They are
+ * changed without a redraw, and each by itself: a variable on the canvas would make
+ * the browser style everything again. `resize` must stay the same function.
  */
-function StepText({ name, kind }: { name: string; kind: string }) {
+function useTextScale(
+  most: number,
+  resize: (style: CSSStyleDeclaration, scale: number) => void,
+) {
   const element = useRef<HTMLDivElement>(null);
   const store = useStoreApi();
   useLayoutEffect(() => {
     let last = 1;
-    const resize = () => {
+    const follow = () => {
       const wanted = SMALLEST / store.getState().transform[2];
-      const scale = Math.min(MOST, Math.max(1, Math.ceil(wanted * 20) / 20));
+      const scale = Math.min(most, Math.max(1, Math.ceil(wanted * 20) / 20));
       const style = element.current?.style;
       if (scale === last || !style) return;
       last = scale;
-      style.transform = `translateX(-50%) scale(${scale})`;
-      // In larger steps, because the browser has to break the lines again.
-      const width = WIDEST / (Math.floor(scale * 8) / 8);
-      style.maxWidth = scale > 1 ? `${width}px` : "";
+      resize(style, scale);
     };
-    resize();
-    return store.subscribe(resize);
-  }, [store]);
+    follow();
+    return store.subscribe(follow);
+  }, [store, most, resize]);
+  return element;
+}
+
+const resizeList = (style: CSSStyleDeclaration, scale: number) =>
+  style.setProperty("--text-scale", `${scale}`);
+
+function ListTexts({ children }: { children: ReactNode }) {
+  return <div ref={useTextScale(MOST_IN_LIST, resizeList)}>{children}</div>;
+}
+
+function resizeName(style: CSSStyleDeclaration, scale: number) {
+  style.transform = `translateX(-50%) scale(${scale})`;
+  // In larger steps, because the browser has to break the lines again.
+  const width = WIDE_NAME / (Math.floor(scale * 8) / 8);
+  style.setProperty("--name-width", scale > 1 ? `${width}px` : "");
+}
+
+function StepText({
+  id,
+  name,
+  kind,
+}: {
+  id: string;
+  name: string;
+  kind: string;
+}) {
+  const isBesideList = useStore(({ connectionLookup, nodeLookup }) => {
+    for (const { source } of connectionLookup.get(`${id}-target`)?.values() ??
+      []) {
+      if (nodeLookup.get(source)?.data.rows) return true;
+    }
+    return false;
+  });
+  const element = useTextScale(MOST, resizeName);
   return (
-    <div ref={element} className="step-text">
+    <div
+      ref={element}
+      className="step-text"
+      data-wide={isBesideList || undefined}
+    >
       <p className="step-name" title={name}>
         {name}
       </p>

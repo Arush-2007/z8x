@@ -230,3 +230,95 @@ test("several steps are copied with the lines between them, and deleted", async 
   await expect(lines(page)).toHaveCount(2);
   await expect(step(page, "First")).toBeVisible();
 });
+
+test("a Switch gets as high as its steps, so that its lines are straight", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("stretched");
+  const cities = ["Mumbai", "Delhi", "Pune", "Chennai"];
+  const draft = placed(
+    draftOf(
+      [
+        MANUAL,
+        [
+          "s",
+          "switch",
+          "City",
+          {
+            cases: cities.map((name) => ({
+              id: name,
+              name,
+              value: "a",
+              operator: "equals",
+              compareTo: name,
+            })),
+          },
+        ],
+        ...cities.map((name) => format(name, `${name}_team`)),
+      ],
+      ["m > s", ...cities.map((name) => `s:${name} > ${name}`)],
+    ),
+    {
+      m: [0, 0],
+      s: [200, 0],
+      Mumbai: [600, -200],
+      Delhi: [600, -40],
+      Pune: [600, 120],
+      Chennai: [600, 280],
+    },
+  );
+  const { path, workflowId } = await addWorkflow(database, "stretched", draft);
+  await page.goto(path);
+
+  /** By how much each line goes up or down. */
+  const bends = () =>
+    lines(page)
+      .locator(".line-target")
+      .evaluateAll((paths: DrawnPath[]) =>
+        paths.map((path) =>
+          Math.round(
+            path.getPointAtLength(path.getTotalLength()).y -
+              path.getPointAtLength(0).y,
+          ),
+        ),
+      );
+  const layout = async () => (await draftIn(database, workflowId)).layout;
+  /** Without the zoom. */
+  const height = () =>
+    box(page, "City").evaluate((list: { offsetHeight: number }) => {
+      return list.offsetHeight;
+    });
+
+  // It opens as it was saved.
+  await expect(box(page, "City")).toBeVisible();
+  const before = await height();
+  expect((await bends()).filter((bend) => bend !== 0)).toHaveLength(4);
+
+  await page.getByRole("button", { name: "Tidy workflow" }).click();
+  await expect.poll(bends).toEqual([0, 0, 0, 0, 0]);
+  const stretched = await height();
+  expect(stretched).toBeGreaterThan(before + 250);
+  await expect.poll(async () => (await layout())?.s?.rows).toBeDefined();
+
+  // A step that is moved by hand bends only its own line.
+  await page.reload();
+  await expect.poll(bends).toEqual([0, 0, 0, 0, 0]);
+  await box(page, "Chennai_team").hover();
+  const area = await box(page, "Chennai_team").boundingBox();
+  if (!area) throw new Error("The step is not on the canvas");
+  await page.mouse.down();
+  await page.mouse.move(area.x + 60, area.y + 90, { steps: 10 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await bends()).filter((bend) => bend !== 0))
+    .toHaveLength(1);
+  expect(await height()).toBe(stretched);
+
+  await page.getByRole("button", { name: "Tidy workflow" }).click();
+  await expect.poll(bends).toEqual([0, 0, 0, 0, 0]);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect.poll(bends).toEqual([0, 0, 0, 0, 0]);
+  expect(await height()).toBe(stretched);
+});

@@ -1,8 +1,12 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { WorkflowDraft, WorkflowStep } from "@z8x/core/contracts";
+import type { Rows } from "./ways";
 
 /** What a step holds on the canvas. Its id and its place belong to React Flow. */
-export type StepData = Omit<WorkflowStep, "id">;
+export type StepData = Omit<WorkflowStep, "id"> & {
+  /** Of a list that “Tidy workflow” has stretched. It is saved with the place. */
+  rows?: Rows;
+};
 export type StepNode = Node<StepData, "step">;
 
 /** The parts of a draft that the canvas does not show. */
@@ -37,13 +41,17 @@ export function toDraft(
     lines: [...lines.values()],
     runName,
     layout: Object.fromEntries(
-      nodes.map(({ id, position: { x, y } }) => [id, { x, y }]),
+      nodes.map(({ id, position: { x, y }, data: { rows } }) => [
+        id,
+        rows ? { x, y, rows } : { x, y },
+      ]),
     ),
   };
 }
 
 /** `withPlaces` has given every step a place before. */
 const NOWHERE = { x: 0, y: 0 };
+type Place = NonNullable<WorkflowDraft["layout"]>[string];
 
 /**
  * A draft as steps and lines for the canvas. What is already there and did not
@@ -55,8 +63,10 @@ export function fromDraft(
 ): { nodes: StepNode[]; edges: Edge[] } {
   const { layout = {} } = draft;
   const shownNodes = new Map(shown.nodes.map((node) => [node.id, node]));
-  const nodes = draft.steps.map(({ id, ...data }): StepNode => {
-    const position = (Object.hasOwn(layout, id) && layout[id]) || NOWHERE;
+  const nodes = draft.steps.map(({ id, ...step }): StepNode => {
+    const { rows, ...position }: Place =
+      (Object.hasOwn(layout, id) && layout[id]) || NOWHERE;
+    const data: StepData = rows ? { ...step, rows } : step;
     const node = shownNodes.get(id);
     if (!node) return { id, type: "step", position, data };
     const isPlaced =
@@ -111,7 +121,8 @@ const isSameStep = (a: StepData, b: StepData) =>
   a.type === b.type &&
   a.version === b.version &&
   a.connectionId === b.connectionId &&
-  a.settings === b.settings;
+  a.settings === b.settings &&
+  JSON.stringify(a.rows) === JSON.stringify(b.rows);
 
 /**
  * Whether two states of React Flow show the same draft. It compares objects and

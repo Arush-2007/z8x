@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { shapeOf, wayOffset, waysOf } from "./ways";
+import { listHeight, shapeOf, wayOffset, waysOf } from "./ways";
 
 const branch = (id: string) => ({ id, name: id.toUpperCase() });
 
 describe("waysOf", () => {
   it("gives a step without branches one way that has no name", () => {
-    expect(waysOf([], [null])).toEqual([{ id: null, name: "", colour: null }]);
+    expect(waysOf([], [null])).toEqual([
+      { id: null, name: "", colour: null, down: 0 },
+    ]);
   });
 
   it("shows no name when there is only one way", () => {
@@ -38,7 +40,31 @@ it("draws a step by how many ways out it has", () => {
 });
 
 it("places the ways of a list below each other, and those of a fork around the middle", () => {
-  expect(wayOffset(1, 0)).toBe(0);
-  expect(wayOffset(2, 0)).toBe(-wayOffset(2, 1));
-  expect(wayOffset(5, 4) - wayOffset(5, 3)).toBe(36);
+  const ways = (ids: string) => waysOf([...ids].map(branch));
+  expect(wayOffset(ways("a"), 0)).toBe(0);
+  expect(wayOffset(ways("ab"), 0)).toBe(-wayOffset(ways("ab"), 1));
+  expect(wayOffset(ways("abcde"), 4) - wayOffset(ways("abcde"), 3)).toBe(36);
+});
+
+describe("a stretched list", () => {
+  const downs = (ids: string, rows: Record<string, number>) =>
+    waysOf([...ids].map(branch), [], rows).map(({ down }) => down);
+
+  it("has its rows where they were saved", () => {
+    expect(downs("abc", { a: 113, b: 223, c: 333 })).toEqual([113, 223, 333]);
+  });
+
+  it("puts a new row right below the one above, and moves the next ones", () => {
+    expect(downs("anbc", { a: 113, b: 130, c: 400 })).toEqual([
+      113, 149, 185, 400,
+    ]);
+  });
+
+  it("ends below its last row, as far as that one is from the one above", () => {
+    const height = (rows?: Record<string, number>) =>
+      listHeight(waysOf([..."abc"].map(branch), [], rows));
+    expect(height()).toBe(58 + 3 * 36);
+    expect(height({ a: 113, b: 223, c: 333 })).toBe(333 + 55);
+    expect(height({ a: 113, b: 223, c: 900 })).toBe(900 + 55);
+  });
 });

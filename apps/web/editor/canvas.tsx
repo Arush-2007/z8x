@@ -156,7 +156,7 @@ export function Canvas({
 }
 
 /** With less, the names of steps begin to touch, so their kinds are hidden. */
-const FAR = 0.6;
+const FAR = 0.65;
 
 /** Marks the canvas while it is small. Only crossing the limit changes anything. */
 function useFarAway(canvas: RefObject<HTMLDivElement | null>) {

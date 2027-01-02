@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { LIST_HEAD, LIST_ROW, LIST_WIDTH } from "./lib/canvas-metrics";
+import { LIST_HEAD, LIST_WIDTH } from "./lib/canvas-metrics";
 
 /** The outlines of a step, with its middle at 0. */
 
@@ -48,14 +48,19 @@ export const StepShape = memo(function StepShape({
 /** A step with a row for each way out. Its top left corner is at 0. */
 export const ListShape = memo(function ListShape({
   isStart,
+  height,
   colours,
+  downs,
 }: {
   isStart: boolean;
-  /** One for each row. */
+  height: number;
+  /** One for each row. Texts, so that an equal list is not drawn again. */
   colours: string;
+  /** How far below the top each row has its way out. */
+  downs: string;
 }) {
-  const rows = colours.split(",");
-  const height = LIST_HEAD + rows.length * LIST_ROW;
+  const ways = colours.split(",");
+  const rows = downs.split(",").map(Number);
   return (
     <svg
       className="step-list-shape"
@@ -72,24 +77,23 @@ export const ListShape = memo(function ListShape({
       <path
         className="step-rules"
         d={rows
-          .map((_, row) => `M9 ${LIST_HEAD + row * LIST_ROW}H${LIST_WIDTH - 9}`)
+          .map((down, row) =>
+            row === 0 ? LIST_HEAD : ((rows[row - 1] ?? 0) + down) / 2,
+          )
+          .map((y) => `M9 ${y}H${LIST_WIDTH - 9}`)
           .join("")}
       />
       {!isStart && (
         <path className="step-in" d="M0 19.5C6.5 25 6.5 33 0 38.5" />
       )}
-      {rows.map((way, row) => {
-        const y = LIST_HEAD + (row + 0.5) * LIST_ROW;
-        return (
-          <path
-            // biome-ignore lint/suspicious/noArrayIndexKey: a row is its place
-            key={row}
-            className="step-out"
-            data-way={way}
-            d={`M${LIST_WIDTH} ${y - 9.5}C${LIST_WIDTH + 6.5} ${y - 4} ${LIST_WIDTH + 6.5} ${y + 4} ${LIST_WIDTH} ${y + 9.5}`}
-          />
-        );
-      })}
+      {rows.map((y, row) => (
+        <path
+          key={y}
+          className="step-out"
+          data-way={ways[row]}
+          d={`M${LIST_WIDTH} ${y - 9.5}C${LIST_WIDTH + 6.5} ${y - 4} ${LIST_WIDTH + 6.5} ${y + 4} ${LIST_WIDTH} ${y + 9.5}`}
+        />
+      ))}
     </svg>
   );
 });

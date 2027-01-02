@@ -26,6 +26,8 @@ export interface Placed {
 export interface Room {
   left: number;
   right: number;
+  /** From its row to the next one, if that may be closer than usual. */
+  pitch?: number;
 }
 
 export interface Join {
@@ -62,7 +64,7 @@ const REFINEMENT_PASSES = 4;
 
 /** Tidy places are multiples of this. Steps moved by hand can be anywhere. */
 const GRID = 10;
-const snap = (value: number) => Math.round(value / GRID) * GRID;
+export const snap = (value: number) => Math.round(value / GRID) * GRID;
 
 const mean = (values: number[]) =>
   values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -237,7 +239,8 @@ function placeColumn(
   { sizes, held }: Graph,
 ) {
   const rowOf = (id: string | undefined) =>
-    ROW_PITCH + (sizes.get(id ?? "") ?? USUAL).extraHeight;
+    (sizes.get(id ?? "")?.pitch ?? ROW_PITCH) +
+    (sizes.get(id ?? "") ?? USUAL).extraHeight;
   const wanted = order.map((id) => ideal.get(id) ?? y.get(id) ?? 0);
   const placed: number[] = [];
   for (const [index, target] of wanted.entries()) {
@@ -310,7 +313,7 @@ function layoutComponent(
   let x = 0;
   for (const depth of depths) {
     columns.set(depth, x);
-    const most = (at: number, side: keyof Room) =>
+    const most = (at: number, side: "left" | "right") =>
       Math.max(
         MIDDLE,
         ...(byLayer.get(at) ?? []).map(

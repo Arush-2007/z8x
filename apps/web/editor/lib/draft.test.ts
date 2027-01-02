@@ -40,6 +40,21 @@ describe("toDraft and fromDraft", () => {
     expect(workflowDraft.parse(roundTrip(draft))).toEqual(draft);
   });
 
+  it("keep how far a list is stretched, and notice when that changes", () => {
+    const stretch = (x: number): WorkflowDraft => ({
+      ...draft,
+      layout: { ...draft.layout, a: { x: 0, y: 0, rows: { x, y: 300 } } },
+    });
+    expect(workflowDraft.parse(roundTrip(stretch(113)))).toEqual(stretch(113));
+
+    const shown = fromDraft(stretch(113));
+    expect(fromDraft(stretch(113), shown).nodes[1]).toBe(shown.nodes[1]);
+    const other = fromDraft(stretch(120), shown);
+    expect(other.nodes[1]?.data.rows).toEqual({ x: 120, y: 300 });
+    expect(isSameCanvas(shown, other)).toBe(false);
+    expect(isSameWork(stretch(113), draft)).toBe(true);
+  });
+
   it("drop a line that is drawn twice", () => {
     const [first] = draft.lines;
     if (!first) throw new Error();

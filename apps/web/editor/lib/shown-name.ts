@@ -16,6 +16,14 @@ export function widthOf(text: string, size: number): number {
   return letters * size;
 }
 
+export const widthOfName = (name: string) => widthOf(shownName(name), 13);
+
 /** Half of the width that a step's name takes below it. */
 export const halfNameOf = (name: string) =>
-  Math.min(widthOf(shownName(name), 13), NODE_LABEL_MAX_WIDTH) / 2;
+  Math.min(widthOfName(name), NODE_LABEL_MAX_WIDTH) / 2;
+
+/**
+ * At 100%. Names that grow become longer than wide, so that they never touch. Only
+ * beside a stretched list they stay as wide as this.
+ */
+export const WIDE_NAME = 130;

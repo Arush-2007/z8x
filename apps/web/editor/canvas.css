@@ -374,15 +374,23 @@
 .step-head-row > div {
   min-width: 0;
 }
+.step-head-row .step-name {
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: calc(16px * var(--text-scale, 1));
+}
+.step-head-row .step-kind {
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: calc(16px * var(--text-scale, 1));
+}
 .step-way-row {
-  position: relative;
-  top: 69px;
+  position: absolute;
   left: 20px;
   width: 128px;
   height: 36px;
   overflow: hidden;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 36px;
+  transform: translateY(-50%);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -409,10 +417,15 @@
   top: 79px;
   left: 50%;
   width: max-content;
-  max-width: 160px;
+  max-width: var(--name-width, 160px);
   text-align: center;
   transform: translateX(-50%);
   transform-origin: top;
+}
+
+/* Its next step leaves room for this, so a short name stays in one line. */
+.step-text[data-wide] {
+  max-width: 130px;
 }
 
 [data-far] .step-text .step-kind {

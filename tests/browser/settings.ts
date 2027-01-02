@@ -133,6 +133,7 @@ export const people = [
   "second",
   "setups",
   "several",
+  "stretched",
   "sheet",
   "size",
   "sizes",
