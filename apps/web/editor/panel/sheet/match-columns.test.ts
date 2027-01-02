@@ -38,6 +38,8 @@ test("a value is written under the column's own name, and never twice", () => {
     "status=New",
     "Name=Asha",
   ]);
+  // Without a value it is a column like any other again.
+  expect(withColumn(columns, rows, "Status", "")).toEqual([]);
 });
 
 test("automatic matching fills in only what is empty, and tells what is left", () => {
