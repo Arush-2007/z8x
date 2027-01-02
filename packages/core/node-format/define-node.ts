@@ -375,6 +375,9 @@ export interface Dashboard<Input, Output> {
   shownOnce?: { kept: keyof Output & string; title: string };
 }
 
+/** One of the four that the canvas has in a light and a dark version. */
+export type IconColour = "blue" | "amber" | "purple" | "green";
+
 interface Common<Input, Output, Need extends Needed> {
   /** The name of the node's folder. */
   type: string;
@@ -388,6 +391,8 @@ interface Common<Input, Output, Need extends Needed> {
   description: string;
   /** The name of a Lucide icon, such as `globe`, or of a file in `public/logos`. */
   icon: string;
+  /** Of a Lucide icon, on the canvas. Blue without it. A logo has its own. */
+  iconColour?: IconColour;
   connection?: Need;
   /**
    * The settings. The panel is built from this schema: `.meta(shown({...}))` says

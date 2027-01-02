@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { listLogins } from "@z8x/adapters/postgres";
+import { shownName } from "../../apps/web/editor/lib/shown-name";
 import { expectText } from "./panels";
 import {
   addWorkflow,
@@ -227,7 +228,7 @@ const CALL = { method: "GET", url: "https://example.com" };
 async function openStep(page: Page, name: string): Promise<Locator> {
   await page
     .locator(".react-flow__node")
-    .filter({ has: page.getByText(name, { exact: true }) })
+    .filter({ has: page.getByText(shownName(name), { exact: true }) })
     .locator('[data-slot="base-node"]')
     .dblclick();
   const panel = page.getByRole("dialog", { name, exact: true });

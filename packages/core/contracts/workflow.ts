@@ -37,7 +37,15 @@ const workflowInput = z.object({
 });
 
 /** Where each step is on the canvas, by step id. The engine never reads it. */
-const layout = z.record(stepId, z.object({ x: z.number(), y: z.number() }));
+const layout = z.record(
+  stepId,
+  z.object({
+    x: z.number(),
+    y: z.number(),
+    /** How far down each way out of a list is, by branch. Without it, close together. */
+    rows: z.record(z.string(), z.number()).optional(),
+  }),
+);
 
 /**
  * The value that tells the runs apart: a field of what a step gives, such as an

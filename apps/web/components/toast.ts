@@ -40,4 +40,11 @@ export const toast = {
   warning: send("warning"),
   error: send("error"),
   info: send("info"),
+  /** Takes a message away, if it is still there. */
+  dismiss(id: string) {
+    void sonner?.then(
+      (toast) => toast.dismiss(id),
+      () => {},
+    );
+  },
 };

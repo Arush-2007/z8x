@@ -9,6 +9,11 @@ export type Later<Props> = ComponentType<Props & { onFailed?: () => void }> & {
   preload: () => void;
 };
 
+export const tellNotLoaded = () =>
+  toast.error(
+    "This part of the page could not be loaded. Check your connection and try again.",
+  );
+
 /**
  * Keeps the code of a menu, a dialog or a panel out of the first download. Until
  * it is there, nothing is drawn. If the download fails, the person is told and
@@ -32,9 +37,7 @@ export function later<Props extends object>(
     useEffect(() => {
       if (Loaded) return;
       fetch().then(redraw, () => {
-        toast.error(
-          "This part of the page could not be loaded. Check your connection and try again.",
-        );
+        tellNotLoaded();
         onFailed?.();
       });
     }, []);

@@ -10,6 +10,7 @@ import { dashboardOf } from "../../../../dashboard/address";
 import { database } from "../../../../database";
 import { checkForEditor } from "../../../../editor/check";
 import { Editor } from "../../../../editor/editor";
+import { withPlaces } from "../../../../editor/lib/with-places";
 import { editorNodes } from "../../../../editor/node-types";
 
 /** The canvas of one workflow. */
@@ -39,6 +40,7 @@ export default async function WorkflowPage({
       nodes={editorNodes()}
       page={{
         ...workflow,
+        draft: withPlaces(saved.draft),
         workflowId,
         pause: { pausedAt, pauseReason, planEnd },
         events,

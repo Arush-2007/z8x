@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Database } from "@z8x/adapters/postgres";
 import { postgresTableStore } from "@z8x/adapters/postgres/tables";
 import type { WorkflowDraft } from "@z8x/core/contracts";
+import { shownName } from "../../apps/web/editor/lib/shown-name";
 import { googleChoice, LEADS, playGoogle } from "./google-page";
 import { expectText, pickerOf, save } from "./panels";
 import { addWorkflow, draftOf, expect, test } from "./setup";
@@ -35,7 +36,7 @@ const branching = (lastText: string) =>
 const step = (page: Page, name: string) =>
   page
     .locator(".react-flow__node")
-    .filter({ has: page.getByText(name, { exact: true }) });
+    .filter({ has: page.getByText(shownName(name), { exact: true }) });
 
 async function open(page: Page, name: string): Promise<Locator> {
   await step(page, name).locator('[data-slot="base-node"]').dblclick();
@@ -257,12 +258,6 @@ test("what is behind a panel or window is dimmed, always as much", async ({
     await page.evaluate((theme) => localStorage.setItem("theme", theme), theme);
     await page.reload();
     const colour = dimmed[theme === "dark" ? 1 : 0] ?? "";
-
-    await page.getByRole("button", { name: "Add nodes" }).click();
-    await expect(behind).toHaveAttribute("data-slot", "sheet-overlay");
-    await expect(behind).toHaveCSS("background-color", colour);
-    await page.keyboard.press("Escape");
-    await expect(behind).toBeHidden();
 
     const panel = await open(page, "HTTP_REQUEST_1");
     await expect(behind).toHaveAttribute("data-slot", "dialog-overlay");

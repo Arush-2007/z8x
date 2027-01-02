@@ -10,6 +10,7 @@ export default defineNode({
   name: "Schedule Trigger",
   description: "Runs the flow on a recurring schedule (hourly, daily, cron)",
   icon: "clock",
+  iconColour: "amber",
   input: z
     .object({
       cron: z

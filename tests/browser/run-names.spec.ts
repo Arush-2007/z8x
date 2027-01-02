@@ -122,7 +122,7 @@ test("a run gets its name while its page is open", async ({
   await page.goto(`/workflows/${workflowId}`);
   const card = page
     .locator(".react-flow__node")
-    .filter({ hasText: "Step_card" });
+    .filter({ hasText: "Step card" });
   await card.click();
   await page.keyboard.press("Delete");
   await expect(card).toHaveCount(0);

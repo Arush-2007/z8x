@@ -8,6 +8,7 @@ export default defineNode({
   description:
     "Make one text out of many items, such as a daily list of orders",
   icon: "combine",
+  iconColour: "purple",
   input: z
     .object({
       /** Filled in once for each item. */

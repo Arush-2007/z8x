@@ -28,7 +28,7 @@ export function useEditorShortcuts() {
         s: () => void session.saver.flush(),
         z: event.shiftKey ? actions.redo : actions.undo,
         y: actions.redo,
-        d: actions.duplicate,
+        d: () => void actions.duplicate(),
         a: actions.selectAll,
       }[event.key.toLowerCase()];
       if (!act) return;
