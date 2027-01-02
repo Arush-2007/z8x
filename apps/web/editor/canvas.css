@@ -19,6 +19,7 @@
   --hovered: #ebf1f7;
   --main: #0a6cd1;
   --select: #0a6cd1;
+  --selected-step: #c9def5;
   --link: #095eb2;
   --way-1: #006f65;
   --way-2: #6d45ae;
@@ -61,6 +62,7 @@
   --hovered: #203b60;
   --main: #2167d9;
   --select: #69aaff;
+  --selected-step: #214989;
   --link: #8dbfff;
   --way-1: #49d9c3;
   --way-2: #bd9eff;
@@ -489,8 +491,9 @@
   stroke-dasharray: 5 4;
 }
 .react-flow__node.selected .step-outline {
-  stroke: var(--select);
-  stroke-width: 2.6;
+  fill: var(--selected-step);
+  stroke: var(--main);
+  stroke-width: 3.5;
 }
 .react-flow__node:focus-visible {
   border-radius: 16px;
@@ -657,16 +660,47 @@
 .step .step-handle.react-flow__handle-right {
   transform: translate(0, -50%);
 }
+/* While a line is drawn, it may end anywhere on a step. */
+.canvas-area[data-drawing="source"]
+  .step:not(:has(.connectingfrom))
+  .react-flow__handle-left,
+.canvas-area[data-drawing="target"]
+  .step:not(:has(.connectingfrom))
+  .react-flow__handle-right {
+  z-index: 3;
+}
+.canvas-area[data-drawing="source"] .react-flow__handle-left::after {
+  inset: -32px -56px -76px -16px;
+}
+.canvas-area[data-drawing="source"]
+  .step[data-shape="list"]
+  .react-flow__handle-left::after {
+  inset: -32px -146px -130px -10px;
+}
+.canvas-area[data-drawing="target"] .react-flow__handle-right::after {
+  inset: -32px -54px -76px -64px;
+}
+.canvas-area[data-drawing="target"]
+  .step[data-shape="fork"]
+  .react-flow__handle-right::after {
+  inset: -3px -90px -3px -64px;
+}
+.canvas-area[data-drawing="target"]
+  .step[data-shape="list"]
+  .react-flow__handle-right::after {
+  inset: -7px -54px -7px -154px;
+}
+.step:has(.connectingfrom) .open-end {
+  opacity: 0;
+}
 .open-end {
   position: absolute;
-  left: 77px;
+  top: 50%;
+  left: 100%;
   display: flex;
   align-items: center;
   height: 0;
   color: var(--line);
-}
-.step[data-shape="list"] .open-end {
-  left: 170px;
 }
 .open-line {
   position: relative;
@@ -1302,23 +1336,6 @@ button.problem-row:is(:hover, :focus-visible) {
   color: var(--quiet);
   font-size: 13px;
   line-height: 18px;
-}
-.add-step fieldset {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-bottom: 8px;
-  color: var(--text);
-}
-.add-step legend {
-  float: left;
-  margin-right: 14px;
-}
-.add-step label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
 }
 
 @media (pointer: fine) {

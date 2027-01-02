@@ -101,6 +101,7 @@ export const people = [
   "linked",
   "live",
   "lines",
+  "by-hand",
   "logo",
   "lola",
   "looker",

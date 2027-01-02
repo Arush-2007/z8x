@@ -150,18 +150,55 @@ test("a step is added behind the way out that the person means", async ({
   expect(await newest(4)).toMatchObject({ from: "if", branch: "false" });
   await expect(plus).toHaveCount(0);
 
-  // The list of all steps asks, and a trigger stands alone.
+  // The list of all steps joins nothing by itself, also with a step selected.
   await page.getByRole("button", { name: "Undo" }).first().click();
   await box(page, "Is_big").click();
   await page.getByRole("button", { name: "Add step", exact: true }).click();
   const list = page.getByRole("dialog", { name: "Add step" });
-  await expect(list.getByRole("radio", { name: "False" })).toBeChecked();
   await list.getByRole("button", { name: "Wait" }).click();
-  expect(await newest(4)).toMatchObject({ from: "if", branch: "false" });
-  await page.getByRole("button", { name: "Add step", exact: true }).click();
-  await list.getByRole("button", { name: "Webhook Trigger" }).click();
-  await newest(5);
-  await expect(lines(page)).toHaveCount(3);
+  await newest(4);
+  await expect(lines(page)).toHaveCount(2);
+});
+
+test("two loose steps are joined by hand, from either of them", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("by-hand");
+  const draft = placed(
+    draftOf(
+      [MANUAL, ["if", "condition", "Is_big", IS_BIG], format("a", "Next")],
+      [],
+    ),
+    { m: [0, 0], if: [300, 40], a: [620, 0] },
+  );
+  const { path, workflowId } = await addWorkflow(database, "by-hand", draft);
+  const saved = async () =>
+    (await draftIn(database, workflowId)).lines.map(
+      ({ from, branch, to }) => `${from}${branch ? `:${branch}` : ""} > ${to}`,
+    );
+  await page.goto(path);
+
+  // From the “+” behind a step, to anywhere on the next one.
+  await page.getByRole("button", { name: /^Add a step after Start/ }).hover();
+  await page.mouse.down();
+  await box(page, "Is_big").hover();
+  await expect(page.getByText("Release to connect")).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(saved).toEqual(["m > if"]);
+
+  // Back from a step to the lower half of the one before it, which is “False”.
+  await page
+    .locator('.react-flow__node[data-id="a"] .react-flow__handle.target')
+    .hover();
+  await page.mouse.down();
+  await box(page, "Is_big").hover({ position: { x: 34, y: 52 } });
+  await page.mouse.up();
+  await expect.poll(saved).toEqual(["m > if", "if:false > a"]);
+
+  // A click on a “+” still opens the list.
+  await page.getByRole("button", { name: /^Add a step after Is big/ }).click();
+  await expect(page.getByRole("dialog", { name: "Insert step" })).toBeVisible();
 });
 
 test("a line is deleted with its button, and only where it is alone", async ({

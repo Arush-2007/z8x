@@ -208,20 +208,19 @@ function WayOut({
   const { insertAt, preloadInsertMenu } = useEditor();
   const label = way.name ? `${stepName}, ${way.name}` : stepName;
   return (
-    <>
-      <Handle
-        id={way.id}
-        type="source"
-        position={Position.Right}
-        className="step-handle"
-        style={{ top, right: isList ? 2 : MIDDLE - WAY_OUT }}
-      />
+    <Handle
+      id={way.id}
+      type="source"
+      position={Position.Right}
+      className="step-handle"
+      style={{ top, right: isList ? 2 : MIDDLE - WAY_OUT }}
+    >
+      {/* In the handle, so that a line can also be drawn from the “+”. */}
       {isOpen && (
         <div
           className="open-end"
           data-way={way.colour}
           data-lower={isLower || undefined}
-          style={{ top }}
         >
           <span className="open-line">
             {way.name && !isList && (
@@ -250,7 +249,7 @@ function WayOut({
           </button>
         </div>
       )}
-    </>
+    </Handle>
   );
 }
 
