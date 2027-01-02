@@ -49,6 +49,13 @@ const DrawnLine = later(() =>
   import("./drawn-line").then((loaded) => loaded.DrawnLine),
 );
 let rule: typeof import("./connection-rule") | undefined;
+const loadRule = () =>
+  void import("./connection-rule").then(
+    (loaded) => {
+      rule = loaded;
+    },
+    () => {},
+  );
 /** What a person may need as soon as the pointer comes to the canvas. */
 const preloadTools = () => {
   StepToolbars.preload();
@@ -57,12 +64,7 @@ const preloadTools = () => {
   // Who needs it is told when it fails.
   loadTidy().catch(() => {});
   loadPasteSteps().catch(() => {});
-  import("./connection-rule").then(
-    (loaded) => {
-      rule = loaded;
-    },
-    () => {},
-  );
+  loadRule();
 };
 
 // React Flow draws everything again when one of these becomes a new object.
@@ -129,6 +131,14 @@ export function Canvas({
         defaultEdgeOptions={defaultEdgeOptions}
         connectionLineComponent={DrawnLine}
         isValidConnection={isValidConnection}
+        // A step is then easy to hit everywhere, and not only where the line ends.
+        onConnectStart={(_, { handleType }) => {
+          loadRule();
+          element.current?.setAttribute("data-drawing", `${handleType}`);
+        }}
+        onConnectEnd={() => element.current?.removeAttribute("data-drawing")}
+        // A hand that trembles on a “+” only clicks.
+        connectionDragThreshold={DRAG_AFTER}
         // Who drags a line sees the reason beside it.
         onClickConnectEnd={(_, { isValid, fromNode, toNode }) => {
           if (isValid || !fromNode || !toNode) return;

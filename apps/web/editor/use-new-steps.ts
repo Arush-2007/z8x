@@ -116,16 +116,6 @@ export function useNewSteps() {
     };
 
     return {
-      /** The line that a step added after this one goes into, if there is one. */
-      lineAfter(id: string, branch: string | null): string | null {
-        const lines = shown().edges.filter(
-          ({ source, sourceHandle }) =>
-            source === id && (sourceHandle ?? null) === branch,
-        );
-        // With more, nobody knows which of them is meant.
-        return lines.length === 1 ? (lines[0]?.id ?? null) : null;
-      },
-
       /** Into a line, or behind a way out that leads nowhere yet. */
       addAt(gap: Gap, picked: NewStep) {
         const node = make(picked);

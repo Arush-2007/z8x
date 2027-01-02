@@ -169,8 +169,6 @@ input.steps-box-name {
   left: auto;
 }
 .steps-box[data-folded] .open-end {
-  top: 50%;
-  left: 100%;
   pointer-events: auto;
 }
 
@@ -213,7 +211,12 @@ input.steps-box-name {
   border-color: var(--link);
 }
 .steps-box[data-selected] {
-  border: 2px solid var(--select);
+  border: 3px solid var(--main);
+}
+.steps-box[data-folded][data-selected] {
+  --fill: var(--selected-step);
+  border-color: var(--main);
+  background: var(--fill);
 }
 .steps-box[data-selected]:not(
     :has(.step-status:not([data-state="initial"]), .step-problem)
