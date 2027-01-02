@@ -14,7 +14,7 @@ export function namesGivenIn(
   input: DescribedSchema,
   settings: JsonObject,
 ): string[] {
-  if (namesWhile && isSet(namesWhile, settings)) {
+  if (namesWhile && isSet(namesWhile, input, settings)) {
     const names = namesWhile.names.flatMap((name) =>
       filledIn(name, input, settings),
     );
@@ -24,10 +24,32 @@ export function namesGivenIn(
   return Array.isArray(names) ? names.map(String) : [];
 }
 
+/** Whether a setting has one of these values. `input` describes the settings. */
 export const isSet = (
   { setting, values }: ShowWhen,
+  input: DescribedSchema,
   settings: JsonObject,
-): boolean => values.some((value) => value === settings[setting]);
+): boolean => {
+  const now = valueHeld(setting, input, settings);
+  return values.some((value) => value === now);
+};
+
+/**
+ * What a setting holds. A new step has none saved yet, so there it is what the
+ * panel starts with: the default, or the first choice.
+ */
+export function valueHeld(
+  setting: string,
+  { properties = {} }: DescribedSchema,
+  settings: JsonObject,
+): Json | undefined {
+  const described = properties[setting];
+  return (
+    settings[setting] ??
+    described?.default ??
+    (described?.enum as Json[] | undefined)?.[0]
+  );
+}
 
 /** One name for each entry of the list that it uses, and none while one is empty. */
 function filledIn(

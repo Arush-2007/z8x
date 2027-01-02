@@ -6,6 +6,7 @@ import {
 } from "@z8x/core/node-format";
 import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
+import { fieldsIn } from "./given-fields";
 import {
   filterSources,
   isMissing,
@@ -147,10 +148,20 @@ describe("pickerSources", () => {
     expect(names({}, { s1: { isTooLarge: false, fields: ran } })).toEqual(
       results,
     );
-    expect(names({ action: "find" })).toEqual([
+    const ofRow = [
       "Row number",
       "VEHICLE NUMBER",
       "TOTAL AMOUNT",
+      "What happened",
+    ];
+    expect(names({ action: "find" })).toEqual(ofRow);
+    // A new step has no action saved. Its panel opens with the first one.
+    const unsaved = { ...step, settings: {} };
+    const [source] = pickerSources([{ node, step: unsaved }], {});
+    expect(source?.title).toBe("Add Row");
+    expect(source?.fields.map(({ label }) => label)).toEqual([
+      "Row number",
+      "Row",
       "What happened",
     ]);
   });
@@ -228,6 +239,37 @@ describe("isMissing", () => {
 
   test("every entry of a list is there when the first one is", () => {
     expect(isMissingAfter(ran, "GOOGLE_FORM_1.responses.list.4")).toBe(false);
+  });
+
+  test("nothing is missing that the list of fields leaves out", () => {
+    const wide = Object.fromEntries(
+      Array.from({ length: 400 }, (_, n) => [`q${n}`, n]),
+    );
+    const after = (item: JsonObject, path: string) =>
+      isMissingAfter(
+        { s1: { ...fieldsIn([item]), isTooLarge: false } },
+        `GOOGLE_FORM_1.${path}`,
+      );
+    // Nested too deep, and only there.
+    const deep = { responses: { a: { b: { c: { d: { e: { f: 1 } } } } } } };
+    expect(after(deep, "responses.a.b.c.d.e.f")).toBe(false);
+    expect(after(deep, "responses.a.b.x")).toBe(true);
+    // Past the last field that is listed, also for what the node promises.
+    expect(after({ responses: wide }, "responses.q399")).toBe(false);
+    expect(after({ extra: wide, responses: { a: 1 } }, "responses.a")).toBe(
+      false,
+    );
+    expect(after(wide, "q399")).toBe(false);
+    // Only the second entry has it.
+    const list: JsonObject = {
+      responses: { list: [{ a: 1 }, { a: 1, b: 2 }] },
+    };
+    expect(after(list, "responses.list.1.b")).toBe(false);
+    expect(after(list, "responses.list.0.b")).toBe(true);
+    // The list had no entry yet.
+    expect(after({ responses: { list: [] } }, "responses.list.0.a")).toBe(
+      false,
+    );
   });
 
   test("the workflow's own inputs are not listed, so they are never missing", () => {

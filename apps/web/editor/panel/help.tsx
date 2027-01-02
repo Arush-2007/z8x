@@ -244,10 +244,13 @@ export function HelpLayer() {
 
 const GAP = 10;
 const EDGE = 8;
+/** In pixels. A narrow field at the right edge would leave too little. */
+const LEAST_ROOM = 340;
 
 /**
  * A help text stands beside the card that the setting is in, or else above the
- * setting. A problem stands right below its field.
+ * setting. A problem stands right below its field, and is as wide as its text. It
+ * wraps only at the right edge of the fields, so that one line covers no other field.
  */
 function Box({
   anchor,
@@ -271,6 +274,10 @@ function Box({
     const place = () => {
       const at = anchor.getBoundingClientRect();
       const { left, right } = cardAround(anchor);
+      if (isProblem) {
+        const room = fieldsAround(anchor).right - at.left;
+        box.style.maxWidth = `min(${Math.max(LEAST_ROOM, room)}px, 90vw)`;
+      }
       const { offsetWidth: width, offsetHeight: height } = box;
       const needed = width + GAP + EDGE;
       const beside = isProblem
@@ -291,13 +298,14 @@ function Box({
       box.style.left = `${within(beside ?? at.left, window.innerWidth - width)}px`;
       box.style.top = `${within(y, window.innerHeight - height)}px`;
     };
-    place();
-    window.addEventListener("resize", place);
-    document.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      document.removeEventListener("scroll", place, true);
+    // The panel scrolls, and moves aside when a card beside it opens or closes.
+    let next = 0;
+    const follow = () => {
+      place();
+      next = requestAnimationFrame(follow);
     };
+    follow();
+    return () => cancelAnimationFrame(next);
   }, [anchor, isProblem]);
   return createPortal(
     <div
@@ -309,7 +317,7 @@ function Box({
       className={cn(
         "wrap-anywhere pointer-events-none fixed z-[75] whitespace-pre-line border bg-popover text-popover-foreground text-sm shadow-md",
         isProblem
-          ? "flex w-max max-w-[min(340px,90vw)] gap-2 rounded-lg border-destructive px-3 py-2.5"
+          ? "flex w-max gap-2 rounded-lg border-destructive px-3 py-2"
           : "w-[min(250px,90vw)] rounded-xl px-4 py-3",
       )}
     >
@@ -327,6 +335,19 @@ function Box({
 
 const within = (at: number, most: number) =>
   Math.max(EDGE, Math.min(most - EDGE, at));
+
+/** The setting that all others around the field are in, such as a list of conditions. */
+function fieldsAround(field: HTMLElement): DOMRect {
+  let outer = field;
+  for (
+    let next: HTMLElement | null | undefined = field;
+    next;
+    next = next.parentElement?.closest<HTMLElement>(".setting")
+  ) {
+    outer = next;
+  }
+  return outer.getBoundingClientRect();
+}
 
 /** From its left end to its right end, with the card that is open beside it. */
 function cardAround(anchor: HTMLElement): { left: number; right: number } {

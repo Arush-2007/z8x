@@ -421,7 +421,15 @@ export function problemsInForm(
       const setting = placeIn(place, name);
       const value = form.values[name];
       if (isRecordOfTexts(field)) {
-        return problemsInRows(setting, value as Row[]);
+        const rows = value as Row[];
+        return [
+          ...problemsInRows(setting, rows),
+          ...(field.kind === "sheet-columns" &&
+          field.someOnly &&
+          holds(field.someOnly, form)
+            ? columnsWithoutValue(setting, rows)
+            : []),
+        ];
       }
       if (field.kind === "json") {
         const { mode, rows, text, isData } = value as JsonValue;
@@ -467,6 +475,15 @@ function problemsInRows(setting: string, rows: Row[]): FormProblem[] {
     })),
   ];
 }
+
+/** A person added them one by one, so none of them may go without a word. */
+const columnsWithoutValue = (setting: string, rows: Row[]): FormProblem[] =>
+  rows
+    .filter(({ name, value }) => name.trim() !== "" && value.trim() === "")
+    .map(({ name }) => ({
+      setting,
+      message: `Enter a value for “${name.trim()}”, or remove it.`,
+    }));
 
 /** The first number in a JSON text that would not stay exact, or null. */
 function roundedIn(json: string): string | null {

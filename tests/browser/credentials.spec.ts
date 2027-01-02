@@ -60,10 +60,16 @@ test("a person saves a key, renames it, replaces it and deletes it", async ({
   );
   // The old key has never come back to the browser.
   expect(await page.content()).not.toContain(KEY);
+  await page.getByLabel("Name", { exact: true }).fill(" ");
+  for (const _ of ["the first time", "and again"]) {
+    await page.getByRole("button", { name: "Update" }).click();
+    await expect(problemBox(page)).toHaveText("Name is required");
+  }
   await page.getByLabel("Name", { exact: true }).fill("Orders");
+  await expect(problemBox(page)).toBeHidden();
   await page.getByRole("button", { name: "Replace the key" }).click();
   await page.getByRole("button", { name: "Update" }).click();
-  await expect(page.getByText("Token is required")).toBeVisible();
+  await expect(problemBox(page)).toHaveText("Token is required");
   await page.getByLabel("Token", { exact: true }).fill("s3cret-key-2");
   await page.getByRole("button", { name: "Update" }).click();
   await expect(page).toHaveURL("/credentials");
@@ -91,14 +97,20 @@ test("a person saves a key, renames it, replaces it and deletes it", async ({
   expect(await database.connection.count({ where: { workspaceId } })).toBe(0);
 });
 
+const problemBox = (page: Page) => page.locator('[data-slot="problem-box"]');
+
 test("each kind of key has its own fields, and says what is wrong", async ({
   signedIn,
 }) => {
   const page = await signedIn("divya");
   await page.goto("/credentials/new");
-  await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByText("Name is required")).toBeVisible();
-  await expect(page.getByText("Token is required")).toBeVisible();
+  const popUp = problemBox(page);
+  for (const _ of ["the first time", "and again"]) {
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect(popUp).toHaveText("Name is required");
+  }
+  await page.getByLabel("Token", { exact: true }).click();
+  await expect(popUp).toHaveText("Token is required");
   await page
     .getByLabel("Token", { exact: true })
     .fill("a key that stays nowhere");
@@ -109,7 +121,7 @@ test("each kind of key has its own fields, and says what is wrong", async ({
   await page.getByLabel("Password", { exact: true }).fill("secret");
   await page.getByLabel("Name", { exact: true }).fill("Shop");
   await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByText("A user name cannot have a colon")).toBeVisible();
+  await expect(popUp).toContainText("A user name cannot have a colon");
   await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute(
     "type",
     "password",
@@ -148,7 +160,9 @@ test("a key for an AI says where it is made", async ({ signedIn }) => {
     page.getByRole("link", { name: "Get your key at OpenAI" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByText("API key is required")).toBeVisible();
+  await expect(problemBox(page)).toHaveText("Name is required");
+  await page.getByLabel("API key", { exact: true }).click();
+  await expect(problemBox(page)).toHaveText("API key is required");
 });
 
 test("a person cannot reach the logins of another workspace", async ({
@@ -250,6 +264,8 @@ test("a login is made and chosen in a step, and the workflow says when it is gon
   await expect(
     form.getByRole("button", { name: "Save login" }),
   ).toBeInViewport();
+  await form.getByRole("button", { name: "Save login" }).click();
+  await expect(problemBox(page)).toHaveText("Name is required");
   await form.getByLabel("Name", { exact: true }).fill("Shop key");
   await form.getByLabel("Token", { exact: true }).fill(KEY);
   // Enter saves the login, and not the whole panel.

@@ -57,6 +57,7 @@ export const people = [
   "farah",
   "farid",
   "fatima",
+  "dimmed",
   "forgot",
   "formats",
   "gita",

@@ -70,7 +70,18 @@ const LINE_BREAK = "↵";
 export const onOneLine = (text: string): string =>
   text.replaceAll("\n", LINE_BREAK);
 
-/** The opposite. */
+/**
+ * The same for a text from elsewhere, such as a cell of Excel, which ends with a
+ * line break. Only the line breaks inside its references mean something.
+ */
+export const pastedOnOneLine = (text: string): string =>
+  splitReferences(text.replace(/^\n+|\n+$/g, ""))
+    .map(({ text, isReference }) =>
+      isReference ? onOneLine(text) : text.replace(/\s*\n\s*/g, " "),
+    )
+    .join("");
+
+/** The opposite of `onOneLine`. */
 export const withLineBreaks = (text: string): string =>
   text.replaceAll(LINE_BREAK, "\n");
 

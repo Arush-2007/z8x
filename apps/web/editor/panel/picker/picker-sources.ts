@@ -1,6 +1,6 @@
 import type { JsonObject, WorkflowStep } from "@z8x/core/contracts";
 import type { DescribedSchema, NodeDescription } from "@z8x/core/node-format";
-import { INPUTS, isSet, namesGivenIn } from "@z8x/core/references";
+import { INPUTS, isSet, namesGivenIn, valueHeld } from "@z8x/core/references";
 import { type GivenByStep, whyNotReferable } from "./given-fields";
 
 /** A field that can be picked. */
@@ -12,6 +12,8 @@ export interface PickerField {
   example: string;
   /** Why it cannot be picked, or null. */
   blocked: string | null;
+  /** Whether it may hold more than is listed, because that was too much. */
+  isOpen?: boolean;
 }
 
 /** An earlier step, on the picker's first list. */
@@ -27,6 +29,8 @@ export interface PickerSource {
   fields: PickerField[];
   /** Whether a run has shown all that it gives. Until then, more is possible. */
   isComplete: boolean;
+  /** Whether it gave more fields of its own than are listed. */
+  isCut?: boolean;
   /** Said below the fields, such as that the workflow has never run. */
   note: string | null;
 }
@@ -59,6 +63,7 @@ export function pickerSources(
       node,
       fields,
       isComplete: given?.[step.id]?.isTooLarge === false,
+      isCut: given?.[step.id]?.isCut,
       note: noteFor(step.id, given),
     };
   });
@@ -66,12 +71,12 @@ export function pickerSources(
 
 /** What a step does, for a node that shows this in the title of its panel. */
 function actionOf(
-  { properties = {} }: DescribedSchema,
+  input: DescribedSchema,
   settings: JsonObject,
 ): string | undefined {
-  for (const [name, { field }] of Object.entries(properties)) {
+  for (const [name, { field }] of Object.entries(input.properties ?? {})) {
     if (field?.kind === "choice" && field.look === "title") {
-      return field.names[String(settings[name])];
+      return field.names[String(valueHeld(name, input, settings))];
     }
   }
 }
@@ -103,26 +108,32 @@ function fieldsOf(
   const promised = promisedIn(output, input, settings);
   const isOffered = (path: string) => {
     const { offeredWhen } = output.properties?.[path] ?? {};
-    return !offeredWhen || isSet(offeredWhen, settings);
+    return !offeredWhen || isSet(offeredWhen, input, settings);
   };
   const fields = new Map<string, Offered>();
   const titles = new Map(promised.map(({ path, label }) => [path, label]));
-  const add = (path: string, label: string, example = "") => {
+  const add = (path: string, label: string, example = "", isOpen = false) => {
     if (fields.has(path) || !isOffered(path)) return;
-    fields.set(path, { path, label: titles.get(path) ?? label, example });
+    fields.set(path, {
+      path,
+      label: titles.get(path) ?? label,
+      example,
+      ...(isOpen ? { isOpen } : {}),
+    });
   };
   for (const { path, label } of promised) {
     const found = given?.fields.filter(
       (field) => field.path === path || field.path.startsWith(`${path}.`),
     );
-    add(path, label, found?.find((field) => field.path === path)?.example);
-    for (const { path: inner, name, example } of found ?? []) {
+    const own = found?.find((field) => field.path === path);
+    add(path, label, own?.example, own ? own.isOpen : given?.isCut);
+    for (const { path: inner, name, example, isOpen } of found ?? []) {
       // The others have a turn of their own, because Postgres mixes up the order.
-      if (!titles.has(inner)) add(inner, name, example);
+      if (!titles.has(inner)) add(inner, name, example, isOpen);
     }
   }
-  for (const { path, name, example } of given?.fields ?? []) {
-    add(path, name, example);
+  for (const { path, name, example, isOpen } of given?.fields ?? []) {
+    add(path, name, example, isOpen);
   }
   return [...fields.values()];
 }
@@ -151,10 +162,18 @@ function promisedIn(
 const ofFirstEntry = (path: string): string =>
   path.replace(/\.\d+(?=\.|$)/g, ".0");
 
+/** Whether it goes into an entry of a list that is not listed, such as `orders.2`. */
+const isInLaterEntry = (path: string, { fields }: PickerSource): boolean =>
+  [...path.matchAll(/\.[1-9]\d*(?=\.)/g)].some(({ index }) => {
+    const first = `${ofFirstEntry(path.slice(0, index))}.0`;
+    return fields.some((field) => field.path === first);
+  });
+
 /**
  * Whether a reference finds nothing, as far as the editor can tell: its step does
  * not run before this one, or the step gives no such field. A field that only a
- * run can show counts as there until one has.
+ * run can show counts as there until one has, and so does one that may be among
+ * those that are not listed.
  *
  * @param path with the step's name in front
  */
@@ -165,13 +184,17 @@ export function isMissing(path: string, sources: PickerSource[]): boolean {
   if (!source) return true;
   if (path === step) return false;
   const wanted = ofFirstEntry(path);
-  const isThere = source.fields.some(
-    (field) => ofFirstEntry(field.path) === wanted,
+  if (source.fields.some((field) => ofFirstEntry(field.path) === wanted)) {
+    return false;
+  }
+  const around = source.fields.filter((field) =>
+    wanted.startsWith(`${field.path}.`),
   );
+  if (around.length === 0) return !source.isCut;
   return (
-    !isThere &&
-    (source.isComplete ||
-      !source.fields.some((field) => wanted.startsWith(`${field.path}.`)))
+    source.isComplete &&
+    !around.some(({ isOpen }) => isOpen) &&
+    !isInLaterEntry(path, source)
   );
 }
 

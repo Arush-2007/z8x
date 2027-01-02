@@ -406,6 +406,14 @@ test("a renamed column is missing, keeps its value, and changes no other step", 
   ).toBeVisible();
   await choose(panel, "Column", "Mobile");
   await choose(panel, "Column to update 1", "State");
+  // A column that was added, but has no value, never goes away without a word.
+  await panel.getByRole("button", { name: "Add column" }).click();
+  await choose(panel, "Column to update 2", "Name");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator('[data-slot="problem-box"]')).toHaveText(
+    "Enter a value for “Name”, or remove it.",
+  );
+  await panel.getByRole("button", { name: "Remove Name" }).click();
   await save(panel);
   expect((await savedStep(page, "update")).settings).toMatchObject({
     seen: { tab: "Leads", columns: ["Name", "Mobile", "State"] },

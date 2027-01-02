@@ -28,7 +28,10 @@ export function matchColumns(columns: string[], rows: Row[]): Matched {
   };
 }
 
-/** Writes a value for a column, whether it had one before or not. */
+/**
+ * Writes a value for a column, whether it had one before or not. A column without
+ * a value has no row.
+ */
 export function withColumn(
   columns: string[],
   rows: Row[],
@@ -37,6 +40,7 @@ export function withColumn(
 ): Row[] {
   const place = columns.indexOf(name);
   const old = rows.find((row) => findColumn(columns, row.name) === place);
+  if (value === "") return rows.filter((row) => row !== old);
   return old
     ? rows.map((row) =>
         row === old ? { ...row, name, value, saved: undefined } : row,
