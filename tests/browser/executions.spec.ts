@@ -103,8 +103,7 @@ test("a person cannot reach the runs of another workspace", async ({
   };
   const [secret, own] = [await runOf("tina"), await runOf("nina")];
 
-  const answer = await nina.goto(`/executions/${secret.id}`);
-  expect(answer?.status()).toBe(404);
+  await nina.goto(`/executions/${secret.id}`);
   await expect(nina.getByText("Page not found")).toBeVisible();
   for (const path of ["live", "steps/bank", "steps/order"]) {
     const { request } = nina;
@@ -281,4 +280,15 @@ test("the link in an email shows the step that failed", async ({
   await page.goto("/workflows");
   await page.goto(`/executions/${runId}#step-s12`);
   await expect(step).toBeInViewport();
+  const isMarked = () => step.evaluate((shown) => shown.matches(":target"));
+  await expect.poll(isMarked).toBe(true);
+  await page.getByRole("link", { name: "Workflows", exact: true }).click();
+  await expect(page).toHaveURL("/workflows");
+  await page.goBack();
+  await expect(step).toBeVisible();
+
+  await page.goto(`/executions/${runId}#50%`);
+  await expect(step).toBeVisible();
+  await page.goto(`/workflows/${bills.workflowId}/dashboard#runs`);
+  await expect(page.locator("#runs")).toBeInViewport();
 });

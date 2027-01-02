@@ -155,6 +155,7 @@ export const people = [
   "vault",
   "vera",
   "vikram",
+  "waits",
   "wanda",
   "watcher",
   "weight",

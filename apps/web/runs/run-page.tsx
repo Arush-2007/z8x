@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
+import { GoToPart } from "../components/go-to-part";
 import { LongText } from "../components/long-text";
 import { toast } from "../components/toast";
 import { Button } from "../components/ui/button";
@@ -68,6 +69,7 @@ export function RunPage({
   const failed = run.steps.findLast(({ state }) => state === "error");
   return (
     <>
+      <GoToPart />
       {wayBack}
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="min-w-0 flex-1">

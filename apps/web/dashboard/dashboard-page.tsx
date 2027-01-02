@@ -7,6 +7,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { GoToPart } from "../components/go-to-part";
 import { LongText } from "../components/long-text";
 import { Button } from "../components/ui/button";
 import { dayOf } from "../plan/texts";
@@ -82,6 +83,7 @@ export function DashboardPage({
         allRuns={view.allRuns}
         zone={view.zone}
       />
+      <GoToPart />
       <KeepFresh isBusy={view.isBusy} />
     </div>
   );

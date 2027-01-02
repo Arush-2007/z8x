@@ -1,5 +1,6 @@
 import { XIcon } from "lucide-react";
 import Link from "next/link";
+import { LinkPending } from "../components/link-pending";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { addressOf, type RunFilter } from "./run-address";
@@ -35,7 +36,7 @@ export function RunFilters({
               size="sm"
               variant={isActive ? "default" : "ghost"}
               className={cn(
-                "h-9 rounded-full px-3",
+                "relative h-9 rounded-full px-3",
                 !isActive && "text-muted-foreground",
               )}
             >
@@ -46,6 +47,7 @@ export function RunFilters({
                 scroll={false}
               >
                 {status ? STATUS_NAMES[status] : "All"}
+                <LinkPending />
               </Link>
             </Button>
           );

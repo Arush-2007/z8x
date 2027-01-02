@@ -3,6 +3,7 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { LinkPending } from "../components/link-pending";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 
@@ -27,13 +28,14 @@ export function Choices({
           scroll={false}
           aria-current={isChosen ? "true" : undefined}
           className={cn(
-            "rounded-md px-3 py-1.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "relative rounded-md px-3 py-1.5 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
             isChosen
               ? "bg-primary font-medium text-primary-foreground"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
           {name}
+          <LinkPending />
         </Link>
       ))}
     </nav>
@@ -84,7 +86,7 @@ function PageButton({
       disabled={href === null}
       variant="outline"
       size="icon"
-      className="size-8"
+      className="relative size-8"
       aria-label={name}
     >
       {href === null ? (
@@ -92,6 +94,7 @@ function PageButton({
       ) : (
         <Link href={href} prefetch={false} scroll={false}>
           {children}
+          <LinkPending />
         </Link>
       )}
     </Button>

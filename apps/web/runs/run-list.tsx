@@ -2,6 +2,7 @@ import type { RunSummary } from "@z8x/adapters/postgres";
 import { formatDistanceToNow } from "date-fns";
 import Link from "next/link";
 import { EmptyView } from "../components/entity-components";
+import { LinkPending } from "../components/link-pending";
 import { LongText } from "../components/long-text";
 import { Button } from "../components/ui/button";
 import { Card, CardDescription, CardTitle } from "../components/ui/card";
@@ -105,7 +106,7 @@ export function RunPages({
             disabled={!isPossible}
             variant="outline"
             size="sm"
-            className="rounded-full"
+            className="relative rounded-full"
           >
             {isPossible ? (
               <Link
@@ -114,6 +115,7 @@ export function RunPages({
                 scroll={false}
               >
                 {name}
+                <LinkPending />
               </Link>
             ) : (
               name

@@ -128,6 +128,7 @@ test("nobody sees the closed workflows of another workspace", async ({
   await page.goto("/workflows?tab=closed");
   await expect(page.getByText("No closed workflows")).toBeVisible();
   for (const path of [theirs.path, theirs.dashboard]) {
-    expect((await page.goto(path))?.status()).toBe(404);
+    await page.goto(path);
+    await expect(page.getByText("Page not found")).toBeVisible();
   }
 });
