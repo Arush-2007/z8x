@@ -135,3 +135,28 @@ test("a renamed question keeps its place, and a deleted one is warned about", as
     panel.getByText("This account cannot open the form").first(),
   ).toBeAttached();
 });
+
+test("a form of another trigger is taken without Google's window", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("reuses-form");
+  const google = await playGoogle(page);
+  const seen = { form: "Test drive", questions: null, connectionId: "asha" };
+  await openPage(page, {
+    steps: [
+      aStep("form", "google-form", { formId: TEST_DRIVE, seen }, 2),
+      { ...aStep("second", "google-form", {}, 2), name: "SECOND_FORM" },
+    ],
+  });
+  const panel = await openPanel(page, "SECOND_FORM");
+  await formButton(panel).click();
+  await page.getByRole("menuitemradio", { name: "Test drive" }).click();
+  await expect(formButton(panel)).toHaveText("Test drive");
+  await expect(panel.getByText("3 questions")).toBeVisible();
+  await save(panel);
+  expect((await savedStep(page, "second")).settings).toMatchObject({
+    formId: TEST_DRIVE,
+    seen: { connectionId: "asha" },
+  });
+  expect(google.asked).toMatchObject({ logins: [], pickers: [] });
+});

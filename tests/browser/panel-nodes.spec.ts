@@ -27,13 +27,16 @@ import {
 } from "./panels";
 import { expect, test } from "./setup";
 
-async function fillTab(panel: Locator) {
+/** An earlier step may use the same spreadsheet, which then is in a list. */
+async function fillTab(panel: Locator, { isListed = false } = {}) {
   await panel.getByRole("button", { name: "Spreadsheet: none chosen" }).click();
-  await panel
-    .page()
-    .frameLocator('iframe[title="Google Picker"]')
-    .getByRole("button", { name: "Leads 2026" })
-    .click();
+  const page = panel.page();
+  const file = isListed
+    ? page.getByRole("menuitemradio", { name: "Leads 2026" })
+    : page
+        .frameLocator('iframe[title="Google Picker"]')
+        .getByRole("button", { name: "Leads 2026" });
+  await file.click();
   await choose(panel, "Tab", "Asha's leads");
   await expect(panel.getByRole("combobox", { name: "Tab" })).toHaveAttribute(
     "aria-busy",
@@ -207,7 +210,7 @@ const filled: Record<
   },
   "google-sheets-trigger": {
     async fill(panel) {
-      await fillTab(panel);
+      await fillTab(panel, { isListed: true });
       await choose(panel, "Start when a row is", "Changed");
       await panel.getByRole("button", { name: "Add column" }).click();
       await choose(panel, "Column 1", "Status");

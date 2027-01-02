@@ -41,6 +41,8 @@ interface Sheet {
   isOtherAccount: boolean;
   /** Opens the app's own window. */
   choose(): void;
+  /** Takes a spreadsheet that this account has chosen before. */
+  take(file: { id: string; name: string }): void;
   chooseTab(tab: Tab): void;
   /** Reads the tabs and the columns again. */
   reload(): void;
@@ -57,6 +59,7 @@ const SheetContext = createContext<Sheet>({
   problem: null,
   isOtherAccount: false,
   choose: nothing,
+  take: nothing,
   chooseTab: nothing,
   reload: nothing,
 });
@@ -172,6 +175,23 @@ function ChosenSheet({
     };
   });
 
+  const take = async (file: { id: string; name: string }, isLate: IsLate) => {
+    const { spreadsheetId, tabId, seen } = now();
+    const isSame = file.id === spreadsheetId;
+    if (!isSame) setTabs(null);
+    write(
+      { [names.file]: file.id, [names.tab]: isSame ? tabId : "" },
+      {
+        tab: "",
+        columns: null,
+        ...(isSame && seen),
+        spreadsheet: file.name,
+        connectionId,
+      },
+    );
+    await read(isLate);
+  };
+
   const headingRow = form.values[names.headingRow];
   /** Nobody may choose a name from the row that was read before. */
   const forget = useRef(nothing);
@@ -206,27 +226,11 @@ function ChosenSheet({
       connectionId !== "" &&
       seen.connectionId !== connectionId,
     choose: () =>
-      google.choose(
-        async (isLate) => {
-          if (isCutOff) await read(isLate);
-        },
-        async (file, isLate) => {
-          const { spreadsheetId, tabId, seen } = now();
-          const isSame = file.id === spreadsheetId;
-          if (!isSame) setTabs(null);
-          write(
-            { [names.file]: file.id, [names.tab]: isSame ? tabId : "" },
-            {
-              tab: "",
-              columns: null,
-              ...(isSame && seen),
-              spreadsheet: file.name,
-              connectionId,
-            },
-          );
-          await read(isLate);
-        },
-      ),
+      google.choose(async (isLate) => {
+        if (isCutOff) await read(isLate);
+      }, take),
+    take: (file) =>
+      void google.start("reading", (isLate) => take(file, isLate)),
     chooseTab(tab) {
       const { seen } = now();
       write(

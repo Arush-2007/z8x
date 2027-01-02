@@ -18,7 +18,7 @@ import { Messages } from "../message";
 import { PopUp } from "../pop-up";
 import { useSheet } from "./sheet-context";
 
-/** Opens Google's own window for choosing a spreadsheet. */
+/** A spreadsheet that the workflow already uses, or a new one from Google Drive. */
 export function GoogleSheetField({
   setting,
   value,
@@ -31,6 +31,7 @@ export function GoogleSheetField({
       icon={
         <FileSpreadsheetIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
       }
+      value={value}
       name={value === "" ? "" : sheet.seen?.spreadsheet || value}
       state={sheet}
       setting={setting}
