@@ -275,7 +275,13 @@ function resizeName(style: CSSStyleDeclaration, scale: number) {
   style.transform = `translateX(-50%) scale(${scale})`;
   // In larger steps, because the browser has to break the lines again.
   const width = WIDE_NAME / (Math.floor(scale * 8) / 8);
-  style.setProperty("--name-width", scale > 1 ? `${width}px` : "");
+  // A variable would take the browser much longer.
+  style.maxWidth = scale > 1 ? `${width}px` : "";
+}
+
+function resizeWideName(style: CSSStyleDeclaration, scale: number) {
+  resizeName(style, scale);
+  style.maxWidth = "";
 }
 
 function StepText({
@@ -294,7 +300,10 @@ function StepText({
     }
     return false;
   });
-  const element = useTextScale(MOST, resizeName);
+  const element = useTextScale(
+    MOST,
+    isBesideList ? resizeWideName : resizeName,
+  );
   return (
     <div
       ref={element}

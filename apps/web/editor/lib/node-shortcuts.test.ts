@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { copiedLines, duplicateSelectedNodes } from "./copy-steps";
 import { lineOf, type StepNode } from "./draft";
-import {
-  copiedLines,
-  duplicateSelectedNodes,
-  selectAllNodes,
-  shouldSuppressShortcut,
-} from "./node-shortcuts";
+import { selectAllNodes, shouldSuppressShortcut } from "./node-shortcuts";
 
 const node = (
   id: string,

@@ -12,7 +12,12 @@ import {
 import { type RefObject, useEffect } from "react";
 import { later } from "../components/later";
 import { toast } from "../components/toast";
-import { FIT_VIEW, hasOpenDialog, loadTidy } from "./canvas-actions";
+import {
+  FIT_VIEW,
+  hasOpenDialog,
+  loadCopySteps,
+  loadTidy,
+} from "./canvas-actions";
 import { CanvasBar } from "./canvas-bar";
 import { useCanvasWatcher } from "./canvas-watcher";
 import { useConnectionRule } from "./connection-rule";
@@ -48,6 +53,7 @@ const preloadTools = () => {
   DrawnLine.preload();
   // Who needs it is told when it fails.
   loadTidy().catch(() => {});
+  loadCopySteps().catch(() => {});
 };
 
 /** How a workflow is framed when it is opened: never larger than it is. */

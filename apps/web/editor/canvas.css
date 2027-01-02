@@ -417,7 +417,7 @@
   top: 79px;
   left: 50%;
   width: max-content;
-  max-width: var(--name-width, 160px);
+  max-width: 160px;
   text-align: center;
   transform: translateX(-50%);
   transform-origin: top;

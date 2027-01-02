@@ -2,22 +2,20 @@
 
 import { useReactFlow, useStoreApi } from "@xyflow/react";
 import { useMemo } from "react";
+import { tellNotLoaded } from "../components/later";
 import { toast } from "../components/toast";
 import { useEditor } from "./editor-context";
 import { NODE_SIZE } from "./lib/canvas-metrics";
 import { fromDraft, type StepData, type StepNode } from "./lib/draft";
 import { kindOf } from "./lib/kind";
-import {
-  copiedLines,
-  duplicateSelectedNodes,
-  selectAllNodes,
-} from "./lib/node-shortcuts";
+import { selectAllNodes } from "./lib/node-shortcuts";
 import type { Canvas } from "./lib/place-step";
 import type { Branch } from "./lib/shown-check";
 import { type Way, waysOf } from "./lib/ways";
 
 /** The code is downloaded when the pointer comes to the canvas. */
 export const loadTidy = () => import("./lib/tidy");
+export const loadCopySteps = () => import("./lib/copy-steps");
 
 export const ONE_MANUAL_TRIGGER =
   "Only one manual trigger is allowed per workflow";
@@ -101,7 +99,10 @@ export function useCanvasActions() {
       },
 
       /** The copies keep the lines between them. */
-      duplicate() {
+      async duplicate() {
+        const loaded = await loadCopySteps().catch(tellNotLoaded);
+        if (!loaded) return;
+        const { copiedLines, duplicateSelectedNodes } = loaded;
         const { nodes, edges } = shown();
         const copyOf = new Map<string, string>();
         const branches: Record<string, Branch[]> = {};
