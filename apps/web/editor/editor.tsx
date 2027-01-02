@@ -1,29 +1,42 @@
 "use client";
 
 import { ReactFlowProvider, useStore } from "@xyflow/react";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { later } from "../components/later";
+import type { RunView } from "../runs/run-view";
 import "@xyflow/react/dist/style.css";
-import { BottomBar } from "./bottom-bar";
+import "./canvas.css";
 import { Canvas, OPENING_VIEW } from "./canvas";
 import { useCanvasActions } from "./canvas-actions";
 import {
   EditorContext,
   type EditorContextValue,
+  type InsertAt,
   useEditor,
 } from "./editor-context";
 import { EditorHeader } from "./editor-header";
 import { MAX_ZOOM, MIN_ZOOM } from "./lib/canvas-metrics";
 import { fromDraft, type StepNode } from "./lib/draft";
 import { earlierSteps } from "./lib/earlier-steps";
-import { type EditorNodes, keyOfNode, newestNodes } from "./lib/nodes";
+import {
+  type EditorNodes,
+  keyOfNewStep,
+  keyOfNode,
+  newestNodes,
+} from "./lib/nodes";
 import { useValue, Value } from "./lib/value";
 import { LiveSteps } from "./live-steps";
 import { type EditorPage, openSession } from "./session";
 import type { ReturnedLogin } from "./step-panel-props";
 
-const NodePicker = later(() =>
-  import("./node-picker").then((loaded) => loaded.NodePicker),
+const AddStep = later(() =>
+  import("./add-step").then((loaded) => loaded.AddStep),
+);
+const FindStep = later(() =>
+  import("./find-step").then((loaded) => loaded.FindStep),
+);
+const InsertMenu = later(() =>
+  import("./insert-menu").then((loaded) => loaded.InsertMenu),
 );
 const StepPanel = later(() =>
   import("./panel/step-panel").then((loaded) => loaded.StepPanel),
@@ -59,15 +72,14 @@ export function Editor({
         initialMinZoom={MIN_ZOOM}
         initialMaxZoom={MAX_ZOOM}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="editor-colours editor">
           <EditorHeader />
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden border border-border/70 bg-card shadow-sm">
+          <div className="editor-canvas">
             <Canvas element={canvas} initial={initial} />
-            <BottomBar canvas={canvas} />
+            <OpenLists canvas={canvas} />
           </div>
         </div>
         <LiveSteps />
-        <OpenPicker />
         <OpenStep />
       </ReactFlowProvider>
     </EditorContext>
@@ -82,30 +94,57 @@ function contextOf(page: EditorPage, nodes: EditorNodes): EditorContextValue {
     workflowId: page.workflowId,
     session,
     stepStates: session.stepStates,
+    shownRun: new Value<RunView | null>(null),
+    hiddenRun: new Value<string | null>(null),
     nodeOf: (step) => byKey.get(keyOfNode(step)),
     newest: newestNodes(descriptions),
     iconOf: (step) => icons[keyOfNode(step)],
-    newStepBranchesOf: (step) => branches[keyOfNode(step)] ?? [],
+    newStepBranchesOf: (step) => {
+      const node = byKey.get(keyOfNode(step));
+      return (node && branches[keyOfNewStep(node, step.settings)]) ?? NO_WAYS;
+    },
     openStep: new Value<string | null>(null),
     isPickerOpen: new Value(false),
-    preloadPicker: NodePicker.preload,
+    isFindOpen: new Value(false),
+    insertAt: new Value<InsertAt | null>(null),
+    hoveredStep: new Value<string | null>(null),
+    isLineOpen: new Value(false),
+    tool: new Value<"select" | "move">("select"),
+    preloadPicker: AddStep.preload,
+    preloadFindStep: FindStep.preload,
+    preloadInsertMenu: InsertMenu.preload,
     preloadStepPanel: StepPanel.preload,
   };
 }
 
-function OpenPicker() {
-  const { isPickerOpen } = useEditor();
+/** The list of all steps, the small one beside a “+”, or the steps of this one. */
+function OpenLists({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
+  const { isPickerOpen, isFindOpen, insertAt } = useEditor();
+  const isFinding = useValue(isFindOpen);
+  const closeFind = () => isFindOpen.set(false);
   const isOpen = useValue(isPickerOpen);
-  const [wasOpen, setWasOpen] = useState(isOpen);
-  if (isOpen && !wasOpen) setWasOpen(true);
-  const close = () => isPickerOpen.set(false);
-  // It stays after the first time, so that it can slide out.
-  return wasOpen ? (
-    <NodePicker open={isOpen} onClose={close} onFailed={close} />
-  ) : null;
+  const at = useValue(insertAt);
+  const closeAll = () => isPickerOpen.set(false);
+  const closeOne = () => insertAt.set(null);
+  return (
+    <>
+      {isFinding && <FindStep onClose={closeFind} onFailed={closeFind} />}
+      {isOpen && (
+        <AddStep canvas={canvas} onClose={closeAll} onFailed={closeAll} />
+      )}
+      {at && (
+        <InsertMenu
+          at={at}
+          canvas={canvas}
+          onClose={closeOne}
+          onFailed={closeOne}
+        />
+      )}
+    </>
+  );
 }
 
-/** The settings of the step that was opened with a double click or the gear. */
+/** The settings of the step that was opened with a double click or “Edit”. */
 function OpenStep() {
   const { openStep } = useEditor();
   const id = useValue(openStep);
@@ -196,3 +235,4 @@ function StepSettings({
 }
 
 const NONE: never[] = [];
+const NO_WAYS: never[] = [];

@@ -3,6 +3,7 @@ import type { Database } from "@z8x/adapters/postgres";
 import type { WorkflowDraft } from "@z8x/core/contracts";
 import { limits } from "@z8x/core/limits";
 import { fingerprint } from "../../apps/web/editor/lib/fingerprint";
+import { shownName } from "../../apps/web/editor/lib/shown-name";
 import { address } from "./settings";
 import { addWorkflow, type DraftStep, draftOf, expect, test } from "./setup";
 
@@ -22,9 +23,11 @@ const simple = () =>
 const step = (page: Page, name: string) =>
   page
     .locator(".react-flow__node")
-    .filter({ has: page.getByText(name, { exact: true }) });
+    .filter({ has: page.getByText(shownName(name), { exact: true }) });
 const box = (page: Page, name: string) =>
   step(page, name).locator('[data-slot="base-node"]');
+/** Under the canvas. A message may have an “Undo” of its own. */
+const bar = (page: Page) => page.getByRole("toolbar", { name: "Canvas" });
 const saveState = (page: Page) => page.locator("header").getByRole("status");
 
 const draftIn = async (database: Database, id: string) => {
@@ -48,10 +51,16 @@ async function drag(page: Page, name: string, by: { x: number; y: number }) {
 }
 
 /** Draws a line from the way out of one step to the way into another. */
-async function connect(page: Page, from: string, to: string) {
+async function connect(
+  page: Page,
+  from: string,
+  to: string,
+  beforeRelease?: () => Promise<void>,
+) {
   await step(page, from).locator(".react-flow__handle.source").hover();
   await page.mouse.down();
   await step(page, to).locator(".react-flow__handle.target").hover();
+  await beforeRelease?.();
   await page.mouse.up();
 }
 
@@ -85,42 +94,50 @@ test("a person builds, connects, runs and publishes a workflow", async ({
   await page.goto(path);
   await expect(page.getByRole("button", { name: "Publish" })).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: "Execute workflow" }),
+    page.getByRole("button", { name: "Test workflow" }),
   ).toBeHidden();
 
-  await page.getByRole("button", { name: "Add the first step" }).click();
-  const picker = page.getByRole("dialog");
-  await picker.getByLabel("Search nodes").fill("man");
-  await picker.getByRole("button", { name: "Trigger manually" }).click();
-  await expect(picker.getByRole("button", { name: "Add one" })).toBeDisabled();
-  await picker.getByLabel("Search nodes").fill("format");
-  await picker.getByRole("button", { name: "Format text" }).click();
-  await picker.getByRole("button", { name: "Add one" }).click();
-  await picker.getByRole("button", { name: "Selected for workflow" }).click();
-  await expect(picker).toBeHidden();
+  // It asks for a trigger first, and then adds what follows behind it.
+  const start = page.getByRole("region", {
+    name: "What starts this workflow?",
+  });
+  await start.getByRole("button", { name: "Trigger manually" }).click();
+  await expect(start).toBeHidden();
+  await expect(step(page, "MANUAL_TRIGGER_1")).toHaveClass(/selected/);
 
-  const canvas = page.locator(".react-flow__pane");
-  const put = (name: string, x: number) =>
-    page
-      .getByText(name, { exact: true })
-      .first()
-      .dragTo(canvas, { targetPosition: { x, y: 300 } });
-  await put("Trigger manually", 200);
-  await put("Format text", 500);
+  const list = page.getByRole("dialog", { name: "Add step" });
+  await page.getByRole("button", { name: "Add step", exact: true }).click();
+  await expect(list.getByLabel("Search steps")).toBeFocused();
+  await expect(
+    list.getByRole("button", { name: "Trigger manually" }),
+  ).toBeDisabled();
+  await list.getByLabel("Search steps").fill("format");
+  await list
+    .getByRole("button", { name: "Format text" })
+    .dragTo(page.locator(".react-flow__pane"), {
+      targetPosition: { x: 500, y: 650 },
+    });
+  await expect(list).toBeHidden();
   await expect(step(page, "FORMAT_TEXT_1")).toBeVisible();
-  await put("Format text", 800);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Add a step after FORMAT TEXT 1" })
+    .click();
+  const menu = page.getByRole("dialog", { name: "Insert step" });
+  await menu.getByRole("button", { name: "Format text" }).click();
   await expect(step(page, "FORMAT_TEXT_2")).toBeVisible();
+  await expect(page.locator(".react-flow__edge")).toHaveCount(1);
   await connect(page, "MANUAL_TRIGGER_1", "FORMAT_TEXT_1");
-  await connect(page, "FORMAT_TEXT_1", "FORMAT_TEXT_2");
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
 
   // It would run in circles.
-  await connect(page, "FORMAT_TEXT_2", "FORMAT_TEXT_1");
-  await expect(page.getByText(/loop|circle/i)).toBeVisible();
+  await connect(page, "FORMAT_TEXT_2", "FORMAT_TEXT_1", async () => {
+    await expect(page.getByText(/loop|circle/i)).toBeVisible();
+  });
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
 
   // Neither text has settings yet.
-  const execute = page.getByRole("button", { name: "Execute workflow" });
+  const execute = page.getByRole("button", { name: "Test workflow" });
   await expect(execute).toBeDisabled();
   await execute.locator("..").hover();
   await expect(page.getByText("Finish configuring")).toBeVisible();
@@ -137,7 +154,8 @@ test("a person builds, connects, runs and publishes a workflow", async ({
   await database.run.deleteMany({ where: { workflowId } });
 
   await page.getByRole("button", { name: "Publish" }).click();
-  await expect(page.getByRole("button", { name: "Published" })).toBeDisabled();
+  await expect(page.getByText("Published", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Publish/ })).toBeHidden();
   const { activeVersionId } = await database.workflow.findUniqueOrThrow({
     where: { id: workflowId },
   });
@@ -145,7 +163,7 @@ test("a person builds, connects, runs and publishes a workflow", async ({
   // Moving a step is nothing to publish.
   await drag(page, "FORMAT_TEXT_2", { x: 40, y: 60 });
   await expect(saveState(page)).toHaveText("Saved");
-  await expect(page.getByRole("button", { name: "Published" })).toBeVisible();
+  await expect(page.getByText("Published", { exact: true })).toBeVisible();
 });
 
 test("settings are saved at once, and can be undone and redone", async ({
@@ -164,7 +182,7 @@ test("settings are saved at once, and can be undone and redone", async ({
   await expect.poll(textIn, { timeout: 700 }).toBe("changed");
   await page.keyboard.press("Control+z");
   await expect.poll(textIn).toBe("hello");
-  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await expect(bar(page).getByRole("button", { name: "Undo" })).toBeDisabled();
   await page.keyboard.press("Control+Shift+z");
   await expect.poll(textIn).toBe("changed");
 
@@ -172,7 +190,7 @@ test("settings are saved at once, and can be undone and redone", async ({
   await box(page, "FORMAT_TEXT_1").click();
   await page.keyboard.press("Delete");
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(page.locator(".react-flow__edge")).toHaveCount(2);
   await expect(step(page, "FORMAT_TEXT_1")).toBeVisible();
 });
@@ -199,8 +217,8 @@ test("a new name stays when the step is dragged next", async ({
   await box(page, "CLEAN").click();
   await page.keyboard.press("Control+d");
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
-  await page.getByRole("button", { name: "Refine layout" }).click();
-  await page.getByRole("button", { name: "Refine layout" }).click();
+  await page.getByRole("button", { name: "Tidy workflow" }).click();
+  await page.getByRole("button", { name: "Tidy workflow" }).click();
   await expect(page.getByText("Layout is already tidy")).toBeVisible();
 });
 
@@ -340,7 +358,7 @@ test("pausing says what it does, and resuming offers to publish", async ({
   };
   await page.goto(path);
   await page.getByRole("button", { name: "Publish" }).click();
-  await expect(page.getByRole("button", { name: "Published" })).toBeVisible();
+  await expect(page.getByText("Published", { exact: true })).toBeVisible();
 
   await pick("Pause");
   const question = page.getByRole("alertdialog");
@@ -355,7 +373,7 @@ test("pausing says what it does, and resuming offers to publish", async ({
   await pick("Resume");
   await question.getByRole("button", { name: "Publish and resume" }).click();
   await expect(page.getByText("This workflow is paused")).toBeHidden();
-  await expect(page.getByRole("button", { name: "Published" })).toBeVisible();
+  await expect(page.getByText("Published", { exact: true })).toBeVisible();
   expect(await pausedAt()).toBeNull();
 
   // Without a trigger, neither button publishes.
@@ -365,7 +383,7 @@ test("pausing says what it does, and resuming offers to publish", async ({
   await box(page, "MANUAL_TRIGGER_1").click();
   await page.keyboard.press("Delete");
   await expect(
-    page.getByRole("button", { name: "Publish", exact: true }),
+    page.getByRole("button", { name: "Publish changes" }),
   ).toBeDisabled();
   await pick("Resume");
   await expect(question).toContainText("Add a trigger first.");
@@ -403,7 +421,7 @@ test("says how to try a workflow that needs a real event", async ({
     page.getByText(/publish it and send a real event/),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Execute workflow" }),
+    page.getByRole("button", { name: "Test workflow" }),
   ).toBeHidden();
 });
 
@@ -471,7 +489,7 @@ test("a step follows the pointer everywhere, not from point to point", async ({
   expect(after.y - before.y).toBeCloseTo(2, 1);
 });
 
-test("dragging one of 100 steps redraws no other step", async ({
+test("dragging one of 100 steps redraws no step", async ({
   signedIn,
   database,
 }) => {
@@ -503,7 +521,8 @@ test("dragging one of 100 steps redraws no other step", async ({
     globalThis.drawn = {};
   });
   await drag(page, "STEP_44", { x: 60, y: 40 });
-  expect(Object.keys(await drawn())).toEqual(["s44"]);
+  // Not even the one that moves: only its place changes.
+  expect(Object.keys(await drawn())).toEqual([]);
 });
 
 declare global {
@@ -585,7 +604,7 @@ test("nobody reaches a workflow of another workspace", async ({
   };
   await press(() => page.getByRole("button", { name: "Publish" }).click());
   await press(() =>
-    page.getByRole("button", { name: "Execute workflow" }).click(),
+    page.getByRole("button", { name: "Test workflow" }).click(),
   );
   await press(async () => {
     await page.getByRole("button", { name: "Unpaid bills" }).click();

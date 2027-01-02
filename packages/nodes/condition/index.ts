@@ -10,6 +10,7 @@ export default defineNode({
   name: "Condition",
   description: "Branch to True or False based on a rule",
   icon: "funnel",
+  iconColour: "amber",
   input: comparison
     .extend({
       value: value.describe(

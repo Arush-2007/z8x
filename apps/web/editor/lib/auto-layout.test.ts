@@ -34,7 +34,7 @@ const at = (nodes: Node[], id: string) => {
 };
 
 // Not imported, so that changing the spacing fails here.
-const COLUMN_SPACING = 360;
+const COLUMN_SPACING = 180;
 const ROW_SPACING = 160;
 
 describe("autoLayoutNodes", () => {
@@ -240,6 +240,54 @@ describe("autoLayoutNodes", () => {
   });
 });
 
+describe("autoLayoutNodes: what stands in the way", () => {
+  it("makes room for a line that passes other steps", () => {
+    // The first way goes straight to the end, and the second through a step.
+    const result = autoLayoutNodes(
+      [node("write"), node("format"), node("add")],
+      [edge("write", "format"), edge("write", "add"), edge("add", "format")],
+    );
+    expect(at(result, "format").y).toBe(at(result, "write").y);
+    // Its name ends at 130, and the line passes at 40.
+    expect(
+      Math.abs(at(result, "add").y - at(result, "write").y),
+    ).toBeGreaterThanOrEqual(90);
+  });
+
+  it("gives every step the room that its texts and its lines need", () => {
+    const nodes = [node("a"), node("b"), node("c")];
+    const edges = [edge("a", "b"), edge("b", "c")];
+    const [, b, c] = autoLayoutNodes(nodes, edges, {
+      rooms: new Map([
+        ["a", { left: 20, right: 20 }],
+        ["b", { left: 20, right: 190 }],
+        ["c", { left: 60, right: 60 }],
+      ]),
+    });
+    // Short names still leave a line between the steps.
+    expect(b?.position.x).toBe(140);
+    expect((c?.position.x ?? 0) - 140).toBeGreaterThanOrEqual(190 + 60);
+  });
+
+  it("starts lines at the rows of a list, and leaves room below it", () => {
+    const list = { ...node("list"), measured: { width: 172, height: 260 } };
+    const joins = [
+      { source: "list", target: "x", offset: 50 },
+      { source: "list", target: "y", offset: 190 },
+    ];
+    const result = autoLayoutNodes(
+      [list, node("x"), node("y"), node("alone")],
+      joins,
+    );
+    const top = at(result, "list").y;
+    expect(at(result, "x").y).toBeLessThan(at(result, "y").y);
+    // Both lie around the rows, and not around the top of the list.
+    const middle = (at(result, "x").y + at(result, "y").y) / 2 - top;
+    expect(Math.abs(middle - 120)).toBeLessThanOrEqual(10);
+    expect(at(result, "alone").y).toBeGreaterThan(top + 260);
+  });
+});
+
 describe("autoLayoutNodes: fitting the canvas horizontally", () => {
   /** Bounds as React Flow's `fitView` measures them: node boxes, not labels. */
   const bounds = (nodes: Node[]) => {
@@ -261,41 +309,21 @@ describe("autoLayoutNodes: fitting the canvas horizontally", () => {
     [...lanes.map((l) => edge("t", l)), ...lanes.map((l) => edge(l, `${l}2`))],
   ];
 
-  it("widens a tall workflow to match the canvas ratio", () => {
+  it("widens a tall workflow, but never so far that its lines get long", () => {
     const [nodes, edges] = tallWorkflow();
-    const aspectRatio = 1400 / 700; // a typical wide canvas
 
     const before = bounds(autoLayoutNodes(nodes, edges));
-    const after = bounds(autoLayoutNodes(nodes, edges, { aspectRatio }));
+    const wide = bounds(autoLayoutNodes(nodes, edges, { aspectRatio: 2 }));
+    expect(wide.height).toBe(before.height); // vertical rhythm untouched
+    expect(wide.width - 80).toBeCloseTo((before.width - 80) * 1.6, -1);
 
-    expect(before.width / before.height).toBeLessThan(aspectRatio);
-    // Lands on the canvas ratio (within one grid snap), so fitView's
-    // min(xZoom, yZoom) binds on both axes at once.
-    expect(after.width / after.height).toBeCloseTo(aspectRatio, 1);
-    expect(after.height).toBe(before.height); // vertical rhythm untouched
-  });
-
-  it("keeps the fit filling ~70% of the canvas on BOTH axes", () => {
-    const [nodes, edges] = tallWorkflow();
-    const view = { width: 1400, height: 700 };
-    const result = bounds(
+    // A canvas that is hardly wider than the workflow needs no more than that.
+    const narrow = bounds(
       autoLayoutNodes(nodes, edges, {
-        aspectRatio: view.width / view.height,
+        aspectRatio: (before.width + 60) / before.height,
       }),
     );
-
-    // Mirrors getViewportForBounds: zoom = min(xZoom, yZoom), where the editor's
-    // `padding: 0.15` a side leaves 70% of the viewport for the content.
-    const FILL = 0.7;
-    const zoom = Math.min(
-      (view.width * FILL) / result.width,
-      (view.height * FILL) / result.height,
-    );
-    const horizontalFill = (result.width * zoom) / view.width;
-
-    // Matching the aspect ratio makes the x axis bind too, so the horizontal
-    // fill lands on FILL rather than trailing behind the vertical one.
-    expect(horizontalFill).toBeGreaterThan(FILL - 0.05);
+    expect(narrow.width).toBeCloseTo(before.width + 60, -1);
   });
 
   it("never compresses a wide workflow back onto its labels", () => {
@@ -342,7 +370,7 @@ describe("autoLayoutNodes: fitting the canvas horizontally", () => {
       (a, b) => a - b,
     );
     expect((columns[1] ?? 0) - (columns[0] ?? 0)).toBeLessThanOrEqual(
-      COLUMN_SPACING * 4,
+      COLUMN_SPACING * 2,
     );
   });
 

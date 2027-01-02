@@ -292,11 +292,11 @@ test("the branches of a step can be chosen, and a renamed one keeps its lines", 
   const view = await show(workflow, "city");
   expect(view.ways.map(({ name, count }) => [name, count])).toEqual([
     ["New Delhi", "1"],
-    ["Default", "1"],
+    ["Otherwise", "1"],
     ["Mumbai", "1"], // It is gone from the workflow.
   ]);
   expect(textsOf(view)).toEqual([
-    "#3 went to Default",
+    "#3 went to Otherwise",
     "#2 went to Mumbai",
     "#1 went to New Delhi",
   ]);

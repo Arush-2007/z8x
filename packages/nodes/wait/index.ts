@@ -101,6 +101,7 @@ export default defineNode({
   name: "Wait",
   description: "Wait for minutes, hours or days, or until a date",
   icon: "hourglass",
+  iconColour: "amber",
   input,
   output: z.object({
     time: z.string().meta(shown({ title: "When it went on (ISO)" })),
