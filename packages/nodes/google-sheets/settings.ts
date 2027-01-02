@@ -27,6 +27,7 @@ export const ACTIONS = {
   update: "Update Row",
   delete: "Delete Row",
   format: "Format Sheet",
+  calculate: "Calculate",
 };
 export type ActionName = keyof typeof ACTIONS;
 
@@ -310,6 +311,96 @@ const forDelete = {
           warning: "Matching rows are deleted when this step runs.",
           ...SEVERAL.look,
           ...onlyFor("delete"),
+        },
+      }),
+    ),
+};
+
+// --------------------------------------------------------------- Calculating
+
+const CALCULATIONS = {
+  total: "Total",
+  count: "Count",
+  average: "Average",
+  smallest: "Smallest",
+  largest: "Largest",
+};
+
+const calculation = z.object({
+  how: z
+    .enum(
+      Object.keys(CALCULATIONS) as (keyof typeof CALCULATIONS)[],
+      "Choose what to calculate",
+    )
+    .default("total")
+    .meta(
+      shown({
+        title: "Calculation",
+        field: {
+          kind: "choice",
+          names: CALCULATIONS,
+          helps: {
+            total: "Adds up the numbers in the column.",
+            count: "How many rows have something in the column.",
+            average: "The total, divided by how many numbers there are.",
+            smallest: "The lowest number in the column.",
+            largest: "The highest number in the column.",
+          },
+        },
+      }),
+    ),
+  column,
+});
+export type Calculation = z.infer<typeof calculation>;
+
+/** What a result is called, such as “Total of Amount”. `RESULT_NAMES` says the same. */
+export const resultName = ({ how, column }: Calculation) =>
+  `${CALCULATIONS[how]} of ${column}`;
+export const NUMBER_OF_ROWS = "Number of rows";
+/** For the variable picker. */
+const RESULT_NAMES = [
+  "{eachOf}",
+  "{calculations.how} of {calculations.column}",
+  NUMBER_OF_ROWS,
+];
+
+const forCalculate = {
+  onlyConditions: conditions.default([]).meta(
+    shown({
+      title: "Only rows where",
+      description: "Without a condition, it uses every row.",
+      field: { kind: "row-match", ...onlyFor("calculate") },
+    }),
+  ),
+  calculations: z
+    .array(calculation)
+    .default([])
+    .meta({
+      ...shown({
+        title: "Calculate",
+        field: {
+          kind: "list",
+          itemName: "calculation",
+          inLine: "without-titles",
+          ...onlyFor("calculate"),
+        },
+      }),
+      ...least,
+    }),
+  eachOf: z
+    .string("Choose a column")
+    .trim()
+    .default("")
+    .meta(
+      shown({
+        title: "One result for each",
+        description:
+          "One result for each different value in this column, such as one for each car. Rows without a value there are left out. “All rows together” gives a single result.",
+        field: {
+          kind: "sheet-column",
+          none: "All rows together",
+          inline: true,
+          ...onlyFor("calculate"),
         },
       }),
     ),
@@ -664,6 +755,7 @@ export const input = z
               update: "edit",
               delete: "delete",
               format: "format",
+              calculate: "calculate",
             },
           },
         }),
@@ -674,6 +766,7 @@ export const input = z
     ...forDelete,
     ...forAdd,
     ...forFormat,
+    ...forCalculate,
   })
   .superRefine((settings, problems) => {
     const named = CHECKS[settings.action](settings, problems);
@@ -783,6 +876,38 @@ const CHECKS: Record<
       ...rowFormats.flatMap((one, index) =>
         namedInRows(one, ["rowFormats", index], problems),
       ),
+    ];
+  },
+
+  calculate({ onlyConditions, calculations, eachOf }, problems) {
+    const report = reporter(problems);
+    if (calculations.length === 0) {
+      report(["calculations"], "Add a calculation");
+    }
+    const names = new Set([plain(NUMBER_OF_ROWS)]);
+    for (const [index, one] of calculations.entries()) {
+      const name = resultName(one);
+      if (names.has(plain(name))) {
+        report(
+          ["calculations", index, "column"],
+          `“${name}” is calculated already`,
+        );
+      }
+      names.add(plain(name));
+    }
+    if (names.has(plain(eachOf))) {
+      report(
+        ["eachOf"],
+        `A result is called “${eachOf}” too. Give the column another name in the sheet`,
+      );
+    }
+    return [
+      ...inConditions(onlyConditions, "onlyConditions"),
+      ...calculations.map(({ column }, index) => ({
+        name: column,
+        path: ["calculations", index, "column"],
+      })),
+      { name: eachOf, path: ["eachOf"] },
     ];
   },
 };
@@ -897,16 +1022,32 @@ export const RESULTS = [
   "not found",
   "formatted",
   "already formatted",
+  "calculated",
 ] as const;
 
+/** The results of Calculate belong to no row, and say by themselves what they are. */
+const notForCalculate = {
+  offeredWhen: onlyFor(
+    ...(Object.keys(ACTIONS) as ActionName[]).filter(
+      (action) => action !== "calculate",
+    ),
+  ).showWhen,
+};
+
 export const output = z.object({
-  ...rowFields,
   /** Null when there is no row. */
   rowNumber: z
     .number()
     .nullable()
-    .meta(shown({ title: "Row number" })),
-  result: z.enum(RESULTS).meta(shown({ title: "What happened" })),
+    .meta(shown({ title: "Row number", ...notForCalculate })),
+  /** For Calculate, the results by their names. */
+  row: rowFields.row.meta({
+    ...(rowFields.row.meta() as Shown),
+    namesWhile: { ...onlyFor("calculate").showWhen, names: RESULT_NAMES },
+  } satisfies Shown),
+  result: z
+    .enum(RESULTS)
+    .meta(shown({ title: "What happened", ...notForCalculate })),
 });
 export type Output = z.infer<typeof output>;
 export type Item = InputItem<Settings, Output>;

@@ -7,6 +7,7 @@ import {
   openOptions,
   openPage,
   openPanel,
+  pickerOf,
   save,
   savedStep,
   side,
@@ -239,4 +240,66 @@ test("formats are made in cards, sorted and removed", async ({ signedIn }) => {
       { rows: "heading", bold: true },
     ],
   });
+});
+
+test("Calculate has its lines as drawn, and the next step gets the results", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("calculates");
+  const google = await playGoogle(page);
+  const columns = ["VEHICLE NUMBER", "TOTAL AMOUNT", "PAID AMOUNT"];
+  const seen = { ...chosen.seen, columns };
+  const tab = google.files[chosen.spreadsheetId]?.tabs[0];
+  if (!tab) throw new Error("No tab");
+  tab.names = columns;
+  await openPage(page, {
+    steps: [
+      aStep("sum", "google-sheets", { action: "find", ...chosen, seen }),
+      aStep("text", "format-text", {}),
+    ],
+  });
+  const panel = await openPanel(page, NAME);
+  await choose(panel, "Action", "Calculate");
+  const line = (n: number) =>
+    panel.getByRole("group", { name: `Calculation ${n}`, exact: true });
+  const remove = panel.getByRole("button", { name: /^Remove calculation/ });
+  await expect(line(1)).toBeVisible();
+  await expect(remove).toBeHidden();
+  await choose(line(1), "Column", "TOTAL AMOUNT");
+  await panel.getByRole("button", { name: "Add calculation" }).click();
+  await expect(remove).toHaveCount(2);
+  await choose(line(2), "Column", "TOTAL AMOUNT");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.getByText("is calculated already")).toBeVisible();
+  await choose(line(2), "Calculation", "Average");
+
+  const each = panel.getByRole("combobox", { name: "One result for each" });
+  await expect(each).toHaveText("All rows together");
+  await choose(panel, "One result for each", "VEHICLE NUMBER");
+  await choose(panel, "One result for each", "All rows together");
+  await choose(panel, "One result for each", "VEHICLE NUMBER");
+  await save(panel);
+  expect((await savedStep(page, "sum")).settings).toEqual({
+    ...chosen,
+    seen,
+    headingRow: 1,
+    action: "calculate",
+    onlyConditions: [],
+    calculations: [
+      { how: "total", column: "TOTAL AMOUNT" },
+      { how: "average", column: "TOTAL AMOUNT" },
+    ],
+    eachOf: "VEHICLE NUMBER",
+  });
+
+  const next = await openPanel(page, "FORMAT_TEXT_1");
+  await next.getByRole("button", { name: "Field" }).first().click();
+  const picker = pickerOf(page);
+  await picker.getByRole("button", { name: /Calculate/ }).click();
+  await expect(picker.getByRole("option")).toHaveText([
+    /^VEHICLE NUMBER/,
+    /^Total of TOTAL AMOUNT/,
+    /^Average of TOTAL AMOUNT/,
+    /^Number of rows/,
+  ]);
 });

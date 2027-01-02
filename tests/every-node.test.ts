@@ -291,10 +291,25 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       expect(input.description, "add .describe() to its input").toBeTruthy();
 
       checkSettings(input, { place: "input" });
-      for (const [field, { title, namesFrom }] of Object.entries(
-        output.properties ?? {},
-      )) {
+      for (const [
+        field,
+        { title, namesFrom, namesWhile, offeredWhen },
+      ] of Object.entries(output.properties ?? {})) {
         expect(title, `output.${field} needs a title`).toBeTruthy();
+        for (const only of [namesWhile, offeredWhen]) {
+          if (!only) continue;
+          expect(input.properties?.[only.setting]?.enum).toEqual(
+            expect.arrayContaining(only.values),
+          );
+        }
+        for (const [, place = ""] of (namesWhile?.names ?? []).flatMap(
+          (name) => [...name.matchAll(/\{([^}]*)\}/g)],
+        )) {
+          const [setting = "", inside] = place.split(".");
+          const own = input.properties?.[setting];
+          const used = inside ? own?.items?.properties?.[inside] : own;
+          expect(used, `no setting ${place}`).toBeDefined();
+        }
         if (!namesFrom) continue;
         const names = namesFrom
           .split(".")

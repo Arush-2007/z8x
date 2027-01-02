@@ -20,7 +20,7 @@ function open(type: string, lines: OpenedLine[], settings: JsonObject = {}) {
   const node = nodes.find(type, 1);
   const content = node && asSetIn(node, settings).dashboard?.content;
   if (!content) throw new Error(`${type} has nothing to open`);
-  return contentOf(lines, content, settings);
+  return contentOf(lines, content, { type, version: 1, settings });
 }
 /** The rows as text, with a star at each marked cell. */
 function rows(type: string, lines: OpenedLine[], settings: JsonObject = {}) {

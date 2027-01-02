@@ -1,7 +1,7 @@
 "use client";
 
 import type { DescribedSchema, Field } from "@z8x/core/node-format";
-import { PaintRoller, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { PaintRoller, Pencil, Plus, Search, Sigma, Trash2 } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -19,6 +19,7 @@ const ICONS: Record<Icon, typeof Plus> = {
   edit: Pencil,
   delete: Trash2,
   format: PaintRoller,
+  calculate: Sigma,
 };
 
 type TitleSetting = Setting & { field: TitleField };

@@ -131,10 +131,17 @@ export function SheetTabField({ value, control }: FieldProps<string>) {
 
 /** Not the name of any column, because names have no spaces around them. */
 const MISSING = " missing ";
+const NONE = " none ";
 
 /** One column of the chosen tab. */
 export const SheetColumnField = ({ setting, ...props }: FieldProps<string>) => (
-  <ColumnSelect {...props} placeholder={setting.schema.title} />
+  <ColumnSelect
+    {...props}
+    placeholder={setting.schema.title}
+    none={
+      setting.field.kind === "sheet-column" ? setting.field.none : undefined
+    }
+  />
 );
 
 export function ColumnSelect({
@@ -142,18 +149,21 @@ export function ColumnSelect({
   onChange,
   control,
   placeholder,
+  none,
 }: {
   value: string;
   onChange: (name: string) => void;
   control: Partial<FieldProps["control"]> & { "aria-label"?: string };
   placeholder?: string;
+  /** What people read for no column, if they may choose that. */
+  none?: string;
 }) {
   const columns = useSheet().seen?.columns ?? [];
   if (columns.length === 0) {
     return (
       <Input
         {...control}
-        placeholder={placeholder}
+        placeholder={none ?? placeholder}
         autoComplete="off"
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -164,9 +174,11 @@ export function ColumnSelect({
   const isMissing = value.trim() !== "" && column === undefined;
   return (
     <Select
-      value={isMissing ? MISSING : (column ?? "")}
+      value={isMissing ? MISSING : (column ?? (none ? NONE : ""))}
       // Radix also reports an empty value when the list changes.
-      onValueChange={(name) => name !== "" && onChange(name)}
+      onValueChange={(name) =>
+        name !== "" && onChange(name === NONE ? "" : name)
+      }
     >
       <SelectTrigger
         {...control}
@@ -181,6 +193,7 @@ export function ColumnSelect({
             {value} (not found)
           </SelectItem>
         ) : null}
+        {none ? <SelectItem value={NONE}>{none}</SelectItem> : null}
         {columns.map((name) => (
           <SelectItem key={name} value={name}>
             {name}

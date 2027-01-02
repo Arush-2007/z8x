@@ -7,9 +7,11 @@ export default {
     sheetId: "0",
     values: { Name: "Asha" },
   },
-  otherSettings: ["find", "update", "delete", "format"].map((action) => ({
-    action,
-  })),
+  otherSettings: ["find", "update", "delete", "format", "calculate"].map(
+    (action) => ({
+      action,
+    }),
+  ),
   answer: [
     {
       status: 200,

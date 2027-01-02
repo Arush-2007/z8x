@@ -43,12 +43,16 @@ type FieldKind =
         | "json"
         /** One tab of the chosen spreadsheet. */
         | "sheet-tab"
-        /** One column of the chosen tab, by name. */
-        | "sheet-column"
         /** A whole number from the schema's least to its most, with − and +. */
         | "stepper"
         /** Where a row of numbers begins, such as `0001`. Shows what follows. */
         | "first-number";
+    }
+  | {
+      /** One column of the chosen tab, by name. */
+      kind: "sheet-column";
+      /** What people read for no column, if that is a choice too. */
+      none?: string;
     }
   | {
       /** `#FCE8B2`, or empty for none. Two that follow each other share a line. */
@@ -106,7 +110,10 @@ type FieldKind =
        */
       look?: "title" | "radio";
       /** For `title`: the picture before each option. */
-      icons?: Record<string, "add" | "find" | "edit" | "delete" | "format">;
+      icons?: Record<
+        string,
+        "add" | "find" | "edit" | "delete" | "format" | "calculate"
+      >;
       /** What a line that sums up the settings says for an option. */
       short?: Record<string, string>;
       /**
@@ -128,8 +135,11 @@ type FieldKind =
        * id when it adds an item, and never shows it.
        */
       idSetting?: string;
-      /** The settings of an item stand beside each other, without “Case 1”. */
-      inLine?: boolean;
+      /**
+       * The settings of an item stand beside each other, without “Case 1”. Leave
+       * out their titles where the values say enough.
+       */
+      inLine?: boolean | "without-titles";
       /**
        * Each item is one line that says what is set, with an example of its look.
        * It opens in a card beside the panel.
@@ -195,6 +205,15 @@ export type Shown = {
    * such as `seen.columns`. The variable picker then offers them before any run.
    */
   namesFrom?: string;
+  /**
+   * For a record in the output: the names in it while a setting has one of these
+   * values. `{column}` stands for a setting, and one that is empty gives no name.
+   * `{sums.how} of {sums.column}` gives a name for each entry of the list `sums`.
+   * A choice is written as people read it.
+   */
+  namesWhile?: ShowWhen & { names: string[] };
+  /** For a field of the output: the variable picker offers it only then. */
+  offeredWhen?: ShowWhen;
 };
 
 /**
@@ -209,6 +228,8 @@ export type DescribedSchema = JsonObject & {
   description?: string;
   field?: Field;
   namesFrom?: string;
+  namesWhile?: Shown["namesWhile"];
+  offeredWhen?: ShowWhen;
   properties?: Record<string, DescribedSchema>;
   items?: DescribedSchema;
 };
