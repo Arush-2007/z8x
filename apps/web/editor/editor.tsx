@@ -3,6 +3,7 @@
 import { ReactFlowProvider, useStore } from "@xyflow/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { later } from "../components/later";
+import type { RunView } from "../runs/run-view";
 import "@xyflow/react/dist/style.css";
 import "./canvas.css";
 import { Canvas, OPENING_VIEW } from "./canvas";
@@ -30,6 +31,9 @@ import type { ReturnedLogin } from "./step-panel-props";
 
 const AddStep = later(() =>
   import("./add-step").then((loaded) => loaded.AddStep),
+);
+const FindStep = later(() =>
+  import("./find-step").then((loaded) => loaded.FindStep),
 );
 const InsertMenu = later(() =>
   import("./insert-menu").then((loaded) => loaded.InsertMenu),
@@ -90,6 +94,8 @@ function contextOf(page: EditorPage, nodes: EditorNodes): EditorContextValue {
     workflowId: page.workflowId,
     session,
     stepStates: session.stepStates,
+    shownRun: new Value<RunView | null>(null),
+    hiddenRun: new Value<string | null>(null),
     nodeOf: (step) => byKey.get(keyOfNode(step)),
     newest: newestNodes(descriptions),
     iconOf: (step) => icons[keyOfNode(step)],
@@ -99,25 +105,30 @@ function contextOf(page: EditorPage, nodes: EditorNodes): EditorContextValue {
     },
     openStep: new Value<string | null>(null),
     isPickerOpen: new Value(false),
+    isFindOpen: new Value(false),
     insertAt: new Value<InsertAt | null>(null),
     hoveredStep: new Value<string | null>(null),
     isLineOpen: new Value(false),
     tool: new Value<"select" | "move">("select"),
     preloadPicker: AddStep.preload,
+    preloadFindStep: FindStep.preload,
     preloadInsertMenu: InsertMenu.preload,
     preloadStepPanel: StepPanel.preload,
   };
 }
 
-/** The list of all steps, or the small one beside a “+”. */
+/** The list of all steps, the small one beside a “+”, or the steps of this one. */
 function OpenLists({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
-  const { isPickerOpen, insertAt } = useEditor();
+  const { isPickerOpen, isFindOpen, insertAt } = useEditor();
+  const isFinding = useValue(isFindOpen);
+  const closeFind = () => isFindOpen.set(false);
   const isOpen = useValue(isPickerOpen);
   const at = useValue(insertAt);
   const closeAll = () => isPickerOpen.set(false);
   const closeOne = () => insertAt.set(null);
   return (
     <>
+      {isFinding && <FindStep onClose={closeFind} onFailed={closeFind} />}
       {isOpen && (
         <AddStep canvas={canvas} onClose={closeAll} onFailed={closeAll} />
       )}

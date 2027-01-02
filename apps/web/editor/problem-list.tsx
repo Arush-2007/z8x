@@ -1,9 +1,10 @@
 "use client";
 
-import { TriangleAlertIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useCanvasActions } from "./canvas-actions";
 import { useEditor } from "./editor-context";
 import { stopsRunning } from "./lib/shown-check";
+import { shownName } from "./lib/shown-name";
 import { useValue } from "./lib/value";
 
 /** Why publishing or starting was refused. Clicking a problem selects its step. */
@@ -15,40 +16,40 @@ export function ProblemList() {
   return (
     <section
       aria-label={refusal.title}
-      className="nowheel flex max-h-80 w-80 flex-col rounded-xl border-2 border-primary bg-card text-sm shadow-sm"
+      className="floating-bar problem-list nowheel"
     >
-      <div className="flex items-start gap-2 p-3 pb-2">
-        <h2 className="flex-1 font-medium">{refusal.title}</h2>
+      <header>
+        <h2>{refusal.title}</h2>
         <button
           type="button"
           aria-label="Close"
-          className="text-muted-foreground hover:text-foreground"
+          className="bar-button"
           onClick={() => session.refusal.set(null)}
         >
-          <XIcon className="size-4" />
+          <XIcon />
         </button>
-      </div>
-      <ul className="themed-scrollbar min-h-0 overflow-y-auto px-1.5 pb-1.5">
+      </header>
+      <ul className="themed-scrollbar">
         {refusal.problems.filter(stopsRunning).map((problem) => {
           const { stepId, setting, message } = problem;
           const text = (
             <>
-              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 fill-amber-400 text-amber-950" />
-              <span className="min-w-0 break-words">{message}</span>
+              <TriangleAlertIcon className="problem-icon" />
+              <Message text={message} />
             </>
           );
-          const look = "flex w-full gap-2 rounded-lg px-1.5 py-1.5 text-left";
           return (
-            <li key={`${stepId} ${setting} ${message}`} className="text-xs">
+            <li key={`${stepId} ${setting} ${message}`}>
               {stepId === null ? (
-                <p className={look}>{text}</p>
+                <p className="problem-row">{text}</p>
               ) : (
                 <button
                   type="button"
-                  className={`${look} hover:bg-accent`}
+                  className="problem-row"
                   onClick={() => select(stepId)}
                 >
                   {text}
+                  <ChevronRightIcon />
                 </button>
               )}
             </li>
@@ -56,5 +57,18 @@ export function ProblemList() {
         })}
       </ul>
     </section>
+  );
+}
+
+/** Where the problem is stands in the first line, and what it is below it. */
+function Message({ text }: { text: string }) {
+  const [where = "", what = ""] = text
+    .replace(/“[^”]*”/, shownName)
+    .split(/(?<=[:.]) (.*)/s);
+  return (
+    <span>
+      <strong>{where} </strong>
+      {what}
+    </span>
   );
 }

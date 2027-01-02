@@ -12,24 +12,22 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { type KeyboardEvent, useState } from "react";
+import { useState } from "react";
 import { later } from "../components/later";
 import { LongText } from "../components/long-text";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { SidebarTrigger } from "../components/ui/sidebar";
 import { useHint } from "../components/use-hint";
 import { useMenu } from "../components/use-menu";
 import { dashboardOf } from "../dashboard/address";
-import { useChange } from "../lib/use-change";
-import { LONGEST_NAME } from "../workflows/names";
-import { renameAction } from "./actions";
 import { useEditor } from "./editor-context";
 import type { SaveState } from "./lib/saver";
 import { useValue } from "./lib/value";
 import { TestButton } from "./test-button";
 import { usePublish } from "./use-publish";
 
+const NameField = later(() =>
+  import("./name-field").then((loaded) => loaded.NameField),
+);
 const MoreActionsMenu = later(() =>
   import("./more-actions-menu").then((loaded) => loaded.MoreActionsMenu),
 );
@@ -79,66 +77,27 @@ function Views() {
 }
 
 function WorkflowName() {
-  const { session, workflowId } = useEditor();
+  const { session } = useEditor();
   const name = useValue(session.name);
-  /** Null while nobody renames it. */
-  const [typed, setTyped] = useState<string | null>(null);
-  const { isPending, run } = useChange();
+  const [isRenaming, setIsRenaming] = useState(false);
+  const close = () => setIsRenaming(false);
 
-  if (typed === null) {
-    return (
-      <h1>
-        <LongText label="Name" whole={name}>
-          <button
-            type="button"
-            title="Rename"
-            className="text-left"
-            onClick={() => setTyped(name)}
-          >
-            {name}
-          </button>
-        </LongText>
-      </h1>
-    );
-  }
-
-  const save = () => {
-    if (isPending) return;
-    const wanted = typed.trim();
-    setTyped(null);
-    if (!wanted || wanted === name) return;
-    // Shown at once, and put back if it fails.
-    session.name.set(wanted);
-    run(
-      async () => {
-        const outcome = await renameAction(workflowId, wanted).catch(
-          (error) => {
-            session.name.set(name);
-            throw error;
-          },
-        );
-        if ("problem" in outcome) session.name.set(name);
-        return outcome;
-      },
-      () => {},
-    );
-  };
-  const press = (event: KeyboardEvent) => {
-    if (event.key === "Enter") save();
-    else if (event.key === "Escape") setTyped(null);
-  };
+  if (isRenaming) return <NameField onClose={close} onFailed={close} />;
   return (
-    <Input
-      aria-label="Workflow name"
-      value={typed}
-      maxLength={LONGEST_NAME}
-      autoFocus
-      onFocus={(event) => event.target.select()}
-      onChange={(event) => setTyped(event.target.value)}
-      onBlur={save}
-      onKeyDown={press}
-      className="h-9 w-auto min-w-[100px] px-2"
-    />
+    <h1>
+      <LongText label="Name" whole={name}>
+        <button
+          type="button"
+          title="Rename"
+          className="text-left"
+          onPointerEnter={NameField.preload}
+          onFocus={NameField.preload}
+          onClick={() => setIsRenaming(true)}
+        >
+          {name}
+        </button>
+      </LongText>
+    </h1>
   );
 }
 
@@ -210,16 +169,14 @@ function MoreActions() {
   const { buttonProps, menuProps } = useMenu(MoreActionsMenu);
   return (
     <div className="relative">
-      <Button
+      <button
         {...buttonProps}
         type="button"
-        variant="ghost"
-        size="icon"
-        className="size-8"
+        className="bar-button"
         aria-label="More actions"
       >
         <EllipsisIcon />
-      </Button>
+      </button>
       {menuProps && <MoreActionsMenu {...menuProps} />}
     </div>
   );

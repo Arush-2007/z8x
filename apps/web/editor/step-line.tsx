@@ -52,6 +52,12 @@ export function StepLine(line: EdgeProps) {
       !nodes.some((node) => node.selected) &&
       edges.every((edge) => !edge.selected || edge.id === id),
   );
+  const isTaken = useValue(
+    useEditor().stepStates,
+    (states) =>
+      states[source] === "success" &&
+      !["initial", "skipped"].includes(states[target] ?? "initial"),
+  );
   const hasToolbar = (isOver || isOnlyOne) && !isChosen;
   const isActive = hasToolbar || isChosen || Boolean(selected);
 
@@ -59,6 +65,7 @@ export function StepLine(line: EdgeProps) {
     <g
       className="step-line"
       data-way={way?.colour}
+      data-taken={isTaken || undefined}
       data-active={isActive || undefined}
     >
       <path className="react-flow__edge-path" d={route.path} />

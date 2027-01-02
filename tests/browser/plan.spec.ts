@@ -197,7 +197,7 @@ test("Basic does not take a workflow with an AI step", async ({
   await page.getByRole("button", { name: "Publish" }).click();
   await expect(
     page
-      .getByText("“AI_1” uses AI, which is not in your plan “Basic”.")
-      .first(),
+      .getByRole("region", { name: /cannot be published yet/ })
+      .getByText("“AI 1” uses AI, which is not in your plan “Basic”."),
   ).toBeVisible();
 });

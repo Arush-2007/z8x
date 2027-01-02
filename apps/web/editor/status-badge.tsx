@@ -2,7 +2,8 @@ import { CheckIcon, ClockIcon, SkipForwardIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { StepState } from "./step-states";
 
-const badges: Partial<Record<StepState, [name: string, icon: ReactNode]>> = {
+const badges: Record<StepState, [name: string, icon: ReactNode]> = {
+  initial: ["Not reached", null],
   loading: ["Running", <span key="ring" className="step-ring" />],
   success: ["Done", <CheckIcon key="done" />],
   error: ["Failed", <XIcon key="failed" />],
@@ -10,11 +11,15 @@ const badges: Partial<Record<StepState, [name: string, icon: ReactNode]>> = {
   skipped: ["Skipped", <SkipForwardIcon key="skipped" />],
 };
 
-/** How a step is doing in a run, for people who cannot tell the colours apart. */
+/** The same in words, below the name of a step while the canvas shows a run. */
+export const outcomeOf = (status: StepState) => badges[status][0];
+
+/**
+ * How a step is doing in a run, for people who cannot tell the colours apart.
+ * `canvas.css` shows “Not reached” only while there is a run.
+ */
 export function StatusBadge({ status }: { status: StepState }) {
-  const badge = badges[status];
-  if (!badge) return null;
-  const [name, icon] = badge;
+  const [name, icon] = badges[status];
   return (
     <span
       role="img"

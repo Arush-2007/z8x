@@ -24,9 +24,10 @@ import { kindOf } from "./lib/kind";
 import { shownName, WIDE_NAME } from "./lib/shown-name";
 import { useValue } from "./lib/value";
 import { listHeight, shapeOf, type Way, wayOffset, waysOf } from "./lib/ways";
-import { SelectedBadge, StatusBadge } from "./status-badge";
+import { outcomeOf, SelectedBadge, StatusBadge } from "./status-badge";
 import { StepIcon } from "./step-icon";
 import { ListShape, StepShape } from "./step-shape";
+import type { StepState } from "./step-states";
 
 type Shown = Pick<NodeProps<StepNode>, "id" | "data">;
 
@@ -77,7 +78,7 @@ export const StepNodeView = memo(
                   <StepIcon node={data} className="step-icon" />
                   <div>
                     <p className="step-name">{name}</p>
-                    <p className="step-kind">{kind}</p>
+                    <Kind kind={kind} status={status} />
                   </div>
                 </div>
                 {ways.map((way) => (
@@ -132,7 +133,11 @@ export const StepNodeView = memo(
             />
           ))}
         </div>
-        {!isList && <StepText id={id} name={name} kind={kind} />}
+        {!isList && (
+          <StepText id={id} name={name}>
+            <Kind kind={kind} status={status} />
+          </StepText>
+        )}
       </>
     );
   },
@@ -287,11 +292,11 @@ function resizeWideName(style: CSSStyleDeclaration, scale: number) {
 function StepText({
   id,
   name,
-  kind,
+  children,
 }: {
   id: string;
   name: string;
-  kind: string;
+  children: ReactNode;
 }) {
   const isBesideList = useStore(({ connectionLookup, nodeLookup }) => {
     for (const { source } of connectionLookup.get(`${id}-target`)?.values() ??
@@ -313,10 +318,20 @@ function StepText({
       <p className="step-name" title={name}>
         {name}
       </p>
-      <p className="step-kind">{kind}</p>
+      {children}
     </div>
   );
 }
+
+/** What the step does. While the canvas shows a run, `canvas.css` shows the other. */
+const Kind = ({ kind, status }: { kind: string; status: StepState }) => (
+  <>
+    <p className="step-kind">{kind}</p>
+    <p aria-hidden className="step-outcome" data-state={status}>
+      {outcomeOf(status)}
+    </p>
+  </>
+);
 
 const ProblemBadge = ({ label }: { label: string }) => (
   <span

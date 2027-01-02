@@ -20,6 +20,7 @@ export function StoppedNotice() {
   if (stopped) {
     return (
       <NoticeBox
+        look="paused"
         {...stopped}
         action={events && <SeeEvents events={events} />}
       />
@@ -28,9 +29,10 @@ export function StoppedNotice() {
   if (!events) return null;
   return (
     <NoticeBox
+      look="info"
       {...eventsNotice(events)}
       action={
-        <div className="flex shrink-0 flex-col items-start gap-1">
+        <>
           <EventButtons
             workflowId={session.workflowId}
             count={events.count}
@@ -38,7 +40,7 @@ export function StoppedNotice() {
             onDone={(left) => session.events.set(left)}
           />
           <SeeEvents events={events} />
-        </div>
+        </>
       }
     />
   );
@@ -53,7 +55,7 @@ const SeeEvents = ({
   <Link
     href={addressOf({ status: "kept", workflowId })}
     prefetch={false}
-    className="shrink-0 text-xs text-primary hover:underline"
+    className="notice-link"
   >
     Look at {count === 1 ? "1 kept event" : `${count} kept events`}
   </Link>

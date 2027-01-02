@@ -322,3 +322,202 @@ test("a Switch gets as high as its steps, so that its lines are straight", async
   await expect.poll(bends).toEqual([0, 0, 0, 0, 0]);
   expect(await height()).toBe(stretched);
 });
+
+const names = (page: Page) =>
+  page.locator(".react-flow__node .step-name").allTextContents();
+/** Where each step is, in the units of the canvas. */
+const places = (page: Page) =>
+  page
+    .locator(".react-flow__node")
+    .evaluateAll((steps: { style: { transform: string } }[]) =>
+      steps.map(({ style }) =>
+        (style.transform.match(/-?[\d.]+/g) ?? []).map(Number),
+      ),
+    );
+
+test("Ctrl+F finds a step, and the keyboard goes on from there", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("finds");
+  const draft = placed(
+    draftOf(
+      [
+        MANUAL,
+        ["if", "condition", "Is_big", IS_BIG],
+        format("a", "Write_total"),
+        format("b", "New_total"),
+      ],
+      ["m > if", "if:true > a", "if:false > b"],
+    ),
+    { m: [0, 0], if: [200, 0], a: [400, 0], b: [3000, 900] },
+  );
+  const { path } = await addWorkflow(database, "finds", draft);
+  await page.goto(path);
+  await expect(step(page, "Start")).toBeVisible();
+
+  await page.keyboard.press("Control+f");
+  const field = page.getByRole("combobox", { name: "Find a step" });
+  await expect(field).toBeFocused();
+  const found = page.getByRole("option");
+  await expect(found).toHaveCount(4);
+  await field.fill("invoice");
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(field).toBeFocused();
+  await field.fill("total");
+  await expect(found).toHaveCount(2);
+  // What a step does is searched too.
+  await field.fill("condition");
+  await expect(found).toHaveText([/Is big/]);
+  await field.fill("total");
+  await field.press("ArrowDown");
+  await field.press("Enter");
+  await expect(field).toHaveCount(0);
+
+  const last = step(page, "New_total");
+  await expect(last).toHaveClass(/selected/);
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  // It moves by 1, and by 10 with Shift. However often, it is taken back at once.
+  const [, , , from = []] = await places(page);
+  const [x = 0, y = 0] = from;
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("ArrowDown");
+  await page.keyboard.down("ArrowDown");
+  await page.keyboard.up("ArrowDown");
+  await page.keyboard.up("Shift");
+  await expect
+    .poll(async () => (await places(page))[3])
+    .toEqual([x + 1, y + 20]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await places(page))[3]).toEqual([x + 1, y]);
+
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("dialog");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+
+  // Escape closes the search first, and only then takes the selection away.
+  await page.getByRole("button", { name: "Find a step" }).click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Find a step" })).toBeFocused();
+  await expect(last).toHaveClass(/selected/);
+  await last.focus();
+  await page.keyboard.press("Escape");
+  await expect(last).not.toHaveClass(/selected/);
+
+  await page.keyboard.press("1");
+  await expect(page.getByText("100%")).toBeVisible();
+  await page.keyboard.press("0");
+  await expect(page.getByText("100%")).toHaveCount(0);
+  await expect(step(page, "Start")).toBeInViewport();
+});
+
+test("steps are copied with the keyboard, also into another workflow", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("copies");
+  const draft = placed(
+    draftOf(
+      [
+        MANUAL,
+        ["if", "condition", "Is_big", IS_BIG],
+        format("a", "Yes"),
+        format("b", "No"),
+      ],
+      ["m > if", "if:true > a", "if:false > b"],
+    ),
+    { m: [0, 0], if: [200, 0], a: [400, 0], b: [400, 200] },
+  );
+  const first = await addWorkflow(database, "copies", draft);
+  const second = await addWorkflow(
+    database,
+    "copies",
+    placed(draftOf([MANUAL], []), { m: [0, 0] }),
+    "Another",
+  );
+  await page.goto(first.path);
+  await expect(step(page, "Start")).toBeVisible();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  // There is only one manual trigger.
+  await expect(page.locator(".react-flow__node")).toHaveCount(7);
+  await expect(lines(page)).toHaveCount(5);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+
+  await page.goto(second.path);
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
+  await page.keyboard.press("Control+v");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  expect(new Set(await names(page)).size).toBe(4);
+  await expect
+    .poll(async () => {
+      const { steps, lines } = await draftIn(database, second.workflowId);
+      return [steps.length, lines.map(({ branch }) => branch).toSorted()];
+    })
+    .toEqual([4, ["false", "true"]]);
+});
+
+test("the canvas tells how a run is doing until the person closes it", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("told");
+  const draft = placed(
+    draftOf(
+      [MANUAL, format("a", "First"), format("b", "Second"), format("c", "End")],
+      ["m > a", "a > b", "b > c"],
+    ),
+    { m: [0, 0], a: [200, 0], b: [400, 0], c: [600, 0] },
+  );
+  const { path } = await addWorkflow(database, "told", draft);
+  const run = (status: string, state: string, error: string | null = null) => ({
+    id: "run",
+    name: "Orders_12",
+    status,
+    isOver: error !== null,
+    states: { m: "success", a: "success", b: state },
+    steps: [
+      { id: "a", name: "First", state: "success", error: null },
+      { id: "b", name: "Second", state, error },
+    ],
+  });
+  let sent = [run("running", "loading")];
+  await page.route("**/live", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: sent.map((view) => `data: ${JSON.stringify(view)}\n\n`).join(""),
+    }),
+  );
+  await page.goto(path);
+  const message = page.getByRole("status").filter({ hasText: "Orders_12" });
+  await expect(message).toContainText("Orders_12 is running");
+  await expect(message).toContainText("Now at “Second”");
+  await expect(step(page, "Second")).toContainText("Running");
+  await expect(step(page, "End").getByText("Not reached")).toBeVisible();
+  await expect(page.locator(".step-line[data-taken]")).toHaveCount(2);
+
+  sent = [...sent, run("failed", "error", "No such column")];
+  await page.reload();
+  await expect(message).toContainText("Orders_12 stopped at “Second”");
+  await expect(message).toContainText("No such column");
+  await expect(message.getByRole("link", { name: "Open run" })).toHaveAttribute(
+    "href",
+    "/executions/run",
+  );
+  await message.getByRole("button", { name: "View step" }).click();
+  await expect(step(page, "Second")).toHaveClass(/selected/);
+
+  await message.getByRole("button", { name: "Close" }).click();
+  await expect(message).toHaveCount(0);
+  await expect(step(page, "End").getByText("Not reached")).toBeHidden();
+  await expect(step(page, "End").getByText("Format Text")).toBeVisible();
+  await expect(page.locator(".step-line[data-taken]")).toHaveCount(0);
+});

@@ -2,6 +2,7 @@
 
 import type { NodeDescription } from "@z8x/core/node-format";
 import { createContext, type ReactNode, useContext } from "react";
+import type { RunView } from "../runs/run-view";
 import type { StepData } from "./lib/draft";
 import type { From } from "./lib/place-step";
 import type { Branch } from "./lib/shown-check";
@@ -23,6 +24,10 @@ export interface EditorContextValue {
   workflowId: string;
   /** How each step of the run that is shown is doing. Use `set` with a new map. */
   stepStates: Value<StepStates>;
+  /** The run that the canvas shows, or null. */
+  shownRun: Value<RunView | null>;
+  /** The id of a run that is not shown, although it is the latest one. */
+  hiddenRun: Value<string | null>;
   session: EditorSession;
   /** The node of a step, or undefined if this version no longer exists. */
   nodeOf(step: { type: string; version: number }): NodeDescription | undefined;
@@ -38,6 +43,8 @@ export interface EditorContextValue {
   /** The step whose settings are open. */
   openStep: Value<string | null>;
   isPickerOpen: Value<boolean>;
+  /** Whether somebody looks for a step of this workflow. */
+  isFindOpen: Value<boolean>;
   /** Where a small list of steps is open, after a click on a “+”. */
   insertAt: Value<InsertAt | null>;
   /** The step under the pointer. Only its toolbar watches it. */
@@ -48,6 +55,7 @@ export interface EditorContextValue {
   tool: Value<"select" | "move">;
   /** Start downloading, when the pointer or the focus comes near. */
   preloadPicker(): void;
+  preloadFindStep(): void;
   preloadInsertMenu(): void;
   preloadStepPanel(): void;
 }

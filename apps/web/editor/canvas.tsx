@@ -9,6 +9,7 @@ import {
   useStore,
   useStoreApi,
 } from "@xyflow/react";
+import { SearchIcon } from "lucide-react";
 import { type RefObject, useEffect } from "react";
 import { later } from "../components/later";
 import { toast } from "../components/toast";
@@ -86,7 +87,8 @@ export function Canvas({
 }) {
   useCanvasWatcher();
   useEditorShortcuts();
-  const { tool, hoveredStep, session } = useEditor();
+  const { tool, hoveredStep, session, shownRun } = useEditor();
+  const hasRun = useValue(shownRun, (run) => run !== null);
   const isRefused = useValue(session.refusal, (refusal) => refusal !== null);
   const isMoving = useValue(tool) === "move";
   const hover = useHoveredStep();
@@ -104,6 +106,7 @@ export function Canvas({
       ref={element}
       className="canvas-area"
       data-tool={isMoving ? "move" : "select"}
+      data-run={hasRun || undefined}
       onPointerEnter={preloadTools}
     >
       <ReactFlow
@@ -146,18 +149,37 @@ export function Canvas({
           color="var(--dots)"
         />
         {needsToolbars && <StepToolbars hover={hover} />}
-        <Panel position="top-center">
+        <Panel position="top-center" className="canvas-notices">
           <Notice />
+          {isRefused && <ProblemList />}
         </Panel>
-        <Panel position="top-right">{isRefused && <ProblemList />}</Panel>
       </ReactFlow>
-      {isEmpty && <FirstStep canvas={element} />}
+      {isEmpty ? <FirstStep canvas={element} /> : <FindButton />}
       <div className="canvas-foot">
         <TestHint />
         <CanvasBar canvas={element} />
       </div>
       <SmallMap />
     </div>
+  );
+}
+
+function FindButton() {
+  const { isFindOpen, preloadFindStep } = useEditor();
+  return (
+    <button
+      type="button"
+      className="floating-bar find-button"
+      aria-label="Find a step"
+      aria-keyshortcuts="Control+F"
+      onPointerEnter={preloadFindStep}
+      onFocus={preloadFindStep}
+      onClick={() => isFindOpen.set(true)}
+    >
+      <SearchIcon />
+      <span>Find a step</span>
+      <kbd>Ctrl F</kbd>
+    </button>
   );
 }
 

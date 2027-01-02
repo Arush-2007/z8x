@@ -2,6 +2,7 @@
 
 import { useStore } from "@xyflow/react";
 import { PlayIcon } from "lucide-react";
+import { later } from "../components/later";
 import { toast } from "../components/toast";
 import { useHint } from "../components/use-hint";
 import { useChange } from "../lib/use-change";
@@ -11,8 +12,12 @@ import type { StepNode } from "./lib/draft";
 import { stopsRunning } from "./lib/shown-check";
 import { useValue } from "./lib/value";
 
-/** More would not fit beside the button. */
-const MOST_LISTED = 6;
+const NeedsEvent = later(() =>
+  import("./test-hints").then((loaded) => loaded.NeedsEvent),
+);
+const ToFinish = later(() =>
+  import("./test-hints").then((loaded) => loaded.ToFinish),
+);
 
 /** Only a workflow that starts by hand can be tried from here. */
 function useCanTest() {
@@ -29,14 +34,7 @@ export function TestHint() {
   const { session } = useEditor();
   const needsEvent = useValue(session.check, (check) => check.needsEvent);
   if (!useCanTest() || !needsEvent) return null;
-  return (
-    <p className="floating-bar test-hint">
-      “{needsEvent.step}” uses data from “{needsEvent.trigger}”, which a manual
-      trigger does not have. To try this workflow, take away the manual trigger,
-      publish it and send a real event, or run an earlier run again in
-      Executions.
-    </p>
-  );
+  return <NeedsEvent {...needsEvent} />;
 }
 
 /** Runs the draft as it is on the canvas, without publishing it. */
@@ -48,21 +46,7 @@ export function TestButton() {
   const stopping = problems.filter(stopsRunning);
   const isBlocked = stopping.length > 0;
   const { hint, hintProps } = useHint(
-    isBlocked && (
-      <>
-        <p className="font-medium">Finish configuring before running:</p>
-        <ul className="mt-1 list-disc pl-4 text-left">
-          {[...new Set(stopping.map(({ message }) => message))]
-            .slice(0, MOST_LISTED)
-            .map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          {stopping.length > MOST_LISTED && (
-            <li>{stopping.length - MOST_LISTED} more</li>
-          )}
-        </ul>
-      </>
-    ),
+    isBlocked && <ToFinish problems={stopping.map(({ message }) => message)} />,
     { side: "bottom" },
   );
 

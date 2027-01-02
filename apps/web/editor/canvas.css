@@ -428,7 +428,31 @@
   max-width: 130px;
 }
 
-[data-far] .step-text .step-kind {
+/* While the canvas shows a run, how each step is doing stands there instead. */
+.step-outcome {
+  display: none;
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.step-outcome[data-state="loading"] {
+  color: var(--link);
+}
+.step-outcome[data-state="success"] {
+  color: var(--done);
+}
+.step-outcome[data-state="error"] {
+  color: var(--fail);
+}
+.step-outcome[data-state="waiting"] {
+  color: var(--warn);
+}
+[data-run] .step-outcome {
+  display: block;
+}
+[data-run] .step-kind,
+[data-far] .step-text :is(.step-kind, .step-outcome) {
   display: none;
 }
 
@@ -515,6 +539,13 @@
   fill: currentColor;
   stroke-width: 1;
 }
+.step-status[data-state="initial"] {
+  color: var(--step-port);
+}
+.canvas-area:not([data-run]) .step-status[data-state="initial"],
+.react-flow__node.selected .step-status[data-state="initial"] {
+  display: none;
+}
 .step-status[data-state="success"] {
   background: var(--done-fill);
   color: var(--done);
@@ -563,7 +594,7 @@
 }
 /* What a run or a check found stays. The outline says that it is selected. */
 .react-flow__node.selected
-  .step:not(:has(.step-status, .step-problem))
+  .step:not(:has(.step-status:not([data-state="initial"]), .step-problem))
   .step-selected {
   display: grid;
 }
@@ -650,6 +681,9 @@
   background: var(--hovered);
 }
 @media (pointer: coarse) {
+  .find-step .find-keys {
+    display: none;
+  }
   .open-plus::after {
     inset: -10px;
   }
@@ -664,6 +698,9 @@
 }
 .step-line[data-way="2"] {
   color: var(--way-2);
+}
+.step-line[data-taken] {
+  color: var(--done);
 }
 .step-line .react-flow__edge-path {
   stroke: currentColor;
@@ -799,6 +836,276 @@
   border: 1.5px dashed var(--select);
   border-radius: 14px;
   background: color-mix(in srgb, var(--select) 5.5%, transparent);
+}
+
+/* What the person is told, at the top. */
+.canvas-area .canvas-notices.top.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(760px, calc(100% - 16px));
+  margin: 22px 0 0;
+  /* React Flow moves it aside for a margin that is not there. */
+  transform: translateX(-50%);
+}
+.notice-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+  padding: 14px 16px 14px 18px;
+  border: 1px solid var(--notice, var(--control));
+  border-radius: 14px;
+  background: var(--notice-fill, var(--menu));
+  color: var(--text);
+}
+.notice-box[data-look="warning"] {
+  --notice: var(--warn);
+  --notice-fill: var(--warn-fill);
+}
+.notice-box:is([data-look="info"], [data-look="locked"]) {
+  --notice: var(--select);
+  --notice-fill: var(--info-fill);
+}
+.notice-box[data-look="failed"] {
+  --notice: var(--fail);
+  --notice-fill: var(--fail-fill);
+}
+.notice-box[data-look="done"] {
+  --notice: var(--done);
+  --notice-fill: var(--done-fill);
+}
+.notice-icon {
+  flex-shrink: 0;
+  color: var(--notice, var(--strong));
+}
+.notice-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.notice-icon .step-ring {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.notice-text > p:first-child {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.notice-box[data-look="running"] .notice-text {
+  width: 320px;
+}
+.notice-progress {
+  position: relative;
+  display: block;
+  height: 5px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hovered);
+}
+.notice-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  border-radius: inherit;
+  background: var(--select);
+  animation: notice-runs 1.6s ease-in-out infinite alternate;
+}
+@keyframes notice-runs {
+  to {
+    transform: translateX(186%);
+  }
+}
+.notice-action {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 16px;
+}
+.notice-link {
+  color: var(--notice, var(--link));
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.notice-link:hover {
+  text-decoration: underline;
+}
+.problem-list {
+  display: flex;
+  flex-direction: column;
+  width: 635px;
+  max-width: 100%;
+  /* A problem's step comes to the middle of the canvas, and must not be covered. */
+  max-height: calc(50vh - 150px);
+  padding: 10px 12px 12px;
+  border-radius: 16px;
+}
+.problem-list header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding-left: 12px;
+}
+.problem-list h2 {
+  font-size: 17px;
+  font-weight: 700;
+}
+.problem-list ul {
+  min-height: 0;
+  overflow-y: auto;
+}
+.problem-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+}
+button.problem-row:is(:hover, :focus-visible) {
+  background: var(--hovered);
+}
+.problem-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.problem-row strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.problem-row svg {
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--strong);
+}
+.problem-row .problem-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--warn);
+  fill: var(--warn-fill);
+}
+
+/* Looking for a step of this workflow. */
+.find-button {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.find-button:hover {
+  background: var(--hovered);
+}
+.find-button svg {
+  width: 17px;
+  color: var(--strong);
+}
+.find-button kbd {
+  padding-left: 8px;
+  color: var(--quiet);
+  font-family: inherit;
+  font-size: 12px;
+}
+.find-step {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(398px, calc(100% - 16px));
+  max-height: min(420px, calc(100% - 112px));
+  padding: 6px 14px 10px;
+  border-radius: 15px;
+}
+.find-step .step-list-search input {
+  padding-right: 42px;
+}
+.find-step .step-list-search .bar-button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+.find-step .step-list-search .bar-button svg {
+  position: static;
+}
+.found-steps {
+  min-height: 0;
+  overflow-y: auto;
+}
+.found-steps button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 57px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  text-align: left;
+}
+.found-steps button > span:not(.step-icon) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.found-steps :is(strong, small) {
+  display: block;
+}
+.found-steps strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.found-steps small {
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 18px;
+}
+.found-steps .step-icon {
+  width: 24px;
+  height: 24px;
+}
+.found-steps button > svg {
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--link);
+}
+.found-steps [aria-selected="true"] {
+  background: var(--hovered);
+}
+.find-keys {
+  display: flex;
+  flex-shrink: 0;
+  gap: 40px;
+  padding: 10px 10px 2px;
+  color: var(--quiet);
+  font-size: 12px;
 }
 
 /* Lists of steps. */
@@ -1059,6 +1366,15 @@
   font-weight: 700;
   line-height: 22px;
 }
+.head-name input {
+  min-width: 100px;
+  height: 36px;
+  padding: 0 8px;
+  border: 1.5px solid var(--control);
+  border-radius: 9px;
+  background: var(--canvas);
+  font-size: 15px;
+}
 .head-back {
   display: inline-flex;
   flex-shrink: 0;
@@ -1150,6 +1466,12 @@
   color: var(--done);
 }
 
+/* A notice would cover the button at the left. */
+@media (max-width: 1230px) {
+  .canvas-area .canvas-notices.top.center {
+    margin-top: 68px;
+  }
+}
 @media (max-width: 1180px) {
   .head-views > * > span {
     display: none;
@@ -1198,6 +1520,28 @@
     right: 8px;
     padding: 12px;
   }
+  .find-button,
+  .find-step {
+    top: 8px;
+    left: 8px;
+  }
+  .find-button > :is(span, kbd) {
+    display: none;
+  }
+  .canvas-area .canvas-notices.top.center {
+    margin-top: 54px;
+  }
+  .notice-box {
+    flex-wrap: wrap;
+  }
+  .notice-box .notice-text {
+    flex-basis: 60%;
+  }
+  .notice-action {
+    flex-basis: 100%;
+    order: 1;
+    padding-left: 36px;
+  }
 }
 @media (min-width: 768px) {
   .step-list-groups[data-columns="2"] {
@@ -1211,7 +1555,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .step[data-state] .step-outline,
-  .step-ring {
+  .step-ring,
+  .notice-progress::after {
     animation: none;
   }
 }

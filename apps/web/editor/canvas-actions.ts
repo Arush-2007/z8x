@@ -8,9 +8,7 @@ import { useEditor } from "./editor-context";
 import { NODE_SIZE } from "./lib/canvas-metrics";
 import { fromDraft, type StepData, type StepNode } from "./lib/draft";
 import { kindOf } from "./lib/kind";
-import { selectAllNodes } from "./lib/node-shortcuts";
 import type { Canvas } from "./lib/place-step";
-import type { Branch } from "./lib/shown-check";
 import { type Way, waysOf } from "./lib/ways";
 
 /** The code is downloaded when the pointer comes to the canvas. */
@@ -67,14 +65,58 @@ export function useCanvasActions() {
       setEdges(edges);
       setNodes(nodes);
     };
-    const waysFrom = ({ id, data }: StepNode): Way[] =>
+    /** Selects these steps and no line. */
+    const selectOnly = (isChosen: (node: StepNode) => boolean) => {
+      const { nodes, edges } = shown();
+      const mark = <Item extends { selected?: boolean }>(
+        item: Item,
+        selected: boolean,
+      ) => (Boolean(item.selected) === selected ? item : { ...item, selected });
+      show({
+        nodes: nodes.map((node) => mark(node, isChosen(node))),
+        edges: edges.map((edge) => mark(edge, false)),
+      });
+    };
+    let isNudging = false;
+
+    const branchesOf = ({ id, data }: StepNode) =>
+      session.check.get().branches[id] ?? newStepBranchesOf(data);
+    const waysFrom = (node: StepNode): Way[] =>
       waysOf(
-        session.check.get().branches[id] ?? newStepBranchesOf(data),
+        branchesOf(node),
         shown().edges.flatMap(({ source, sourceHandle }) =>
-          source === id ? [sourceHandle] : [],
+          source === node.id ? [sourceHandle] : [],
         ),
-        data.rows,
+        node.data.rows,
       );
+    /** The selected steps as a text, or "". The lines are sorted out later. */
+    const copied = () => {
+      const { nodes, edges } = shown();
+      const chosen = nodes.filter((node) => node.selected);
+      if (chosen.length === 0) return "";
+      const branches = Object.fromEntries(
+        chosen.map((node) => [node.id, branchesOf(node)]),
+      );
+      return JSON.stringify({ nodes: chosen, edges, branches });
+    };
+    const paste = async (
+      text: string,
+      pointer: { x: number; y: number } | null,
+    ) => {
+      const loaded = text && (await loadCopySteps().catch(tellNotLoaded));
+      if (!loaded) return;
+      const { next, isSecondManual } = loaded.paste(text, pointer, shown(), {
+        nodeOf,
+        usedNames: session.usedNames,
+      });
+      if (isSecondManual) {
+        toast.error(ONE_MANUAL_TRIGGER, { id: "manual-trigger" });
+      }
+      if (!next) return;
+      session.setBranches(next.branches);
+      show(next);
+    };
+
     return {
       undo: () => step("undo"),
       redo: () => step("redo"),
@@ -98,47 +140,40 @@ export function useCanvasActions() {
         );
       },
 
-      /** The copies keep the lines between them. */
-      async duplicate() {
-        const loaded = await loadCopySteps().catch(tellNotLoaded);
-        if (!loaded) return;
-        const { copiedLines, duplicateSelectedNodes } = loaded;
+      /** Copies the selected steps, and keeps the lines between them. */
+      duplicate: () => void paste(copied(), null),
+      copied,
+      paste,
+
+      /**
+       * Moves the selected steps. Until `settle`, they count as being dragged, so
+       * that holding a key down is one change.
+       */
+      nudge(x: number, y: number) {
+        isNudging = true;
         const { nodes, edges } = shown();
-        const copyOf = new Map<string, string>();
-        const branches: Record<string, Branch[]> = {};
-        const next = duplicateSelectedNodes(nodes, {
-          makeId(original) {
-            const id = crypto.randomUUID();
-            copyOf.set(original.id, id);
-            branches[id] =
-              session.check.get().branches[original.id] ??
-              newStepBranchesOf(original.data);
-            return id;
-          },
-          usedNames: session.usedNames,
-          mayCopy: (node) => !isManual(node),
+        show({
+          nodes: nodes.map((node) => {
+            const { x: left, y: top } = node.position;
+            const position = { x: left + x, y: top + y };
+            return node.selected ? { ...node, position, dragging: true } : node;
+          }),
+          edges,
         });
-        if (nodes.some((node) => node.selected && isManual(node))) {
-          toast.error(ONE_MANUAL_TRIGGER, { id: "manual-trigger" });
-        }
-        if (next === nodes) return;
-        session.setBranches(branches);
-        show({ nodes: next, edges: [...edges, ...copiedLines(edges, copyOf)] });
+      },
+      settle() {
+        if (!isNudging) return;
+        isNudging = false;
+        setNodes(shown().nodes.map((node) => ({ ...node, dragging: false })));
       },
 
-      selectAll: () => setNodes(selectAllNodes(shown().nodes)),
+      selectOnly,
 
       /** Selects one step and brings it to the middle. */
       select(id: string) {
         const node = getNode(id);
         if (!node) return;
-        setNodes(
-          shown().nodes.map((other) =>
-            Boolean(other.selected) === (other.id === id)
-              ? other
-              : { ...other, selected: other.id === id },
-          ),
-        );
+        selectOnly((other) => other.id === id);
         const { width = NODE_SIZE, height = NODE_SIZE } = node.measured ?? {};
         void setCenter(
           node.position.x + width / 2,
