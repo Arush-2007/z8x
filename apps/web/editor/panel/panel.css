@@ -253,6 +253,14 @@
     padding-left: 6px;
   }
 }
+[data-slot="help-box"][data-pointed="true"] {
+  animation: help-box 120ms 400ms backwards;
+}
+@keyframes help-box {
+  from {
+    opacity: 0;
+  }
+}
 /* Adds an entry to a list, such as “+ Add condition”. */
 .add-button[data-slot="button"] {
   height: 32px;
