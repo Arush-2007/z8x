@@ -1,4 +1,5 @@
 import type { JsonObject } from "../contracts/json";
+import type { FormQuestion } from "../contracts/table-store";
 
 /**
  * How one setting looks in the settings panel. The panel is built from the
@@ -169,6 +170,12 @@ type FieldKind =
        * never shows it.
        */
       seenSetting: string;
+    }
+  | {
+      /** A form that the person picks at Google. */
+      kind: "google-form";
+      /** The same as above, for a `SeenForm`. */
+      seenSetting: string;
     };
 
 /**
@@ -186,6 +193,18 @@ export interface SeenTab {
    */
   columns: string[] | null;
   /** The connection of the account that chose it. */
+  connectionId: string;
+}
+
+/** What the panel saw when the person chose a form, as in `SeenTab`. */
+export interface SeenForm {
+  form: string;
+  /**
+   * In the order of the form. One that was deleted since stays at the end with
+   * `isGone`, so that people still read its title where it was used. Null if they
+   * were not read.
+   */
+  questions: (FormQuestion & { isGone?: true })[] | null;
   connectionId: string;
 }
 
@@ -208,8 +227,15 @@ export type Shown = {
   /**
    * For a record in the output: where the node's settings list the names in it,
    * such as `seen.columns`. The variable picker then offers them before any run.
+   * An entry with an `id` and a `title` stands for the name that is its id.
    */
   namesFrom?: string;
+  /**
+   * For a record in the output whose names are ids: the field beside it that lists
+   * them in order, each with its `id` and `title`. People read the titles, and
+   * never see that list itself.
+   */
+  titlesIn?: string;
   /**
    * For a record in the output: the names in it while a setting has one of these
    * values. `{column}` stands for a setting, and one that is empty gives no name.
@@ -236,6 +262,7 @@ export type DescribedSchema = JsonObject & {
   description?: string;
   field?: Field;
   namesFrom?: string;
+  titlesIn?: string;
   namesWhile?: Shown["namesWhile"];
   offeredWhen?: ShowWhen;
   properties?: Record<string, DescribedSchema>;

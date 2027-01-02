@@ -4,7 +4,11 @@ import type { Connection } from "../contracts/connection-store";
 import type { HttpRequest, HttpResponse } from "../contracts/http-client";
 import type { ResourceChange } from "../contracts/items";
 import type { Json, JsonObject } from "../contracts/json";
-import type { AskedTable, FoundTable } from "../contracts/table-store";
+import type {
+  AskedTable,
+  FoundForm,
+  FoundTable,
+} from "../contracts/table-store";
 import type { FailedItem, InputItem, OutputItem } from "./items";
 
 /** The saved sign-in a node needs. */
@@ -402,15 +406,16 @@ interface Common<Input, Output, Need extends Needed> {
   /** Each field needs a title, for the variable picker and the run's history. */
   output: z.ZodType<Output>;
   /**
-   * What a table that the settings name is like now, for the settings panel. A
-   * node with a `google-sheet` field needs it. The ids come from the browser.
+   * What a table or a form that the settings name is like now, for the settings
+   * panel. A node with a field of the kind `google-sheet` or `google-form` needs
+   * it. The ids come from the browser.
    */
   readTable?(
     args: Pick<AskedTable, "file" | "tab" | "headingRow"> & {
       connection: ConnectionFor<Need>;
       tools: Pick<NodeTools, "http">;
     },
-  ): Promise<FoundTable>;
+  ): Promise<FoundTable | FoundForm>;
   /**
    * How many items the node gives.
    * - `one` (the default): at most one for each item it receives. For a trigger,

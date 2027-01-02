@@ -34,7 +34,7 @@ export interface TokenAnswer {
 export interface PickerLibrary {
   PickerBuilder: new () => PickerBuilder;
   DocsView: new (view: string) => DocsView;
-  ViewId: { SPREADSHEETS: string };
+  ViewId: { SPREADSHEETS: string; FORMS: string };
   DocsViewMode: { LIST: string };
   Feature: { SUPPORT_DRIVES: string };
 }

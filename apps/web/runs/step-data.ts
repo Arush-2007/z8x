@@ -25,6 +25,8 @@ import {
   matchingItem,
   type Reference,
   referencesIn,
+  titleOfField,
+  withTitles,
 } from "@z8x/core/references";
 import { database } from "../database";
 import { describe } from "./describe-step";
@@ -365,10 +367,11 @@ class EarlierValues {
 }
 
 /** A field has its title, and one deeper inside is named by its path. */
-const titleOf = (step: WorkflowStep | undefined, path: string): string =>
-  (step && describe(step)?.output.properties?.[path]?.title) ||
-  path ||
-  "Everything";
+function titleOf(step: WorkflowStep | undefined, path: string): string {
+  const node = step && describe(step);
+  const title = node && titleOfField(path, node, step.settings);
+  return title || path || "Everything";
+}
 
 /**
  * The first items, with the fields that the schema names and at least one of
@@ -380,12 +383,13 @@ function byField(
   schema: DescribedSchema | undefined,
 ): Items {
   const shown = firstOf(items);
+  const read = shown.map((item) => withTitles(item, schema ?? {}));
   const fields = Object.entries(schema?.properties ?? {}).filter(([name]) =>
-    shown.some((item) => item[name] !== undefined),
+    read.some((item) => item[name] !== undefined),
   );
   return {
     columns: fields.map(([name, { title }]) => title ?? name),
-    rows: shown.map((item) => fields.map(([name]) => item[name] ?? null)),
+    rows: read.map((item) => fields.map(([name]) => item[name] ?? null)),
     raw: shown.map((item) => (isLost(item) ? null : item)),
     count,
     unknown: shown.filter(isLost).length,

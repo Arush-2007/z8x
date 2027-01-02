@@ -71,6 +71,8 @@ export const people = [
   "gita",
   "gone",
   "gone-in-card",
+  "form-chosen",
+  "form-changed",
   "guessed",
   "hana",
   "heading",

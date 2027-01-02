@@ -85,7 +85,7 @@ window.gapi = {
         PickerBuilder,
         DocsView,
         DocsViewMode: { LIST: "list" },
-        ViewId: { SPREADSHEETS: "spreadsheets" },
+        ViewId: { SPREADSHEETS: "spreadsheets", FORMS: "forms" },
         Feature: { SUPPORT_DRIVES: "drives" },
       },
     };

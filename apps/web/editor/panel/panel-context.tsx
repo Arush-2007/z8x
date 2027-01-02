@@ -4,6 +4,7 @@ import type { WorkflowStep } from "@z8x/core/contracts";
 import type { NodeDescription } from "@z8x/core/node-format";
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { type PickerSource, pickerSources } from "./picker/picker-sources";
+import { useFreshForms } from "./picker/use-fresh-forms";
 import { useGivenFields } from "./picker/use-given-fields";
 import type { AccountState } from "./use-account";
 
@@ -54,9 +55,10 @@ export function PanelProvider({
     earlierSteps.map(({ step }) => step.id),
   );
 
+  const freshSteps = useFreshForms(earlierSteps);
   const sources = useMemo(
-    () => pickerSources(earlierSteps, given),
-    [earlierSteps, given],
+    () => pickerSources(freshSteps, given),
+    [freshSteps, given],
   );
   const panel = useMemo(
     () => ({ neverFilled, sources, sourcesProblem, problems, account }),

@@ -3,6 +3,7 @@ import type { Adapters } from "../contracts/adapters";
 import type { Loop, LoopContext } from "../contracts/loop";
 import type {
   AskedTable,
+  FoundForm,
   FoundTable,
   TableAnswer,
 } from "../contracts/table-store";
@@ -101,7 +102,7 @@ async function read(
   }: AskedTable,
   adapters: Tools,
   nodes: NodeList,
-): Promise<FoundTable> {
+): Promise<FoundTable | FoundForm> {
   const node = nodes.find(type, version);
   if (!node?.readTable) {
     throw new PermanentError("This kind of step has no table");

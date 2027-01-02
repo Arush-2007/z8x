@@ -114,23 +114,7 @@ function Content({ content }: { content: ReturnType<typeof useContent> }) {
     case "rows":
       return <SheetRows content={content} />;
     case "fields":
-      return (
-        <dl>
-          {content.fields.map(({ name, value }) => (
-            <div
-              key={name}
-              className="border-b border-border/70 py-3 first:pt-0 last:border-b-0 last:pb-0"
-            >
-              <dt className="break-words text-xs text-muted-foreground">
-                {name}
-              </dt>
-              <dd className="mt-1 whitespace-pre-wrap break-words">
-                {value || "—"}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      );
+      return <Records content={content} />;
     case "text":
       return <Texts texts={content.texts} />;
   }
@@ -139,6 +123,47 @@ function Content({ content }: { content: ReturnType<typeof useContent> }) {
 const Note = ({ children }: { children: ReactNode }) => (
   <p className="py-4 text-center text-muted-foreground">{children}</p>
 );
+
+function Records({
+  content: { records, count },
+}: {
+  content: Extract<OpenedContent, { kind: "fields" }>;
+}) {
+  return (
+    <div className="space-y-6">
+      {records.map((fields, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the records never move
+        <section key={index}>
+          {count > 1 && (
+            <h3 className="mb-2 font-medium">
+              {index + 1} of {inFull(count)}
+            </h3>
+          )}
+          <dl>
+            {fields.map(({ name, value }) => (
+              <div
+                key={name}
+                className="border-b border-border/70 py-3 first:pt-0 last:border-b-0 last:pb-0"
+              >
+                <dt className="break-words text-xs text-muted-foreground">
+                  {name}
+                </dt>
+                <dd className="mt-1 whitespace-pre-wrap break-words">
+                  {value || "—"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+      {count > records.length && (
+        <p className="text-xs text-muted-foreground">
+          The first {inFull(records.length)} of {inFull(count)}.
+        </p>
+      )}
+    </div>
+  );
+}
 
 function Texts({ texts }: { texts: string[] }) {
   const copy = async () => {

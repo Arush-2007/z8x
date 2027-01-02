@@ -1,14 +1,8 @@
 "use client";
 
 import { findColumn, notFound } from "@z8x/core/columns";
-import {
-  ChevronDownIcon,
-  FileSpreadsheetIcon,
-  Loader2Icon,
-  Table2Icon,
-} from "lucide-react";
+import { FileSpreadsheetIcon, Loader2Icon, Table2Icon } from "lucide-react";
 import { useId } from "react";
-import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import {
   Select,
@@ -18,10 +12,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../../components/ui/select";
-import { cn } from "../../../lib/utils";
 import type { FieldProps } from "../fields/field-props";
+import { FileButton } from "../google/file-button";
 import { Messages } from "../message";
-import { usePanel } from "../panel-context";
 import { PopUp } from "../pop-up";
 import { useSheet } from "./sheet-context";
 
@@ -31,48 +24,18 @@ export function GoogleSheetField({
   value,
   control,
 }: FieldProps<string>) {
-  const { seen, isChoosing, problem, isOtherAccount, choose } = useSheet();
-  const email = usePanel().account?.chosen?.accountName;
-  const name = value === "" ? "" : seen?.spreadsheet || value;
+  const sheet = useSheet();
   return (
-    <div className="space-y-2" data-problem={problem ?? undefined}>
-      <PopUp problem={problem} />
-      <Button
-        {...control}
-        type="button"
-        variant="outline"
-        aria-invalid={problem !== null || control["aria-invalid"]}
-        aria-label={`${setting.schema.title}: ${name || "none chosen"}`}
-        disabled={isChoosing}
-        onClick={choose}
-        className={cn(
-          "h-auto min-h-9 w-full justify-between whitespace-normal rounded-xl px-3 text-left font-normal",
-          !name && "text-muted-foreground",
-        )}
-      >
-        {isChoosing ? (
-          <Loader2Icon className="size-4 animate-spin" />
-        ) : (
-          <FileSpreadsheetIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
-        )}
-        <span className="wrap-anywhere min-w-0 flex-1">
-          {name || "Select a spreadsheet"}
-        </span>
-        <ChevronDownIcon className="size-4 opacity-50" />
-      </Button>
-      {problem ? (
-        <p role="alert" className="sr-only">
-          {problem}
-        </p>
-      ) : null}
-      {isOtherAccount && value !== "" ? (
-        <p className="break-words rounded-md border border-destructive/50 p-3 text-sm">
-          Another account chose this spreadsheet. The step can open only what is
-          chosen with its own account{email ? `, ${email}` : ""}. Choose the
-          spreadsheet again.
-        </p>
-      ) : null}
-    </div>
+    <FileButton
+      kind="spreadsheet"
+      icon={
+        <FileSpreadsheetIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
+      }
+      name={value === "" ? "" : sheet.seen?.spreadsheet || value}
+      state={sheet}
+      setting={setting}
+      control={control}
+    />
   );
 }
 

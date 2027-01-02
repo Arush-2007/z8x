@@ -514,11 +514,7 @@ async function readSetup(
   const settings = setupOf(
     step.settings,
     input,
-    referenceNames(
-      document.steps,
-      (one) => describe(one)?.output,
-      document.inputs ?? [],
-    ),
+    referenceNames(document.steps, describe, document.inputs ?? []),
   );
   const { shownOnce } = node.dashboard ?? {};
   const [once, address] = await Promise.all([

@@ -14,7 +14,7 @@ import type {
   ShownLogin,
 } from "../../apps/web/credentials/shown-logins";
 import { problemsWith } from "../../apps/web/editor/panel/check";
-import { LEADS, playGoogle } from "./google-page";
+import { LEADS, playGoogle, TEST_DRIVE } from "./google-page";
 import {
   aStep,
   choose,
@@ -40,6 +40,10 @@ async function fillTab(panel: Locator) {
     "false",
   );
 }
+
+type Version = { type: string; version: number };
+const isNewer = (one: Version, other: Version) =>
+  one.type === other.type && one.version > other.version;
 
 /** How a person fills in each node, and what that must save. */
 const filled: Record<
@@ -166,7 +170,18 @@ const filled: Record<
       body: "Hi @<hook.body.name>@,\nhave a look",
     },
   },
-  "google-form": { fill: async () => {}, settings: {} },
+  "google-form": {
+    async fill(panel) {
+      await panel.getByRole("button", { name: "Form: none chosen" }).click();
+      await panel
+        .page()
+        .frameLocator('iframe[title="Google Picker"]')
+        .getByRole("button", { name: "Test drive" })
+        .click();
+      await expect(panel.getByText("3 questions")).toBeVisible();
+    },
+    settings: { formId: TEST_DRIVE },
+  },
   "google-sheets": {
     async fill(panel) {
       await choose(panel, "Action", "Update Row");
@@ -311,8 +326,10 @@ test("every node can be filled in, saved and opened again", async ({
   signedIn,
 }) => {
   test.slow();
+  const all = nodes.all;
+  const newest = all.filter((node) => !all.some((one) => isNewer(one, node)));
   expect(Object.keys(filled).sort()).toEqual(
-    nodes.all.map(({ type }) => type).sort(),
+    newest.map(({ type }) => type).sort(),
   );
   const page = await signedIn("farah");
   await playGoogle(page);
@@ -324,8 +341,8 @@ test("every node can be filled in, saved and opened again", async ({
       },
     }),
   );
-  const steps = nodes.all
-    .map(({ type }) => aStep(`id-${type}`, type))
+  const steps = newest
+    .map(({ type, version }) => aStep(`id-${type}`, type, {}, version))
     .filter(({ type }) => type !== "webhook-trigger");
   await openPage(page, {
     steps: [aStep("hook", "webhook-trigger"), ...steps],

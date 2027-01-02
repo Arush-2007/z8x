@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest";
 import { fieldsIn } from "./given-fields";
 import {
   filterSources,
+  goneIn,
   isMissing,
   isSameName,
   type PickerSource,
@@ -294,6 +295,82 @@ test("a chip says the step and the last name of the path", () => {
   });
 });
 
+describe("the questions of a form", () => {
+  const node = describeNodes(nodes).find(({ type }) => type === "google-form");
+  if (!node) throw new Error("There is no trigger for forms");
+  const questions: JsonObject[] = [
+    { id: "1a", title: "Name" },
+    { id: "2b", title: "Phone no." },
+    { id: "3c", title: "City", isGone: true },
+  ];
+  const { step } = earlier("s1", "FORM_1", {});
+  const sources = (given = {}, seen: JsonObject | null = { questions }) =>
+    pickerSources(
+      [{ node, step: { ...step, settings: seen ? { seen } : {} } }],
+      given,
+    );
+  const ran = {
+    s1: {
+      isTooLarge: false,
+      fields: [
+        { path: "answers", name: "answers", example: "{…}" },
+        { path: "answers.1a", name: "1a", example: "Asha" },
+        { path: "answers.3c", name: "3c", example: "Pune" },
+        { path: "answers.2b", name: "2b", example: "[…]" },
+        { path: "answers.2b.0", name: "0", example: "98" },
+        { path: "questions", name: "questions", example: "[…]" },
+        { path: "questions.0.id", name: "id", example: "1a" },
+      ],
+    },
+  };
+  const answersIn = ([source]: PickerSource[]) =>
+    source?.fields
+      .filter(({ path }) => path.startsWith("FORM_1.answers."))
+      .map(({ label, example }) => [label, example]);
+
+  test("are offered by their titles, before any answer", () => {
+    expect(answersIn(sources())).toEqual([
+      ["Name", ""],
+      ["Phone no.", ""],
+    ]);
+    expect(stepAndField("FORM_1.answers.2b", sources())).toMatchObject({
+      field: "Phone no.",
+    });
+  });
+
+  test("have what was answered, and no id or deleted question is there", () => {
+    expect(answersIn(sources(ran))).toEqual([
+      ["Name", "Asha"],
+      ["Phone no.", "[…]"],
+      ["0", "98"],
+    ]);
+    const paths = sources(ran)[0]?.fields.map(({ path }) => path);
+    expect(paths?.filter((path) => path.includes("questions"))).toEqual([]);
+  });
+
+  test("are found by what people read", () => {
+    const found = (query: string) =>
+      filterSources(sources(), query).flatMap(({ fields }) =>
+        fields.map(({ label }) => label),
+      );
+    expect(found("form_1.answers.ph")).toEqual(["Phone no."]);
+    expect(found("form_1.answers.2b")).toEqual(["Phone no."]);
+    expect(found("form_1.answers.city")).toEqual([]);
+  });
+
+  test("that were deleted are missing, and the field that uses one says so", () => {
+    expect(isMissing("FORM_1.answers.3c", sources())).toBe(true);
+    expect(isMissing("FORM_1.answers.9z", sources())).toBe(true);
+    expect(isMissing("FORM_1.answers.1a", sources())).toBe(false);
+    // Nobody has chosen a form yet, so nothing is known.
+    expect(isMissing("FORM_1.answers.1a", sources({}, null))).toBe(false);
+    expect(goneIn("Hi @<FORM_1.answers.3c>@", sources())).toEqual([
+      "“City” no longer exists in FORM_1. Choose another field.",
+    ]);
+    expect(goneIn("Hi @<FORM_1.answers.1a>@", sources())).toEqual([]);
+  });
+});
+
 describe("filterSources", () => {
   const source = (label: string, paths: string[]): PickerSource => ({
     key: label,
@@ -302,6 +379,7 @@ describe("filterSources", () => {
     node: {} as NodeDescription,
     isComplete: false,
     note: null,
+    gone: [],
     fields: paths.map((path) => ({
       label: path,
       path,
