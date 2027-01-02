@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { KeyFields } from "../../credentials/key-fields";
+import { KeyFields, SaveButton } from "../../credentials/key-fields";
 import type {
   LoginChoice,
   SavedChoice,
@@ -318,10 +318,16 @@ function NewKey({
         withName={connectionId === undefined && !login.hasOwnName}
       />
       <div className="flex gap-2">
-        <Button type="button" size="sm" disabled={form.isSaving} onClick={save}>
+        <SaveButton
+          type="button"
+          size="sm"
+          disabled={form.isSaving}
+          onClick={save}
+          problem={form.problem}
+        >
           {form.isSaving ? <Loader2Icon className="animate-spin" /> : null}
           {connectionId ? "Replace the key" : "Save login"}
-        </Button>
+        </SaveButton>
         {onDone ? (
           <Button type="button" size="sm" variant="ghost" onClick={onDone}>
             Cancel

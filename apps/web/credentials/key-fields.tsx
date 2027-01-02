@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLinkIcon } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -12,7 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
-import { Messages } from "../editor/panel/message";
+import { Messages, problemIn } from "../editor/panel/message";
+import { PopUp } from "../editor/panel/pop-up";
 import type { KeyFormState } from "./use-key-form";
 
 /** The fields for a key: its name, its kind and the key itself. */
@@ -27,7 +28,7 @@ export function KeyFields({
   /** The icon of an app, where several are offered. */
   iconOf?: (app: string) => ReactNode;
 }) {
-  const { type, types, typed, problems, problem } = form;
+  const { type, types, typed, problems } = form;
   if (!type) return null;
   const { page } = type.way;
   return (
@@ -67,11 +68,6 @@ export function KeyFields({
           problem={problems[field.name]}
         />
       ))}
-      {problem ? (
-        <p role="alert" className="text-destructive text-sm">
-          {problem}
-        </p>
-      ) : null}
     </>
   );
 }
@@ -110,6 +106,23 @@ function TypeField({
   );
 }
 
+/** Its pop-up says what belongs to no field, such as that a login is gone. */
+export function SaveButton({
+  problem,
+  ...props
+}: ComponentProps<typeof Button> & { problem: string | null }) {
+  const id = useId();
+  const messages = problem === null ? [] : [problem];
+  return (
+    <div data-problem={problemIn(messages)}>
+      <Button aria-describedby={problem === null ? undefined : id} {...props} />
+      <PopUp problem={problem} />
+      <Messages id={id} messages={messages} />
+    </div>
+  );
+}
+
+/** What is wrong with it stands in a pop-up, which `HelpLayer` draws. */
 export function Field({
   title,
   placeholder,
@@ -129,7 +142,8 @@ export function Field({
 }) {
   const id = useId();
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-2" data-problem={problem}>
+      <PopUp problem={problem} />
       <Label
         htmlFor={id}
         data-error={problem !== undefined}
