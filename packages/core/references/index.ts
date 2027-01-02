@@ -1,4 +1,5 @@
 export * from "./check-settings";
+export * from "./given-names";
 export * from "./publish";
 export * from "./reference";
 export * from "./resolve";

@@ -210,10 +210,21 @@
 }
 .item-line > button {
   width: 32px;
-  margin-top: 29px;
+  margin-top: var(--below-titles, 29px);
 }
 .item-line .field-button {
   display: none;
+}
+.item-line[data-titles="false"] {
+  --below-titles: 3px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr) 32px;
+}
+.item-line[data-titles="false"] .setting-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* A format: what it is about, what is set, and an example of its look. */

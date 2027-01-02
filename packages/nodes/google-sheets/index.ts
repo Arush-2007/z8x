@@ -3,6 +3,7 @@ import { defineNode } from "@z8x/core/node-format";
 import { connection } from "../shared/google-sheets/connection";
 import { readTable } from "../shared/google-sheets/read-table";
 import { addRows } from "./add";
+import { calculate } from "./calculate";
 import { dashboardOf } from "./dashboards";
 import { deleteRows } from "./delete";
 import { findRows } from "./find";
@@ -26,6 +27,7 @@ const WAYS: Record<ActionName, Record<string, string>> = {
   update: { updated: "Updated", "not-found": "Not found" },
   delete: { deleted: "Deleted", "not-found": "Not found" },
   format: {},
+  calculate: { calculated: "Calculated", "not-found": "Not found" },
 };
 
 const RUN = {
@@ -34,6 +36,7 @@ const RUN = {
   update: updateRows,
   delete: deleteRows,
   format: formatSheet,
+  calculate,
 };
 
 /** Of settings as they are saved, which may lack it. */
@@ -47,12 +50,13 @@ const waysOf = (settings: JsonObject) => {
     : WAYS[action];
 };
 
-/** Everything that a workflow does with a tab of a spreadsheet, as one of five actions. */
+/** Everything that a workflow does with a tab of a spreadsheet, as one of six actions. */
 export default defineNode({
   type: "google-sheets",
   version: 1,
   name: "Google Sheets",
-  description: "Adds, finds, updates, deletes or formats rows of a tab",
+  description:
+    "Adds, finds, updates, deletes, formats or calculates with rows of a tab",
   icon: "google-sheets.svg",
   connection,
   readTable,

@@ -1,6 +1,6 @@
 import type { JsonObject, WorkflowStep } from "@z8x/core/contracts";
 import type { DescribedSchema, NodeDescription } from "@z8x/core/node-format";
-import { fieldOf, INPUTS } from "@z8x/core/references";
+import { INPUTS, isSet, namesGivenIn } from "@z8x/core/references";
 import { type GivenByStep, whyNotReferable } from "./given-fields";
 
 /** A field that can be picked. */
@@ -44,8 +44,7 @@ export function pickerSources(
   given: Record<string, GivenByStep> | undefined,
 ): PickerSource[] {
   return earlierSteps.flatMap(({ step, node }) => {
-    const promised = promisedIn(node.output, step.settings);
-    const fields = fieldsOf(promised, given?.[step.id]).map((field) => ({
+    const fields = fieldsOf(step, node, given?.[step.id]).map((field) => ({
       ...field,
       path: `${step.name}.${field.path}`,
       blocked: whyNotReferable(field.path),
@@ -97,13 +96,19 @@ interface Promised {
 
 /** Each promised field, followed by what was really found inside it. */
 function fieldsOf(
-  promised: Promised[],
+  { settings }: WorkflowStep,
+  { input, output }: NodeDescription,
   given: GivenByStep | undefined,
 ): Offered[] {
+  const promised = promisedIn(output, input, settings);
+  const isOffered = (path: string) => {
+    const { offeredWhen } = output.properties?.[path] ?? {};
+    return !offeredWhen || isSet(offeredWhen, settings);
+  };
   const fields = new Map<string, Offered>();
   const titles = new Map(promised.map(({ path, label }) => [path, label]));
   const add = (path: string, label: string, example = "") => {
-    if (fields.has(path)) return;
+    if (fields.has(path) || !isOffered(path)) return;
     fields.set(path, { path, label: titles.get(path) ?? label, example });
   };
   for (const { path, label } of promised) {
@@ -112,7 +117,8 @@ function fieldsOf(
     );
     add(path, label, found?.find((field) => field.path === path)?.example);
     for (const { path: inner, name, example } of found ?? []) {
-      add(inner, name, example);
+      // The others have a turn of their own, because Postgres mixes up the order.
+      if (!titles.has(inner)) add(inner, name, example);
     }
   }
   for (const { path, name, example } of given?.fields ?? []) {
@@ -124,19 +130,19 @@ function fieldsOf(
 /** What the node says that it gives. Some names stand in the step's settings. */
 function promisedIn(
   { properties = {} }: DescribedSchema,
+  input: DescribedSchema,
   settings: JsonObject,
   before = "",
 ): Promised[] {
   return Object.entries(properties).flatMap(([name, inner]) => {
     const path = `${before}${name}`;
-    const names = inner.namesFrom ? fieldOf(settings, inner.namesFrom) : null;
     return [
       { path, label: inner.title ?? name },
-      ...(Array.isArray(names) ? names : []).map((name) => ({
+      ...namesGivenIn(inner, input, settings).map((name) => ({
         path: `${path}.${name}`,
-        label: String(name),
+        label: name,
       })),
-      ...promisedIn(inner, settings, `${path}.`),
+      ...promisedIn(inner, input, settings, `${path}.`),
     ];
   });
 }

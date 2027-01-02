@@ -33,6 +33,12 @@ const rowsNotFound = {
   when: { branch: "not-found" },
 } as const;
 
+const timesNotFound = {
+  ...rowsNotFound,
+  one: "time not found",
+  many: "times not found",
+} as const;
+
 /** What people see of a step with each action. */
 const DASHBOARDS: Record<ActionName, Dashboard<Settings, Output>> = {
   add: {
@@ -69,13 +75,7 @@ const DASHBOARDS: Record<ActionName, Dashboard<Settings, Output>> = {
         many: "times found",
         when: { branch: "found" },
       },
-      {
-        count: "done",
-        one: "time not found",
-        many: "times not found",
-        short: "not found",
-        when: { branch: "not-found" },
-      },
+      timesNotFound,
       {
         count: "items",
         one: "row found",
@@ -151,6 +151,32 @@ const DASHBOARDS: Record<ActionName, Dashboard<Settings, Output>> = {
         "in",
       ),
       ...inTab({ label: "Formatted", text: "Format set" }, "in"),
+    ],
+  },
+  calculate: {
+    about,
+    lines: [
+      ...notFound,
+      ...inTab(
+        { label: "Calculated", text: "{items|result|results} calculated" },
+        "from",
+      ),
+    ],
+    content: {
+      ...rows,
+      one: "result",
+      many: "results",
+      title: "{items|result|results} calculated",
+      when: { branch: "calculated" },
+    },
+    numbers: [
+      {
+        count: "done",
+        one: "time calculated",
+        many: "times calculated",
+        when: { branch: "calculated" },
+      },
+      timesNotFound,
     ],
   },
 };

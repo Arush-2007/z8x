@@ -20,7 +20,7 @@ function open(type: string, lines: OpenedLine[], settings: JsonObject = {}) {
   const node = nodes.find(type, 1);
   const content = node && asSetIn(node, settings).dashboard?.content;
   if (!content) throw new Error(`${type} has nothing to open`);
-  return contentOf(lines, content, settings);
+  return contentOf(lines, content, { type, version: 1, settings });
 }
 /** The rows as text, with a star at each marked cell. */
 function rows(type: string, lines: OpenedLine[], settings: JsonObject = {}) {
@@ -123,5 +123,20 @@ test("it says why there is nothing to show", () => {
   expect(open("ai", [gone, line([{ text: "Hello" }])])).toEqual({
     kind: "text",
     texts: ["Hello"],
+  });
+});
+
+test("what a step calculated stands in the order of its settings, and in no row", () => {
+  const row = { "Number of rows": "2", "Total of Price": "90", Status: "New" };
+  const settings = {
+    action: "calculate",
+    calculations: [{ how: "total", column: "Price" }],
+    eachOf: "Status",
+  };
+  const item = { rowNumber: null, row, result: "calculated" };
+  const way = { branches: ["calculated"], way: "calculated" };
+  expect(rows("google-sheets", [line([item], way)], settings)).toMatchObject({
+    columns: ["Status", "Total of Price", "Number of rows"],
+    rows: [" New 90 2"],
   });
 });

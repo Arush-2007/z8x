@@ -81,7 +81,7 @@ export function ListField({
         onClick={() => remove(item)}
         aria-label={`Remove ${itemName} ${index + 1}`}
       >
-        {inLine ? <X /> : <Trash2 className="size-4" />}
+        {inLine ? <X className="size-4" /> : <Trash2 className="size-4" />}
       </Button>
     ) : null;
   const change = (item: ListItem, form: Form) =>
@@ -171,7 +171,10 @@ export function ListField({
                 aria-label={`${capitalized(itemName)} ${index + 1}`}
                 className="space-y-2"
               >
-                <div className="item-line">
+                <div
+                  className="item-line"
+                  data-titles={inLine !== "without-titles"}
+                >
                   {settings}
                   {removeButton(item, index)}
                 </div>

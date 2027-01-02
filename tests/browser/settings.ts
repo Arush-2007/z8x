@@ -23,6 +23,7 @@ export const people = [
   "ben",
   "board",
   "bruno",
+  "calculates",
   "canvas",
   "carla",
   "chip-edit",

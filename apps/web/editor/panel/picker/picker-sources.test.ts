@@ -1,5 +1,10 @@
-import type { WorkflowStep } from "@z8x/core/contracts";
-import type { Field, NodeDescription } from "@z8x/core/node-format";
+import type { JsonObject, WorkflowStep } from "@z8x/core/contracts";
+import {
+  describeNodes,
+  type Field,
+  type NodeDescription,
+} from "@z8x/core/node-format";
+import { nodes } from "@z8x/nodes";
 import { describe, expect, test } from "vitest";
 import {
   filterSources,
@@ -99,6 +104,54 @@ describe("pickerSources", () => {
       "FIND_1.row ",
       "FIND_1.row.Name Asha",
       "FIND_1.row.Phone no. ",
+    ]);
+  });
+
+  test("offers the results of Calculate by their names, and no row number", () => {
+    const node = describeNodes(nodes).find(
+      ({ type }) => type === "google-sheets",
+    );
+    if (!node) throw new Error("There is no node for sheets");
+    const settings = {
+      action: "calculate",
+      seen: { columns: ["VEHICLE NUMBER", "TOTAL AMOUNT"] },
+      calculations: [
+        { how: "total", column: "TOTAL AMOUNT" },
+        { how: "largest", column: "TOTAL AMOUNT" },
+        // Not chosen yet.
+        { how: "total", column: "" },
+      ],
+      eachOf: "VEHICLE NUMBER",
+    };
+    const { step } = earlier("s1", "CALCULATE_1", {});
+    const names = (more: JsonObject = {}, given = {}) =>
+      pickerSources(
+        [{ node, step: { ...step, settings: { ...settings, ...more } } }],
+        given,
+      )
+        .flatMap(singleFields)
+        .map(({ label }) => label);
+    const results = [
+      "VEHICLE NUMBER",
+      "Total of TOTAL AMOUNT",
+      "Largest of TOTAL AMOUNT",
+      "Number of rows",
+    ];
+    expect(names()).toEqual(results);
+    expect(names({ eachOf: "" })).toEqual(results.slice(1));
+    const ran = [
+      { path: "rowNumber", name: "rowNumber", example: "" },
+      { path: "result", name: "result", example: "calculated" },
+      { path: "row.Number of rows", name: "Number of rows", example: "2" },
+    ];
+    expect(names({}, { s1: { isTooLarge: false, fields: ran } })).toEqual(
+      results,
+    );
+    expect(names({ action: "find" })).toEqual([
+      "Row number",
+      "VEHICLE NUMBER",
+      "TOTAL AMOUNT",
+      "What happened",
     ]);
   });
 
