@@ -12,6 +12,7 @@ import { cn } from "../../../lib/utils";
 import { usePanel } from "../panel-context";
 import {
   chipBeside,
+  cutsChip,
   draw,
   raw,
   type SelectionRange,
@@ -23,6 +24,7 @@ import { useVariableField } from "./use-variable-field";
 import {
   applyPicked,
   onOneLine,
+  pastedOnOneLine,
   type TriggerRange,
   triggerRangeBefore,
   withLineBreaks,
@@ -113,8 +115,11 @@ function Editor({
   const [trigger, setTrigger] = useState<TriggerRange | null>(null);
   const snapshot = () => ({ value, ...last.current });
   const remember = () => {
-    if (ref.current && document.activeElement === ref.current)
-      last.current = selected(ref.current);
+    const editor = ref.current;
+    if (!editor || document.activeElement !== editor) return;
+    last.current = selected(editor);
+    // What is marked is what a key, a copy or a paste takes.
+    if (cutsChip()) select(editor, last.current);
   };
   const follow = (text: string, offset: number) => {
     const next = triggerRangeBefore(text, offset);
@@ -239,7 +244,7 @@ function Editor({
           // A browser would put each line into an element of its own.
           event.preventDefault();
           remember();
-          replace(multiline ? data : onOneLine(data));
+          replace(multiline ? data : pastedOnOneLine(data));
         }}
         onInput={(event) => input(event.currentTarget)}
         onDrop={(event) => event.preventDefault()}
@@ -251,7 +256,7 @@ function Editor({
           const text = event.clipboardData
             .getData("text/plain")
             .replace(/\r\n?/g, "\n");
-          replace(multiline ? text : onOneLine(text));
+          replace(multiline ? text : pastedOnOneLine(text));
         }}
         onKeyDown={(event) => {
           if (

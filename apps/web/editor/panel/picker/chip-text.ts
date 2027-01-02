@@ -16,7 +16,23 @@ export function raw(node: Node): string {
   return Array.from(node.childNodes, raw).join("");
 }
 
-/** What is selected in the field. Its end, while the person is somewhere else. */
+const chipAround = (node: Node) =>
+  (node instanceof Element ? node : node.parentElement)?.closest(
+    "[data-reference]",
+  );
+
+/** Whether only a part of a chip is selected, such as a word after a double-click. */
+export function cutsChip(): boolean {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return false;
+  const { startContainer, endContainer } = selection.getRangeAt(0);
+  return Boolean(chipAround(startContainer) ?? chipAround(endContainer));
+}
+
+/**
+ * What is selected in the field, with the whole of each chip that it touches. Its
+ * end, while the person is somewhere else.
+ */
 export function selected(editor: HTMLElement): SelectionRange {
   const selection = window.getSelection();
   if (
@@ -26,7 +42,13 @@ export function selected(editor: HTMLElement): SelectionRange {
     const end = raw(editor).length;
     return { start: end, end };
   }
-  const range = selection.getRangeAt(0);
+  const range = selection.getRangeAt(0).cloneRange();
+  if (!range.collapsed) {
+    const first = chipAround(range.startContainer);
+    const last = chipAround(range.endContainer);
+    if (first) range.setStartBefore(first);
+    if (last) range.setEndAfter(last);
+  }
   const before = range.cloneRange();
   before.selectNodeContents(editor);
   before.setEnd(range.startContainer, range.startOffset);
