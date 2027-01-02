@@ -11,6 +11,7 @@ export default defineNode({
   description:
     "Give each item a run of its own, so one that fails or waits does not hold up the others",
   icon: "list-tree",
+  iconColour: "amber",
   input: z
     .object({})
     .describe(

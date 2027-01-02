@@ -29,6 +29,7 @@ export default defineNode({
   name: "Switch",
   description: "Route to one of several branches by matching cases in order",
   icon: "split",
+  iconColour: "amber",
   input: z
     .object({
       cases: z
@@ -46,7 +47,7 @@ export default defineNode({
         ),
     })
     .describe(
-      "Route the workflow to a different branch depending on which case matches first. Anything that matches no case takes the Default output.",
+      "Route the workflow to a different branch depending on which case matches first. Anything that matches no case takes the way “Otherwise”.",
     ),
   /** The name of the case, or `otherwise`. */
   output: z.object({
@@ -64,7 +65,7 @@ export default defineNode({
         idOf(saved).map((id) => [id, nameOf(saved) || `Case ${index + 1}`]),
       ),
     ),
-    [OTHERWISE]: "Default",
+    [OTHERWISE]: "Otherwise",
   }),
   run: ({ items, tools }) => ({
     items: items.map((item) => {

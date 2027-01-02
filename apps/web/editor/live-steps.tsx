@@ -10,19 +10,21 @@ import { useEditor } from "./editor-context";
  * to change what went wrong in it. Draws nothing itself.
  */
 export function LiveSteps() {
-  const { workflowId, stepStates } = useEditor();
+  const { workflowId, stepStates, shownRun, hiddenRun } = useEditor();
   useEffect(() => {
     // The session may still have the states of an earlier visit.
     stepStates.set({});
     let isFirst = true;
-    let oldRunId: string | undefined;
     return watchRun(`/workflows/${workflowId}/live`, (run) => {
-      if (isFirst && run?.isOver) oldRunId = run.id;
+      if (isFirst && run?.isOver) hiddenRun.set(run.id);
       isFirst = false;
+      // An event that only waits for a person has not run.
+      if (!run || run.event || run.id === hiddenRun.get()) return;
       // The run may be of an older version. Steps that only one of them has stay
       // as they are.
-      if (run && run.id !== oldRunId) stepStates.set(run.states);
+      stepStates.set(run.states);
+      shownRun.set(run);
     });
-  }, [workflowId, stepStates]);
+  }, [workflowId, stepStates, shownRun, hiddenRun]);
   return null;
 }

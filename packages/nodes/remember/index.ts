@@ -7,6 +7,7 @@ export default defineNode({
   name: "Remember",
   description: "Go on only with items that this workflow has not seen before",
   icon: "history",
+  iconColour: "purple",
   input: z
     .object({
       key: z.string("Write what tells one item from another").meta(

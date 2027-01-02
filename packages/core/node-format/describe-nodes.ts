@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnyNode, ConnectionNeed } from "./define-node";
+import type { AnyNode, ConnectionNeed, IconColour } from "./define-node";
 import type { DescribedSchema } from "./field";
 import type { NodeList } from "./node-list";
 
@@ -12,6 +12,7 @@ export interface NodeDescription {
   description: string;
   /** A file in `public/logos` if it ends in `.svg`, otherwise a Lucide icon. */
   icon: string;
+  iconColour: IconColour;
   /** What starts it. Null for an action. */
   start: "manual" | "schedule" | "webhook" | "check" | null;
   connection: ConnectionNeed | null;
@@ -35,6 +36,7 @@ export function describeNodes({ all }: NodeList): NodeDescription[] {
     name: node.name,
     description: node.description,
     icon: node.icon,
+    iconColour: node.iconColour ?? "blue",
     start: node.start?.kind ?? null,
     connection: node.connection ?? null,
     neverFilled: node.neverFilled ?? [],

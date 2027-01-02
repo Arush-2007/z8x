@@ -102,7 +102,7 @@ test("a new workflow is full of problems, but it can be checked and saved", () =
   expect(branches).toEqual({
     1: [],
     2: [],
-    3: [{ id: "otherwise", name: "Default" }],
+    3: [{ id: "otherwise", name: "Otherwise" }],
     4: [
       { id: "true", name: "True" },
       { id: "false", name: "False" },

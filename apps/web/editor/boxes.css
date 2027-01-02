@@ -1,0 +1,264 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: no element matches two of the rules that it compares */
+/* Boxes around steps. Their colours also stand in a menu outside the editor. */
+:is(.steps-box, .box-colours > *) {
+  --fill: #e5f6f2;
+  --edge: #93ccc0;
+  --icon: #006f65;
+}
+:is(.steps-box, .box-colours > *)[data-colour="purple"] {
+  --fill: #f2ecfb;
+  --edge: #c6afe7;
+  --icon: #6d45ae;
+}
+:is(.steps-box, .box-colours > *)[data-colour="blue"] {
+  --fill: #e5f0ff;
+  --edge: #97a6b8;
+  --icon: #095eb2;
+}
+:is(.steps-box, .box-colours > *)[data-colour="amber"] {
+  --fill: #fff0d6;
+  --edge: #e2c28f;
+  --icon: #865100;
+}
+:is(.steps-box, .box-colours > *)[data-colour="rose"] {
+  --fill: #fff0f1;
+  --edge: #e3abb4;
+  --icon: #b62236;
+}
+:is(.steps-box, .box-colours > *)[data-colour="slate"] {
+  --fill: #f4f7fb;
+  --edge: #cfd8e3;
+  --icon: #535f6c;
+}
+.dark :is(.steps-box, .box-colours > *) {
+  --fill: #152c30;
+  --edge: #356661;
+  --icon: #49d9c3;
+}
+.dark :is(.steps-box, .box-colours > *)[data-colour="purple"] {
+  --fill: #251f34;
+  --edge: #59487b;
+  --icon: #bd9eff;
+}
+.dark :is(.steps-box, .box-colours > *)[data-colour="blue"] {
+  --fill: #1d2e46;
+  --edge: #536881;
+  --icon: #8dbfff;
+}
+.dark :is(.steps-box, .box-colours > *)[data-colour="amber"] {
+  --fill: #31291d;
+  --edge: #926d38;
+  --icon: #fbc562;
+}
+.dark :is(.steps-box, .box-colours > *)[data-colour="rose"] {
+  --fill: #41242f;
+  --edge: #995662;
+  --icon: #ff929f;
+}
+.dark :is(.steps-box, .box-colours > *)[data-colour="slate"] {
+  --fill: #19222f;
+  --edge: #495d78;
+  --icon: #b0c0d5;
+}
+
+.steps-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* Below the lines and the steps. */
+  z-index: -1;
+  box-sizing: border-box;
+  border: 1.5px solid var(--edge);
+  border-radius: 18px;
+  background: var(--fill);
+  color: var(--text);
+  pointer-events: none;
+}
+.steps-box-head {
+  --text-scale: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 57px;
+  padding: 0 12px 0 22px;
+  border-bottom: 1px solid var(--edge);
+  cursor: default;
+  pointer-events: auto;
+  touch-action: none;
+}
+.canvas-area[data-tool="move"] .steps-box-head {
+  cursor: grab;
+}
+.steps-box-icon {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--icon);
+}
+.steps-box-texts {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 16px;
+  min-width: 0;
+}
+.steps-box-name {
+  overflow: hidden;
+  font-size: calc(16px * var(--text-scale));
+  font-weight: 700;
+  line-height: 1.375;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+input.steps-box-name {
+  width: 100%;
+  max-width: calc(360px * var(--text-scale));
+  padding: 0 6px;
+  margin-left: -7px;
+  border: 1px solid var(--select);
+  border-radius: 7px;
+  background: var(--menu);
+  user-select: text;
+}
+.steps-box-count {
+  flex-shrink: 0;
+  color: var(--quiet);
+  font-size: calc(13px * var(--text-scale));
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.steps-box-count strong + span::before {
+  content: " · ";
+}
+.steps-box-menu {
+  position: relative;
+}
+
+.steps-box[data-folded] {
+  z-index: 0;
+  border-radius: 15px;
+}
+.steps-box[data-folded] .steps-box-head {
+  height: 100%;
+  gap: 11px;
+  padding: 0 6px 0 15px;
+  border: 0;
+}
+.steps-box[data-folded] .steps-box-texts {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.steps-box[data-folded] .steps-box-menu {
+  position: absolute;
+  right: 42px;
+  opacity: 0;
+}
+.steps-box[data-folded] .steps-box-menu .bar-button {
+  background: var(--fill);
+}
+.steps-box[data-folded]:is(:hover, [data-selected], :focus-within)
+  .steps-box-menu,
+.steps-box-menu:has([data-state="open"]) {
+  opacity: 1;
+}
+.steps-box[data-folded] .step-badge {
+  top: -9px;
+  right: -9px;
+  left: auto;
+}
+.steps-box[data-folded] .open-end {
+  pointer-events: auto;
+}
+
+/* Far away, only what matters most has room. */
+.canvas-area[data-far] .steps-box[data-folded] {
+  .steps-box-icon,
+  .steps-box-count > span {
+    display: none;
+  }
+  .steps-box-name {
+    display: -webkit-box;
+    line-height: 1.15;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* How its steps are doing in a run. */
+.steps-box[data-state="error"] {
+  border: 2px solid var(--fail);
+  background: var(--fail-fill);
+}
+.steps-box[data-state="error"] strong {
+  color: var(--fail);
+}
+.steps-box[data-state="waiting"] {
+  border: 2px solid var(--warn);
+}
+.steps-box[data-state="loading"] {
+  border: 2px dashed var(--select);
+}
+.steps-box[data-state="success"] {
+  border: 2px solid var(--done);
+}
+.steps-box[data-state="skipped"] {
+  border: 1.5px dashed var(--step-port);
+}
+.steps-box[data-folded]:hover {
+  border-color: var(--link);
+}
+.steps-box[data-selected] {
+  border: 3px solid var(--main);
+}
+.steps-box[data-folded][data-selected] {
+  --fill: var(--selected-step);
+  border-color: var(--main);
+  background: var(--fill);
+}
+.steps-box[data-selected]:not(
+    :has(.step-status:not([data-state="initial"]), .step-problem)
+  )
+  .step-selected {
+  display: grid;
+}
+.steps-box[data-selected] .step-status[data-state="initial"] {
+  display: none;
+}
+
+/* The menu of a box. */
+.box-menu {
+  width: 238px;
+}
+.box-colours {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px;
+}
+.box-colours > * {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1.5px solid var(--icon);
+  border-radius: 50%;
+  background: var(--fill);
+}
+.box-colours > * > span {
+  display: none;
+}
+.box-colours > * > svg {
+  color: var(--icon);
+}
+.box-colours > *:focus {
+  background: var(--fill);
+  outline: 2px solid var(--icon);
+  outline-offset: 2px;
+}
+
+/* Until the boxes are there. */
+.canvas-area[data-waiting] .react-flow__viewport {
+  visibility: hidden;
+}

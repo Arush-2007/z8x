@@ -27,4 +27,9 @@ it("knows the ways out of a step that was just added", () => {
     { id: "false", name: "False" },
   ]);
   expect(branches["code@1"] ?? []).toEqual([]);
+  expect(branches["google-sheets@1"] ?? []).toEqual([]);
+  expect(branches["google-sheets@1/find"]?.map(({ name }) => name)).toEqual([
+    "Found",
+    "Not found",
+  ]);
 });

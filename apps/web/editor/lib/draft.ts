@@ -1,13 +1,18 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { WorkflowDraft, WorkflowStep } from "@z8x/core/contracts";
-import { autoLayoutNodes, ROW_SPACING } from "./auto-layout";
+import type { Rows } from "./ways";
 
 /** What a step holds on the canvas. Its id and its place belong to React Flow. */
-export type StepData = Omit<WorkflowStep, "id">;
+export type StepData = Omit<WorkflowStep, "id"> & {
+  /** Of a list that “Tidy workflow” has stretched. It is saved with the place. */
+  rows?: Rows;
+  /** Of a list that is drawn small. This is saved with the place too. */
+  isFolded?: boolean;
+};
 export type StepNode = Node<StepData, "step">;
 
 /** The parts of a draft that the canvas does not show. */
-type Others = Pick<WorkflowDraft, "inputs" | "runName">;
+type Others = Pick<WorkflowDraft, "inputs" | "runName" | "boxes">;
 
 /**
  * The canvas as a draft. The order of steps and lines stays, because another
@@ -16,7 +21,7 @@ type Others = Pick<WorkflowDraft, "inputs" | "runName">;
 export function toDraft(
   nodes: StepNode[],
   edges: Edge[],
-  { inputs, runName }: Others,
+  { inputs, runName, boxes }: Others,
 ): WorkflowDraft {
   const lines = new Map<string, WorkflowDraft["lines"][number]>();
   for (const edge of edges) {
@@ -37,11 +42,34 @@ export function toDraft(
     })),
     lines: [...lines.values()],
     runName,
+    boxes: withoutGone(boxes, nodes),
     layout: Object.fromEntries(
-      nodes.map(({ id, position: { x, y } }) => [id, { x, y }]),
+      nodes.map(({ id, position: { x, y }, data: { rows, isFolded } }) => [
+        id,
+        { x, y, ...(rows && { rows }), ...(isFolded && { isFolded }) },
+      ]),
     ),
   };
 }
+
+/** A box goes with its last step. Undoing brings back both. */
+function withoutGone(
+  boxes: WorkflowDraft["boxes"],
+  nodes: StepNode[],
+): WorkflowDraft["boxes"] {
+  if (!boxes) return undefined;
+  const ids = new Set(nodes.map(({ id }) => id));
+  const left = boxes.flatMap((box) => {
+    const steps = box.steps.filter((id) => ids.has(id));
+    if (steps.length === box.steps.length) return [box];
+    return steps.length > 0 ? [{ ...box, steps }] : [];
+  });
+  return left.length > 0 ? left : undefined;
+}
+
+/** `withPlaces` has given every step a place before. */
+const NOWHERE = { x: 0, y: 0 };
+type Place = NonNullable<WorkflowDraft["layout"]>[string];
 
 /**
  * A draft as steps and lines for the canvas. What is already there and did not
@@ -51,10 +79,16 @@ export function fromDraft(
   draft: WorkflowDraft,
   shown: { nodes: StepNode[]; edges: Edge[] } = { nodes: [], edges: [] },
 ): { nodes: StepNode[]; edges: Edge[] } {
-  const places = placesOf(draft);
+  const { layout = {} } = draft;
   const shownNodes = new Map(shown.nodes.map((node) => [node.id, node]));
-  const nodes = draft.steps.map(({ id, ...data }): StepNode => {
-    const position = places.get(id) ?? { x: 0, y: 0 };
+  const nodes = draft.steps.map(({ id, ...step }): StepNode => {
+    const { rows, isFolded, ...position }: Place =
+      (Object.hasOwn(layout, id) && layout[id]) || NOWHERE;
+    const data: StepData = {
+      ...step,
+      ...(rows && { rows }),
+      ...(isFolded && { isFolded }),
+    };
     const node = shownNodes.get(id);
     if (!node) return { id, type: "step", position, data };
     const isPlaced =
@@ -78,21 +112,29 @@ export function fromDraft(
     const id = keyOf(line);
     edges.set(
       id,
-      shownEdges.get(id) ?? {
-        id,
-        source: line.from,
-        target: line.to,
-        sourceHandle: line.branch,
-      },
+      shownEdges.get(id) ?? lineOf(line.from, line.branch, line.to),
     );
   }
   return { nodes, edges: [...edges.values()] };
 }
 
-/** Everything but the places, which do not count as a change to publish. */
+/** Everything but the places and boxes, which do not count as a change to publish. */
 export const isSameWork = (a: WorkflowDraft, b: WorkflowDraft): boolean =>
-  JSON.stringify({ ...a, layout: null }) ===
-  JSON.stringify({ ...b, layout: null });
+  JSON.stringify(workOf(a)) === JSON.stringify(workOf(b));
+
+const workOf = ({ layout: _, boxes: __, ...work }: WorkflowDraft) => work;
+
+/** A line as the canvas has it. */
+export const lineOf = (
+  source: string,
+  sourceHandle: string | null,
+  target: string,
+): Edge => ({
+  id: keyOf({ from: source, to: target, branch: sourceHandle }),
+  source,
+  target,
+  sourceHandle,
+});
 
 const keyOf = ({ from, to, branch }: WorkflowDraft["lines"][number]) =>
   JSON.stringify([from, to, branch]);
@@ -102,34 +144,9 @@ const isSameStep = (a: StepData, b: StepData) =>
   a.type === b.type &&
   a.version === b.version &&
   a.connectionId === b.connectionId &&
-  a.settings === b.settings;
-
-/** Steps that nobody has placed get a tidy place below the others. */
-function placesOf({ steps, lines, layout = {} }: WorkflowDraft) {
-  const placed = new Map(
-    steps.flatMap(({ id }) => {
-      const place = Object.hasOwn(layout, id) ? layout[id] : undefined;
-      return place ? [[id, place] as const] : [];
-    }),
-  );
-  const missing = steps.filter(({ id }) => !placed.has(id));
-  if (missing.length === 0) return placed;
-
-  const others = [...placed.values()];
-  const left = others.length > 0 ? Math.min(...others.map(({ x }) => x)) : 0;
-  const top =
-    others.length > 0
-      ? Math.max(...others.map(({ y }) => y)) + ROW_SPACING * 2
-      : 0;
-  const tidy = autoLayoutNodes(
-    missing.map(({ id }) => ({ id, position: { x: 0, y: 0 } })),
-    lines.map(({ from, to }) => ({ source: from, target: to })),
-  );
-  for (const { id, position } of tidy) {
-    placed.set(id, { x: position.x + left, y: position.y + top });
-  }
-  return placed;
-}
+  a.settings === b.settings &&
+  a.isFolded === b.isFolded &&
+  JSON.stringify(a.rows) === JSON.stringify(b.rows);
 
 /**
  * Whether two states of React Flow show the same draft. It compares objects and

@@ -136,8 +136,20 @@ test("saves a draft, and says whether it differs from what is published", async 
     hasChanges: false,
   });
 
-  // Moving a step is saved, but there is nothing new to publish.
-  const moved = { ...greeting(), layout: { text: { x: 10, y: -2.5 } } };
+  // Moving a step or putting it in a box is saved, but nothing is new to publish.
+  const moved = {
+    ...greeting(),
+    boxes: [
+      {
+        id: "box",
+        name: "Greetings",
+        colour: "teal" as const,
+        isFolded: true,
+        steps: ["text"],
+      },
+    ],
+    layout: { text: { x: 10, y: -2.5 } },
+  };
   expect(await save(scope, 0, moved)).toEqual({
     result: "saved",
     revision: 1,

@@ -113,7 +113,7 @@ test("once the trial has ended, every page says so, and nothing can be tried out
 
   await page.goto(path);
   await expect(line).toBeVisible();
-  await page.getByRole("button", { name: "Execute workflow" }).click();
+  await page.getByRole("button", { name: "Test workflow" }).click();
   await expect(
     page.getByText("Your plan has ended, so the workflow was not started."),
   ).toBeVisible();
@@ -124,7 +124,7 @@ test("once the trial has ended, every page says so, and nothing can be tried out
   await pay(database, "lapsed", "basic");
   await page.goto(path);
   await expect(line).toHaveCount(0);
-  await page.getByRole("button", { name: "Execute workflow" }).click();
+  await page.getByRole("button", { name: "Test workflow" }).click();
   await expect(
     page.getByText('Workflow "Unpaid bills" executed'),
   ).toBeVisible();
@@ -163,7 +163,7 @@ test("a page that is still open hears of the payment when the person comes back"
   const notice = page.getByText("Your plan ended on");
   await page.goto(path);
   await page.getByRole("button", { name: "Publish" }).click();
-  await expect(page.getByRole("button", { name: "Published" })).toBeVisible();
+  await expect(page.getByText("Published", { exact: true })).toBeVisible();
   await ended(database, "returned", "basic");
   await page.reload();
   await expect(line).toBeVisible();
@@ -197,7 +197,7 @@ test("Basic does not take a workflow with an AI step", async ({
   await page.getByRole("button", { name: "Publish" }).click();
   await expect(
     page
-      .getByText("“AI_1” uses AI, which is not in your plan “Basic”.")
-      .first(),
+      .getByRole("region", { name: /cannot be published yet/ })
+      .getByText("“AI 1” uses AI, which is not in your plan “Basic”."),
   ).toBeVisible();
 });

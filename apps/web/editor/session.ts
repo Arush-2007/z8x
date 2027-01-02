@@ -33,12 +33,6 @@ export interface Pause extends PauseState {
   planEnd: PlanEnd | null;
 }
 
-/** A node that waits in the tray until it is dragged to the canvas. */
-export interface StagedNode {
-  id: string;
-  type: string;
-}
-
 /**
  * Everything the editor knows about one open workflow, apart from the canvas,
  * which React Flow keeps. It lives on when the person goes to another page, so
@@ -52,7 +46,6 @@ export class EditorSession {
   readonly publication: Value<{ isPublished: boolean; hasChanges: boolean }>;
   readonly pause: Value<Pause>;
   readonly events: Value<KeptEvents | null>;
-  readonly staged = new Value<StagedNode[]>([]);
   readonly stepStates = new Value<StepStates>({});
   /** Why publishing or starting was refused, until the person closes it. */
   readonly refusal = new Value<{
@@ -136,8 +129,30 @@ export class EditorSession {
     this.pause.set({ ...this.pause.get(), planEnd });
   }
 
+  /** The boxes as they are after the next change. */
+  private nextBoxes: WorkflowDraft["boxes"] | null = null;
+
+  /** What a draft has besides the canvas. */
+  get others(): Pick<WorkflowDraft, "inputs" | "runName" | "boxes"> {
+    const { draft, nextBoxes } = this;
+    return nextBoxes ? { ...draft, boxes: nextBoxes } : draft;
+  }
+
+  /** Puts a new step in a box. Call it before the canvas shows the step. */
+  joinBox(step: string, boxId: string): void {
+    this.nextBoxes = this.draft.boxes?.map((box) =>
+      box.id === boxId ? { ...box, steps: [...box.steps, step] } : box,
+    );
+  }
+
+  changeBoxes(boxes: WorkflowDraft["boxes"]): void {
+    this.readCanvas();
+    this.commit({ ...this.draft, boxes: boxes?.length ? boxes : undefined });
+  }
+
   /** Records what the canvas shows now, and saves it a moment later. */
   commit(draft: WorkflowDraft): void {
+    this.nextBoxes = null;
     this.show(history.commit(this.history.get(), draft));
   }
 
