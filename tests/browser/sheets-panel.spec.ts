@@ -247,6 +247,50 @@ test("the columns come from the row that is said to name them", async ({
   });
 });
 
+test("a heading row that is not the right one is named as the reason", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("wrong-heading");
+  const google = await setUp(
+    page,
+    aStep("find", "google-sheets", {
+      action: "find",
+      ...chosen,
+      findConditions: [
+        { column: "Status", operator: "equals", compareTo: "New" },
+      ],
+    }),
+  );
+  const leads = google.files[LEADS]?.tabs[0];
+  if (!leads) throw new Error("No tab");
+  // Below the names stands a row like every other.
+  leads.above = [leads.names];
+  leads.names = ["Asha", "98", "New"];
+  const panel = await openPanel(page, "GOOGLE_SHEETS_1");
+  const column = panel.getByRole("combobox", { name: "Column", exact: true });
+  await expect(column).toHaveText("Status");
+  await openOptions(panel);
+  const row = textbox(panel, "Heading row");
+  await row.fill("2");
+  await expect(column).toHaveText("Status (not found)");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+
+  const message = panel.getByText(
+    "The column names are read from row 2, and “Status” is not there.",
+  );
+  await expect(message).toBeVisible();
+  await expect(column).toHaveAccessibleDescription(/read from row 2/);
+  // It has the width of the whole question, not of the narrow list.
+  const width = async (of: Locator) => (await of.boundingBox())?.width ?? 0;
+  expect(await width(message)).toBeGreaterThan(2 * (await width(column)));
+
+  await openOptions(panel);
+  await row.fill("1");
+  await expect(column).toHaveText("Status");
+  await expect(message).toBeHidden();
+  await save(panel);
+});
+
 test("each action has settings of its own, and only those are saved", async ({
   signedIn,
 }) => {

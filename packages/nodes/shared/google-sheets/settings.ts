@@ -70,7 +70,7 @@ export interface Named {
  * in the panel, such as one that was renamed. Use it in `superRefine`.
  */
 export function reportMissing(
-  seen: SeenTab | undefined,
+  { seen, headingRow }: { seen?: SeenTab | undefined; headingRow: number },
   named: Named[],
   problems: Pick<z.core.$RefinementCtx, "addIssue">,
 ): void {
@@ -84,7 +84,10 @@ export function reportMissing(
       code: "custom",
       path,
       message: columns
-        ? `The tab has no column “${name}”. If it was renamed, choose the new name`
+        ? // Another row than the first may be a mistake, and then names cells of a row.
+          headingRow === 1
+          ? `The tab has no column “${name}”. If it was renamed, choose the new name`
+          : `The column names are read from row ${headingRow}, and “${name}” is not there. Change the heading row in Options, or choose another column`
         : `The columns of the tab “${tab}” were not read. Reload the columns`,
     });
   }

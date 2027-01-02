@@ -155,11 +155,9 @@ export function SettingsForm({
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
-      isLabelHidden={
-        line.includes(setting.name) ||
-        // The card says it already.
-        (typeof part === "object" && part.card === setting.schema.title)
-      }
+      // The card says it already.
+      isInTitle={typeof part === "object" && part.card === setting.schema.title}
+      isInLine={line.includes(setting.name)}
       help={helpFor(setting, form)}
       values={
         setting === program && valuesSetting
@@ -327,6 +325,7 @@ function questionOf(
       <Question
         key="question"
         isAboutColumn={setting.field.kind === "sheet-column"}
+        line={inLine.map(({ name }) => placeIn(place, name))}
         places={options.map(({ name }) => placeIn(place, name))}
         isChanged={options.some((one) => isChanged(one, form.values[one.name]))}
         options={options.map(show)}
@@ -364,6 +363,7 @@ export const inOptions = (schema: DescribedSchema, form: Form): Setting[] =>
 
 function Question({
   isAboutColumn,
+  line,
   places,
   isChanged,
   children,
@@ -372,6 +372,9 @@ function Question({
 }: {
   /** A list of columns needs less room than a text. */
   isAboutColumn: boolean;
+  /** Where its fields are saved, for what is wrong with them. */
+  line: string[];
+  /** The same for its options. */
   places: string[];
   isChanged: boolean;
   children: ReactNode;
@@ -407,12 +410,26 @@ function Question({
         ) : null}
         {remove}
       </div>
+      {line.map((place) => (
+        <LineMessages key={place} place={place} />
+      ))}
       {places.length > 0 && isOpen ? (
         <div className="mt-4 space-y-4 border-t pt-4">{options}</div>
       ) : null}
     </div>
   );
 }
+
+/** The fields of a question are narrow, so this has the whole width below them. */
+const LineMessages = ({ place }: { place: string }) => {
+  const messages = useProblems(place);
+  return messages.length > 0 ? (
+    <div className="mt-1.5">
+      <Messages id={idBelowLine(place)} messages={messages} />
+    </div>
+  ) : null;
+};
+const idBelowLine = (place: string) => `${place}-messages`;
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
 
@@ -430,11 +447,15 @@ function SettingField({
   place,
   value,
   onChange,
-  isLabelHidden,
+  isInLine,
+  isInTitle,
   help: helpText,
   values,
 }: Omit<FieldProps, "control"> & {
-  isLabelHidden: boolean;
+  /** One field of a question. Its label is hidden, and its messages stand below. */
+  isInLine: boolean;
+  /** The card around it has the same title, so its label is hidden too. */
+  isInTitle: boolean;
   help: string | undefined;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
@@ -450,6 +471,7 @@ function SettingField({
       ? ofValues
       : []
     : messages;
+  const messagesId = isInLine ? idBelowLine(place) : `${id}-messages`;
   const hasOwnHelp =
     WITH_OWN_HELP.includes(kind) ||
     (setting.field.kind === "list" && setting.field.inCards);
@@ -472,7 +494,7 @@ function SettingField({
         className={cn(
           "data-[error=true]:text-destructive",
           "text-muted-foreground font-normal text-[13px]",
-          isLabelHidden && "sr-only",
+          (isInLine || isInTitle) && "sr-only",
         )}
       >
         {title}
@@ -490,7 +512,7 @@ function SettingField({
         id,
         "aria-invalid": messages.length > 0,
         "aria-describedby":
-          [help && `${id}-help`, messages.length > 0 && `${id}-messages`]
+          [help && `${id}-help`, messages.length > 0 && messagesId]
             .filter(Boolean)
             .join(" ") || undefined,
       }}
@@ -524,7 +546,7 @@ function SettingField({
           {text}
         </p>
       ))}
-      <Messages id={`${id}-messages`} messages={shownBelow} />
+      {isInLine ? null : <Messages id={messagesId} messages={shownBelow} />}
     </Help>
   );
 }
