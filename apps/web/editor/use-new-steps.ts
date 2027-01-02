@@ -178,7 +178,7 @@ export function useNewSteps() {
         };
         const { nodes, edges } = shown();
         // Somebody who drops a step has chosen the place.
-        const position = isDropped ? wanted : freePlace(nodes, wanted);
+        const position = isDropped ? wanted : freePlace(nodes, wanted, edges);
         const placed = { ...node, position };
         added({ nodes: [...nodes, placed], edges }, placed, { isDropped });
       },
