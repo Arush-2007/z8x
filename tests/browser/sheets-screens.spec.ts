@@ -296,10 +296,10 @@ test("Calculate has its lines as drawn, and the next step gets the results", asy
   await next.getByRole("button", { name: "Field" }).first().click();
   const picker = pickerOf(page);
   await picker.getByRole("button", { name: /Calculate/ }).click();
-  await expect(picker.getByRole("option")).toHaveText([
-    /^VEHICLE NUMBER/,
-    /^Total of TOTAL AMOUNT/,
-    /^Average of TOTAL AMOUNT/,
-    /^Number of rows/,
+  await expect(picker.getByRole("listitem")).toHaveText([
+    "VEHICLE NUMBER",
+    "Total of TOTAL AMOUNT",
+    "Average of TOTAL AMOUNT",
+    "Number of rows",
   ]);
 });

@@ -1026,7 +1026,7 @@ export const RESULTS = [
   "calculated",
 ] as const;
 
-/** The results of Calculate belong to no row, and say by themselves what they are. */
+/** It has no row to give, and its results say by themselves what they are. */
 const notForCalculate = {
   offeredWhen: onlyFor(
     ...(Object.keys(ACTIONS) as ActionName[]).filter(
@@ -1045,6 +1045,7 @@ export const output = z.object({
   row: rowFields.row.meta({
     ...(rowFields.row.meta() as Shown),
     namesWhile: { ...onlyFor("calculate").showWhen, names: RESULT_NAMES },
+    ...notForCalculate,
   } satisfies Shown),
   result: z
     .enum(RESULTS)

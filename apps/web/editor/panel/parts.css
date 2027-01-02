@@ -216,7 +216,7 @@
   display: none;
 }
 .item-line[data-titles="false"] {
-  --below-titles: 0;
+  --below-titles: 3px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr) 32px;
 }
 .item-line[data-titles="false"] .setting-label {

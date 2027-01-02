@@ -217,7 +217,10 @@ export type Shown = {
    * A choice is written as people read it.
    */
   namesWhile?: ShowWhen & { names: string[] };
-  /** For a field of the output: the variable picker offers it only then. */
+  /**
+   * For a field of the output: the variable picker offers it only then. It always
+   * offers what is inside.
+   */
   offeredWhen?: ShowWhen;
 };
 

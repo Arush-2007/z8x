@@ -95,9 +95,10 @@ async function start(renew?: Answer) {
           .map((to, index) => {
             const [from = "", step] = Object.entries(steps)[index] ?? [];
             const { action } = step?.settings ?? {};
-            return action === "update"
-              ? { from, to, branch: "updated" }
-              : { from, to };
+            const branch = { update: "updated", calculate: "calculated" }[
+              String(action)
+            ];
+            return { from, to, ...(branch && { branch }) };
           }),
       }),
     look: () => lookNow(t.database(), RESOURCE),
@@ -192,6 +193,46 @@ test("the rows that several items add are known as well", async () => {
   expect(google.taken().filter((what) => what === "append")).toHaveLength(1);
   await look();
   await finished(scope, 1);
+});
+
+test("the results of Calculate reach the next step, one for each car", async () => {
+  const { google, on, publish, look } = await start();
+  const bills = [
+    ["CAR", "TOTAL AMOUNT"],
+    ["RJ00AA0001", "5000"],
+    ["RJ00AA0002", "3500"],
+    ["RJ00AA0001", "2000"],
+  ];
+  google.put(
+    SHEET,
+    { sheetId: 0, title: "Start", rows: [["Name"]] },
+    { sheetId: 1, title: "Bills", rows: bills },
+    { sheetId: 2, title: "Totals", rows: [["Car", "Owed"]] },
+  );
+  const scope = await publish({
+    row: on("trigger"),
+    sum: on("calculate", {
+      sheetId: "1",
+      calculations: [{ how: "total", column: "TOTAL AMOUNT" }],
+      eachOf: "CAR",
+    }),
+    add: on("add", {
+      sheetId: "2",
+      values: {
+        Car: "@<sum.row.CAR>@",
+        Owed: "@<sum.row.Total of TOTAL AMOUNT>@",
+      },
+    }),
+  });
+  await look();
+  google.tab(SHEET).rows.push(["Go"]);
+  await look();
+  await finished(scope, 1);
+  expect(google.tab(SHEET, 2).rows).toEqual([
+    ["Car", "Owed"],
+    ["RJ00AA0001", "7000"],
+    ["RJ00AA0002", "3500"],
+  ]);
 });
 
 test("a workflow that deletes rows from the tab that starts it runs once for each that a person deletes", async () => {

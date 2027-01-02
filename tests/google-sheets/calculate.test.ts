@@ -17,11 +17,11 @@ beforeEach(() => {
         title: "JOB-NUMBER",
         rows: [
           ["JOB", CAR, TOTAL, PAID],
-          [101, "RJ00AA0001", 5000, 3000],
-          [102, "RJ00AA0002", 3500, "3500"],
+          ["101", "RJ00AA0001", "5000", "3000"],
+          ["102", "RJ00AA0002", "3500", "3500"],
           [],
-          [103, "RJ00AA0001", 2000, ""],
-          [104, "", 900, 900],
+          ["103", "RJ00AA0001", "2000", ""],
+          ["104", "", "900", "900"],
         ],
       },
     ],
@@ -88,7 +88,7 @@ describe("calculating", () => {
   });
 
   test("capitals make another car, as they do for a condition", async () => {
-    google.tab(SHEET).rows[2] = [102, "rj00aa0001", 3500, 0];
+    google.tab(SHEET).rows[2] = ["102", "rj00aa0001", "3500", "0"];
     const calculations = [of("total")];
     const [first, second] = await results({ calculations, eachOf: CAR });
     expect([first, second]).toMatchObject([
@@ -129,7 +129,7 @@ describe("calculating", () => {
   });
 
   test("a text among the amounts stops it and names the row, except for a count", async () => {
-    google.tab(SHEET).rows[4] = [103, "RJ00AA0001", "paid", ""];
+    google.tab(SHEET).rows[4] = ["103", "RJ00AA0001", "paid", ""];
     const { failed, data } = await calculate(
       { calculations: [of("total")] },
       { calculations: [of("count")] },
@@ -145,7 +145,7 @@ describe("calculating", () => {
       { "Total of TOTAL AMOUNT": "3500", "Number of rows": "1" },
     ]);
     for (const text of ["0x10", "₹ 500", "#N/A", "Infinity", "1e999"]) {
-      google.tab(SHEET).rows[4] = [103, "RJ00AA0001", text, ""];
+      google.tab(SHEET).rows[4] = ["103", "RJ00AA0001", text, ""];
       const { failed } = await calculate({ calculations: [of("largest")] });
       expect(failed[0]?.error.message).toContain(`“${text}” is not a number`);
     }
@@ -154,8 +154,8 @@ describe("calculating", () => {
   test("a long column of amounts with paise ends in the right digit", async () => {
     google.tab(SHEET).rows = [
       [TOTAL],
-      ...Array.from({ length: 50_000 }, () => [1234.1]),
-      [-0.05],
+      ...Array.from({ length: 50_000 }, () => ["1234.1"]),
+      ["-0.05"],
     ];
     expect(await results({ calculations: [of("total")] })).toMatchObject([
       { "Total of TOTAL AMOUNT": "61704999.95" },
@@ -164,7 +164,7 @@ describe("calculating", () => {
 
   test("goes another way when no row is left", async () => {
     const calculations = [of("total")];
-    google.tab(SHEET).rows[1] = [101, " ", 5000, 3000];
+    google.tab(SHEET).rows[1] = ["101", " ", "5000", "3000"];
     const { given } = await calculate(
       { ...car("RJ99"), calculations },
       // Usually from a missing field. It must not add up the rows without a car.

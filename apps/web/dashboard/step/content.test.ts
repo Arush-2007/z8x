@@ -125,3 +125,18 @@ test("it says why there is nothing to show", () => {
     texts: ["Hello"],
   });
 });
+
+test("what a step calculated stands in the order of its settings, and in no row", () => {
+  const row = { "Number of rows": "2", "Total of Price": "90", Status: "New" };
+  const settings = {
+    action: "calculate",
+    calculations: [{ how: "total", column: "Price" }],
+    eachOf: "Status",
+  };
+  const item = { rowNumber: null, row, result: "calculated" };
+  const way = { branches: ["calculated"], way: "calculated" };
+  expect(rows("google-sheets", [line([item], way)], settings)).toMatchObject({
+    columns: ["Status", "Total of Price", "Number of rows"],
+    rows: [" New 90 2"],
+  });
+});
