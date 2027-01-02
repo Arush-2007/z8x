@@ -453,6 +453,8 @@ test("steps are copied with the keyboard, also into another workflow", async ({
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
 
   await page.goto(second.path);
+  // The server draws the step too, but only the browser shows it and has the keys.
+  await expect(step(page, "Start")).toBeVisible();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await page.keyboard.press("Control+v");
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
