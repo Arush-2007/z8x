@@ -237,3 +237,52 @@ test("a broken reference is said under its field, and keys stay in the panel", a
     .poll(() => settingsIn(database, workflowId, "if"))
     .toMatchObject({ compareTo: "b" });
 });
+
+test("what is behind a panel or window is dimmed, always as much", async ({
+  signedIn,
+  database,
+}) => {
+  const page = await signedIn("dimmed");
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const { path } = await addWorkflow(
+    database,
+    "dimmed",
+    draftOf([["ask", "http-request", "HTTP_REQUEST_1"]], []),
+  );
+  await page.goto(path);
+  const behind = page.locator('[data-slot$="-overlay"]').last();
+  const dimmed = ["rgba(0, 0, 0, 0.5)", "rgba(0, 0, 0, 0.6)"];
+
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((theme) => localStorage.setItem("theme", theme), theme);
+    await page.reload();
+    const colour = dimmed[theme === "dark" ? 1 : 0] ?? "";
+
+    await page.getByRole("button", { name: "Add nodes" }).click();
+    await expect(behind).toHaveAttribute("data-slot", "sheet-overlay");
+    await expect(behind).toHaveCSS("background-color", colour);
+    await page.keyboard.press("Escape");
+    await expect(behind).toBeHidden();
+
+    const panel = await open(page, "HTTP_REQUEST_1");
+    await expect(behind).toHaveAttribute("data-slot", "dialog-overlay");
+    await expect(behind).toHaveCSS("background-color", colour);
+
+    // Saving closes the card, so the panel moves, and its pop-up with it.
+    await panel.getByRole("button", { name: "Options", exact: true }).click();
+    await panel.getByRole("button", { name: "Save" }).click();
+    const popUp = page.locator('[data-slot="problem-box"]');
+    const url = panel.locator(".setting[data-problem]");
+    const leftOf = async (of: Locator) => (await of.boundingBox())?.x ?? -1;
+    await expect
+      .poll(async () => Math.abs((await leftOf(popUp)) - (await leftOf(url))))
+      .toBeLessThan(2);
+
+    await panel.getByLabel("Endpoint URL").fill("https://example.com");
+    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(behind).toHaveAttribute("data-slot", "alert-dialog-overlay");
+    await expect(behind).toHaveCSS("background-color", colour);
+    await page.getByRole("button", { name: "Close without saving" }).click();
+    await expect(behind).toBeHidden();
+  }
+});
