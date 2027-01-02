@@ -126,7 +126,7 @@ export function SettingsForm({
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
-      isLabelHidden={line.includes(setting.name)}
+      isInLine={line.includes(setting.name)}
       help={helpFor(setting, form)}
       values={
         setting === program && valuesSetting
@@ -166,6 +166,7 @@ export function SettingsForm({
       <Question
         key="question"
         isAboutColumn={setting.field.kind === "sheet-column"}
+        line={inLine.map(({ name }) => placeIn(place, name))}
         places={options.map(({ name }) => placeIn(place, name))}
         isChanged={options.some((one) => isChanged(one, form.values[one.name]))}
         options={options.map(show)}
@@ -203,6 +204,7 @@ export const inOptions = (schema: DescribedSchema, form: Form): Setting[] =>
 
 function Question({
   isAboutColumn,
+  line,
   places,
   isChanged,
   children,
@@ -211,6 +213,9 @@ function Question({
 }: {
   /** A list of columns needs less room than a text. */
   isAboutColumn: boolean;
+  /** Where its fields are saved, for what is wrong with them. */
+  line: string[];
+  /** The same for its options. */
   places: string[];
   isChanged: boolean;
   children: ReactNode;
@@ -246,12 +251,26 @@ function Question({
         ) : null}
         {remove}
       </div>
+      {line.map((place) => (
+        <LineMessages key={place} place={place} />
+      ))}
       {places.length > 0 && isOpen ? (
         <div className="mt-4 space-y-4 border-t pt-4">{options}</div>
       ) : null}
     </div>
   );
 }
+
+/** The fields of a question are narrow, so this has the whole width below them. */
+const LineMessages = ({ place }: { place: string }) => {
+  const messages = useProblems(place);
+  return messages.length > 0 ? (
+    <div className="mt-1.5">
+      <Messages id={idBelowLine(place)} messages={messages} />
+    </div>
+  ) : null;
+};
+const idBelowLine = (place: string) => `${place}-messages`;
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
 
@@ -269,11 +288,12 @@ function SettingField({
   place,
   value,
   onChange,
-  isLabelHidden,
+  isInLine,
   help: helpText,
   values,
 }: Omit<FieldProps, "control"> & {
-  isLabelHidden: boolean;
+  /** One field of a question. Its label is hidden, and its messages stand below. */
+  isInLine: boolean;
   help: string | undefined;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
@@ -289,6 +309,7 @@ function SettingField({
       ? ofValues
       : []
     : messages;
+  const messagesId = isInLine ? idBelowLine(place) : `${id}-messages`;
   const help = WITH_OWN_HELP.includes(kind) ? undefined : helpText;
 
   // The items of such a list say what they are: “Case 1”.
@@ -303,7 +324,7 @@ function SettingField({
         className={cn(
           "data-[error=true]:text-destructive",
           "text-muted-foreground font-normal text-[13px]",
-          isLabelHidden && "sr-only",
+          isInLine && "sr-only",
         )}
       >
         {title}
@@ -321,7 +342,7 @@ function SettingField({
         id,
         "aria-invalid": messages.length > 0,
         "aria-describedby":
-          [help && `${id}-help`, messages.length > 0 && `${id}-messages`]
+          [help && `${id}-help`, messages.length > 0 && messagesId]
             .filter(Boolean)
             .join(" ") || undefined,
       }}
@@ -346,7 +367,7 @@ function SettingField({
         />
       </div>
       {field}
-      <Messages id={`${id}-messages`} messages={shownBelow} />
+      {isInLine ? null : <Messages id={messagesId} messages={shownBelow} />}
     </Help>
   );
 }

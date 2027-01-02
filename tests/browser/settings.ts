@@ -61,6 +61,7 @@ export const people = [
   "guessed",
   "hana",
   "heading",
+  "wrong-heading",
   "hema",
   "hidden",
   "hindi",
