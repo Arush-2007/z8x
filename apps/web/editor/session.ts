@@ -33,12 +33,6 @@ export interface Pause extends PauseState {
   planEnd: PlanEnd | null;
 }
 
-/** A node that waits in the tray until it is dragged to the canvas. */
-export interface StagedNode {
-  id: string;
-  type: string;
-}
-
 /**
  * Everything the editor knows about one open workflow, apart from the canvas,
  * which React Flow keeps. It lives on when the person goes to another page, so
@@ -52,7 +46,6 @@ export class EditorSession {
   readonly publication: Value<{ isPublished: boolean; hasChanges: boolean }>;
   readonly pause: Value<Pause>;
   readonly events: Value<KeptEvents | null>;
-  readonly staged = new Value<StagedNode[]>([]);
   readonly stepStates = new Value<StepStates>({});
   /** Why publishing or starting was refused, until the person closes it. */
   readonly refusal = new Value<{

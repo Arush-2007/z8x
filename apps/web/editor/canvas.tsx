@@ -4,53 +4,50 @@ import {
   Background,
   BackgroundVariant,
   type IsValidConnection,
-  MarkerType,
   Panel,
   ReactFlow,
-  useReactFlow,
   useStore,
   useStoreApi,
 } from "@xyflow/react";
-import { nextStepName } from "@z8x/core/references";
-import { PlusIcon, Redo2Icon, Undo2Icon } from "lucide-react";
-import type { DragEvent, RefObject } from "react";
-import { toast } from "../components/toast";
-import { Button } from "../components/ui/button";
-import { STAGED_NODE } from "./bottom-bar";
-import {
-  FIT_VIEW,
-  hasOpenDialog,
-  ONE_MANUAL_TRIGGER,
-  useCanvasActions,
-} from "./canvas-actions";
+import { type RefObject, useEffect } from "react";
+import { later } from "../components/later";
+import { FIT_VIEW, hasOpenDialog } from "./canvas-actions";
+import { CanvasBar } from "./canvas-bar";
 import { useCanvasWatcher } from "./canvas-watcher";
-import { DeletableEdge } from "./deletable-edge";
+import { useConnectionRule } from "./connection-rule";
+import { DrawnLine } from "./drawn-line";
+import { useDroppedStep } from "./dropped-step";
 import { useEditor } from "./editor-context";
-import { ExecuteButton } from "./execute-button";
 import { MAX_ZOOM, MIN_ZOOM } from "./lib/canvas-metrics";
-import { invalidConnectionReason } from "./lib/connection-validation";
 import type { StepNode } from "./lib/draft";
 import { useValue } from "./lib/value";
 import { Notice } from "./notice";
 import { ProblemList } from "./problem-list";
+import { SmallMap } from "./small-map";
+import { StepLine } from "./step-line";
 import { StepNodeView } from "./step-node";
+import { StepToolbars, useHoveredStep } from "./step-toolbars";
+import { TestHint } from "./test-button";
 import { useEditorShortcuts } from "./use-editor-shortcuts";
 
-/**
- * How a workflow is framed when it is opened. Without the lower limit, a single
- * step would fill the whole canvas.
- */
-export const OPENING_VIEW = { ...FIT_VIEW, maxZoom: 1.4 } as const;
+const FirstStep = later(() =>
+  import("./first-step").then((loaded) => loaded.FirstStep),
+);
+
+/** How a workflow is framed when it is opened: never larger than it is. */
+export const OPENING_VIEW = { ...FIT_VIEW, maxZoom: 1 } as const;
 
 // React Flow draws everything again when one of these becomes a new object.
 const nodeTypes = { step: StepNodeView };
-const edgeTypes = { deletable: DeletableEdge };
-const defaultEdgeOptions = {
-  type: "deletable",
-  markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
-};
+const edgeTypes = { step: StepLine };
+const defaultEdgeOptions = { type: "step" };
 const deleteKeys = ["Delete", "Backspace"];
+const severalKeys = ["Shift", "Meta", "Control"];
 const openingViewport = { x: 0, y: 0, zoom: OPENING_VIEW.maxZoom };
+/** The middle button always moves the canvas, and so does the space bar. */
+const MIDDLE_BUTTON = [1];
+/** Further than a hand trembles in a click. */
+const DRAG_AFTER = 4;
 /** Keys that are pressed in a dialog must not delete a step behind it. */
 const mayDelete = async () => !hasOpenDialog();
 
@@ -67,15 +64,21 @@ export function Canvas({
 }) {
   useCanvasWatcher();
   useEditorShortcuts();
-  const drop = useDrop();
-  const isValidConnection = useConnectionCheck();
+  const { tool } = useEditor();
+  const isMoving = useValue(tool) === "move";
+  const drop = useDroppedStep();
+  const hover = useHoveredStep();
+  const whyNot = useConnectionRule();
+  const isValidConnection: IsValidConnection = (line) => whyNot(line) === null;
   const isEmpty = useStore(({ nodes }) => nodes.length === 0);
+  useFarAway(element);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: nodes from the tray are dropped here
+    // biome-ignore lint/a11y/noStaticElementInteractions: steps from the list are dropped here
     <div
       ref={element}
-      className="relative flex-1"
+      className="canvas-area"
+      data-tool={isMoving ? "move" : "select"}
       onDrop={drop}
       onDragOver={(event) => {
         event.preventDefault();
@@ -87,184 +90,65 @@ export function Canvas({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         defaultEdgeOptions={defaultEdgeOptions}
+        connectionLineComponent={DrawnLine}
         isValidConnection={isValidConnection}
         onBeforeDelete={mayDelete}
         deleteKeyCode={deleteKeys}
+        multiSelectionKeyCode={severalKeys}
+        selectionKeyCode={null}
+        nodeDragThreshold={DRAG_AFTER}
+        onNodeMouseEnter={(event, { id }) => hover.enter(id, event.buttons)}
+        onNodeMouseLeave={hover.leave}
         defaultViewport={openingViewport}
         fitView
         fitViewOptions={OPENING_VIEW}
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
         panOnScroll
-        panOnDrag={false}
-        selectionOnDrag
+        panOnDrag={isMoving || MIDDLE_BUTTON}
+        selectionOnDrag={!isMoving}
         // The colours come from the theme of the app.
         colorMode="light"
       >
         <Background
-          variant={BackgroundVariant.Lines}
+          variant={BackgroundVariant.Dots}
           gap={24}
-          size={1}
+          size={1.5}
           // On a layer of its own, so that moving a step does not draw it again.
-          className="opacity-35 will-change-transform"
-          color="color-mix(in oklch, var(--primary) 22%, transparent)"
+          className="will-change-transform"
+          color="var(--dots)"
         />
-        <Panel position="top-left">
-          <div className="rounded-xl border-2 border-primary bg-card p-1 shadow-sm">
-            <UndoRedoButtons />
-          </div>
-        </Panel>
+        <StepToolbars hover={hover} />
         <Panel position="top-center">
           <Notice />
         </Panel>
-        <Panel position="top-right" className="flex flex-col items-end gap-3">
-          <div className="rounded-xl border-2 border-primary bg-card p-1 shadow-sm">
-            <AddNodeButton />
-          </div>
+        <Panel position="top-right">
           <ProblemList />
         </Panel>
-        <ExecutePanel />
       </ReactFlow>
-      {isEmpty && <FirstStep />}
-    </div>
-  );
-}
-
-function UndoRedoButtons() {
-  const { session } = useEditor();
-  const { undo, redo } = useCanvasActions();
-  const canUndo = useValue(session.history, ({ past }) => past.length > 0);
-  const canRedo = useValue(session.history, ({ future }) => future.length > 0);
-  return (
-    <div className="flex gap-1">
-      <Button
-        type="button"
-        size="icon"
-        variant="outline"
-        className="bg-background"
-        aria-label="Undo"
-        title="Undo"
-        disabled={!canUndo}
-        onClick={undo}
-      >
-        <Undo2Icon />
-      </Button>
-      <Button
-        type="button"
-        size="icon"
-        variant="outline"
-        className="bg-background"
-        aria-label="Redo"
-        title="Redo"
-        disabled={!canRedo}
-        onClick={redo}
-      >
-        <Redo2Icon />
-      </Button>
-    </div>
-  );
-}
-
-function AddNodeButton() {
-  const { isPickerOpen, preloadPicker } = useEditor();
-  return (
-    <Button
-      type="button"
-      size="icon"
-      variant="outline"
-      className="bg-background"
-      aria-label="Add nodes"
-      onPointerEnter={preloadPicker}
-      onFocus={preloadPicker}
-      onClick={() => isPickerOpen.set(true)}
-    >
-      <PlusIcon />
-    </Button>
-  );
-}
-
-/** The “+” box of a workflow without steps. It is no step, so it is never saved. */
-function FirstStep() {
-  const { isPickerOpen, preloadPicker } = useEditor();
-  return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-      <button
-        type="button"
-        aria-label="Add the first step"
-        className="pointer-events-auto scale-[1.4] cursor-pointer rounded-sm border border-dashed border-gray-400 bg-card p-4 text-gray-400 hover:border-gray-500 hover:bg-gray-50"
-        onPointerEnter={preloadPicker}
-        onFocus={preloadPicker}
-        onClick={() => isPickerOpen.set(true)}
-      >
-        <PlusIcon className="size-4" />
-      </button>
-    </div>
-  );
-}
-
-function ExecutePanel() {
-  const { nodeOf } = useEditor();
-  const hasManualTrigger = useStore(({ nodes }) =>
-    nodes.some(
-      ({ data }) => nodeOf(data as StepNode["data"])?.start === "manual",
-    ),
-  );
-  if (!hasManualTrigger) return null;
-  return (
-    <Panel position="bottom-center">
-      <div className="rounded-full border border-border/70 bg-card p-1 shadow-sm">
-        <ExecuteButton />
+      {isEmpty && <FirstStep canvas={element} />}
+      <div className="canvas-foot">
+        <TestHint />
+        <CanvasBar canvas={element} />
       </div>
-    </Panel>
+      <SmallMap />
+    </div>
   );
 }
 
-/** Refuses a line that could never be followed, and says why. */
-function useConnectionCheck(): IsValidConnection {
-  const { nodeOf } = useEditor();
-  const store = useStoreApi<StepNode>();
-  return ({ source, target }) => {
-    const reason = invalidConnectionReason(
-      { source, target },
-      (id) => {
-        const node = store.getState().nodeLookup.get(id);
-        return Boolean(node && nodeOf(node.data)?.start);
-      },
-      store.getState().edges,
-    );
-    // React Flow asks again and again. One id makes that one message.
-    if (reason) toast.error(reason, { id: "invalid-connection" });
-    return reason === null;
-  };
-}
+/** With less, the names of steps begin to touch, so their kinds are hidden. */
+const FAR = 0.6;
 
-/** Turns a node from the tray into a step where it is dropped. */
-function useDrop() {
-  const { session, newest } = useEditor();
-  const { screenToFlowPosition } = useReactFlow();
-  const { add, hasManualTrigger } = useCanvasActions();
-  return (event: DragEvent) => {
-    event.preventDefault();
-    const id = event.dataTransfer.getData(STAGED_NODE);
-    const all = session.staged.get();
-    const node = newest.get(all.find((staged) => staged.id === id)?.type ?? "");
-    if (!node) return;
-    if (node.start === "manual" && hasManualTrigger()) {
-      toast.error(ONE_MANUAL_TRIGGER, { id: "manual-trigger" });
-      return;
-    }
-    add({
-      id: crypto.randomUUID(),
-      type: "step",
-      position: screenToFlowPosition({ x: event.clientX, y: event.clientY }),
-      data: {
-        name: nextStepName(node.type, session.usedNames),
-        type: node.type,
-        version: node.version,
-        connectionId: null,
-        settings: {},
-      },
-    });
-    session.staged.set(all.filter((staged) => staged.id !== id));
-  };
+/** Marks the canvas while it is small. Only crossing the limit changes anything. */
+function useFarAway(canvas: RefObject<HTMLDivElement | null>) {
+  const store = useStoreApi();
+  useEffect(() => {
+    const mark = () =>
+      canvas.current?.toggleAttribute(
+        "data-far",
+        store.getState().transform[2] < FAR,
+      );
+    mark();
+    return store.subscribe(mark);
+  }, [canvas, store]);
 }

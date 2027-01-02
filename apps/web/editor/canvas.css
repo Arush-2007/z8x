@@ -1,0 +1,1211 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: no element matches two of the rules that it compares */
+/* The look of the workflow editor. Its colours are in one place, for light and
+   dark. What changes while a person points, selects or drags is drawn from here,
+   and not by React, so that it redraws no step. */
+.editor-colours {
+  --canvas: #fafbfc;
+  --bar: #ffffff;
+  --menu: #ffffff;
+  --step: #ffffff;
+  --text: #1f2329;
+  --quiet: #535f6c;
+  --strong: #364657;
+  --rule: #e0e3e7;
+  --dots: #d6dfe9;
+  --control: #cfd8e3;
+  --step-edge: #7589a0;
+  --line: #7589a0;
+  --step-port: #677b91;
+  --hovered: #ebf1f7;
+  --main: #0a6cd1;
+  --select: #0a6cd1;
+  --link: #095eb2;
+  --way-1: #006f65;
+  --way-2: #6d45ae;
+  --done: #087450;
+  --done-fill: #e5f6f2;
+  --warn: #865100;
+  --warn-fill: #fff0d6;
+  --fail: #b62236;
+  --fail-fill: #fff0f1;
+  --info-fill: #e5f0ff;
+  --map-mask: rgb(117 137 160 / 0.14);
+
+  --background: var(--canvas);
+  --foreground: var(--text);
+  --card: var(--menu);
+  --card-foreground: var(--text);
+  --muted-foreground: var(--quiet);
+  --primary: var(--main);
+  --primary-foreground: #ffffff;
+  --border: var(--rule);
+  --accent: var(--hovered);
+  --sidebar: var(--bar);
+  --sidebar-border: var(--rule);
+  --sidebar-accent: var(--hovered);
+}
+.dark .editor-colours {
+  --canvas: #10151d;
+  --bar: #151b24;
+  --menu: #19222f;
+  --step: #202b39;
+  --text: #f0f5fc;
+  --quiet: #b0c0d5;
+  --strong: #d2deef;
+  --rule: #2d3c50;
+  --dots: #35404d;
+  --control: #495d78;
+  --step-edge: #536881;
+  --line: #7790ac;
+  --step-port: #adc0d9;
+  --hovered: #203b60;
+  --main: #2167d9;
+  --select: #69aaff;
+  --link: #8dbfff;
+  --way-1: #49d9c3;
+  --way-2: #bd9eff;
+  --done: #4ad697;
+  --done-fill: #152c30;
+  --warn: #fbc562;
+  --warn-fill: #31291d;
+  --fail: #ff929f;
+  --fail-fill: #41242f;
+  --info-fill: #1d2e46;
+  --map-mask: rgb(119 144 172 / 0.16);
+}
+
+.editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--text);
+}
+.editor-canvas {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--canvas);
+}
+.canvas-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.canvas-area .react-flow {
+  --xy-background-color: var(--canvas);
+}
+.canvas-area[data-tool="move"] .react-flow__pane {
+  cursor: grab;
+}
+.canvas-area[data-tool="select"] .react-flow__pane {
+  cursor: default;
+}
+.editor :is(button, a, input):focus-visible {
+  outline: 2px solid var(--select);
+  outline-offset: 2px;
+}
+
+/* What lies over the canvas. */
+.floating-bar {
+  background: var(--menu);
+  border: 1px solid var(--control);
+  border-radius: 14px;
+  color: var(--text);
+}
+.bar-rule {
+  width: 1px;
+  height: 24px;
+  margin: 0 6px;
+  background: var(--control);
+}
+.bar-button,
+.bar-zoom {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 9px;
+  color: var(--strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bar-button svg {
+  width: 18px;
+  height: 18px;
+}
+.bar-button:is(:hover, [aria-pressed="true"]):not(:disabled) {
+  background: var(--hovered);
+}
+.bar-button[aria-pressed="true"] {
+  color: var(--link);
+}
+.bar-button:disabled {
+  opacity: 0.4;
+}
+.bar-button.is-narrow {
+  min-width: 28px;
+}
+.bar-button.is-delete {
+  color: var(--fail);
+}
+.bar-zoom {
+  min-width: 44px;
+  color: var(--text);
+}
+.main-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9px;
+  background: var(--main);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.main-button svg {
+  width: 16px;
+  height: 16px;
+}
+.main-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.main-button:disabled {
+  opacity: 0.5;
+}
+.main-button[data-busy] {
+  opacity: 1;
+  background: var(--hovered);
+  color: var(--link);
+}
+
+.canvas-foot {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 16px);
+  transform: translateX(-50%);
+}
+.canvas-bar {
+  display: flex;
+  align-items: center;
+  padding: 7px;
+}
+.canvas-bar .main-button {
+  margin-left: 6px;
+}
+.test-hint {
+  max-width: 560px;
+  padding: 8px 16px;
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.small-map {
+  position: absolute;
+  z-index: 4;
+  width: 174px;
+  height: 92px;
+  padding: 7px 30px 7px 7px;
+}
+.small-map[data-corner^="bottom"] {
+  bottom: 22px;
+}
+.small-map[data-corner^="top"] {
+  top: 22px;
+}
+.small-map[data-corner$="right"] {
+  right: 22px;
+}
+.small-map[data-corner$="left"] {
+  left: 22px;
+}
+.small-map .react-flow__minimap {
+  position: static;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--control);
+  border-radius: 7px;
+  background: var(--canvas);
+}
+.small-map .react-flow__minimap-svg {
+  display: block;
+  width: 135px;
+  height: 74px;
+}
+.small-map button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  color: var(--strong);
+}
+.small-map button svg {
+  width: 14px;
+}
+.show-map {
+  position: absolute;
+  right: 22px;
+  bottom: 30px;
+  z-index: 4;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--strong);
+}
+.show-map svg {
+  width: 18px;
+}
+
+/* Steps. Their middle is at 40, 40 of a box of 80 × 80. */
+.step {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  color: var(--text);
+}
+.step[data-shape="list"] {
+  width: 172px;
+}
+.step-shape,
+.step-list-shape {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.step-shape {
+  inset: 0;
+  width: 80px;
+  height: 80px;
+}
+.step-list-shape {
+  top: 11px;
+  left: 6px;
+}
+.step-outline {
+  fill: var(--step);
+  stroke: var(--step-edge);
+  stroke-width: 1.5;
+}
+.step-list-shape .step-outline {
+  fill: var(--menu);
+}
+.step-rules {
+  stroke: var(--rule);
+}
+.step-in,
+.step-out {
+  fill: none;
+  stroke: var(--step-port);
+  stroke-linecap: round;
+}
+.step-in {
+  stroke-width: 2.6;
+}
+.step-out {
+  stroke-width: 3;
+}
+.step-out[data-way="1"] {
+  stroke: var(--way-1);
+}
+.step-out[data-way="2"] {
+  stroke: var(--way-2);
+}
+.step-icon {
+  color: var(--link);
+}
+[data-colour="amber"] .step-icon {
+  color: var(--warn);
+}
+[data-colour="purple"] .step-icon {
+  color: var(--way-2);
+}
+[data-colour="green"] .step-icon {
+  color: var(--way-1);
+}
+.step > .step-icon {
+  position: absolute;
+  top: 27px;
+  left: 27px;
+  width: 26px;
+  height: 26px;
+}
+.step-head-row {
+  position: absolute;
+  top: 11px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 140px;
+  height: 58px;
+}
+.step-head-row .step-icon {
+  width: 22px;
+  height: 22px;
+}
+.step-head-row > div {
+  min-width: 0;
+}
+.step-way-row {
+  position: relative;
+  top: 69px;
+  left: 20px;
+  width: 128px;
+  height: 36px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 36px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+.step-kind {
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-text {
+  position: absolute;
+  top: 79px;
+  left: 50%;
+  width: max-content;
+  max-width: 160px;
+  text-align: center;
+  transform: translateX(-50%);
+  transform-origin: top;
+}
+
+[data-far] .step-text .step-kind {
+  display: none;
+}
+
+/* How a step is doing, and whether it is pointed at or selected. */
+.step:hover .step-outline {
+  stroke: var(--link);
+  stroke-width: 2.6;
+}
+.step[data-state="loading"] .step-outline {
+  stroke: var(--select);
+  stroke-width: 2.6;
+  stroke-dasharray: 16 6;
+  animation: step-runs 0.9s linear infinite;
+}
+.step[data-state="success"] .step-outline {
+  stroke: var(--done);
+  stroke-width: 2.6;
+}
+.step[data-state="error"] .step-outline {
+  stroke: var(--fail);
+  stroke-width: 2.6;
+}
+.step[data-state="waiting"] .step-outline {
+  stroke: var(--warn);
+  stroke-width: 2.6;
+}
+.step[data-state="skipped"] .step-outline {
+  stroke: var(--step-port);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+.react-flow__node.selected .step-outline {
+  stroke: var(--select);
+  stroke-width: 2.6;
+}
+.react-flow__node:focus-visible {
+  border-radius: 16px;
+  outline: 2px solid var(--select);
+  outline-offset: 2px;
+}
+.step:has(.connectingto.valid) .step-outline {
+  stroke: var(--done);
+  stroke-width: 2.6;
+}
+.step:has(.connectingto:not(.valid)) .step-outline {
+  stroke: var(--fail);
+  stroke-width: 2.6;
+}
+@keyframes step-runs {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+
+.step-badge {
+  position: absolute;
+  top: 5px;
+  left: 55px;
+  z-index: 1;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: var(--menu);
+}
+.step-badge svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.6;
+}
+.step[data-shape="list"] .step-badge:not(.step-start) {
+  top: 2px;
+  left: 152px;
+}
+.step-start {
+  top: 7px;
+  left: 5px;
+  background: var(--warn-fill);
+  color: var(--warn);
+}
+.step-start svg {
+  fill: currentColor;
+  stroke-width: 1;
+}
+.step-status[data-state="success"] {
+  background: var(--done-fill);
+  color: var(--done);
+}
+.step-status[data-state="error"] {
+  background: var(--fail-fill);
+  color: var(--fail);
+}
+.step-status[data-state="waiting"] {
+  background: var(--warn-fill);
+  color: var(--warn);
+}
+.step-status[data-state="skipped"] {
+  border-style: dashed;
+  color: var(--step-port);
+}
+.step-status[data-state="loading"] {
+  border: 0;
+}
+.step-ring {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 2.5px solid var(--hovered);
+  border-right-color: var(--select);
+  border-bottom-color: var(--select);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.step-badge.step-problem {
+  border: 0;
+  background: none;
+  color: var(--warn);
+}
+.step-problem svg {
+  width: 22px;
+  height: 22px;
+  fill: var(--warn-fill);
+  stroke-width: 2;
+}
+.step-badge.step-selected {
+  display: none;
+  border-color: var(--main);
+  background: var(--main);
+  color: #ffffff;
+}
+/* What a run or a check found stays. The outline says that it is selected. */
+.react-flow__node.selected
+  .step:not(:has(.step-status, .step-problem))
+  .step-selected {
+  display: grid;
+}
+
+/* Where a line begins and ends. It is easy to hit, and only the shape shows. */
+.step .step-handle {
+  width: 16px;
+  height: 22px;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.step .step-handle::after {
+  position: absolute;
+  inset: 0 -8px;
+  content: "";
+}
+.step .step-handle.react-flow__handle-left {
+  transform: translate(0, -50%);
+}
+.step .step-handle.react-flow__handle-right {
+  transform: translate(0, -50%);
+}
+.open-end {
+  position: absolute;
+  left: 77px;
+  display: flex;
+  align-items: center;
+  height: 0;
+  color: var(--line);
+}
+.step[data-shape="list"] .open-end {
+  left: 170px;
+}
+.open-line {
+  position: relative;
+  min-width: 20px;
+  height: 2px;
+  background: currentColor;
+}
+.open-end[data-way="1"] {
+  color: var(--way-1);
+}
+.open-end[data-way="2"] {
+  color: var(--way-2);
+}
+.way-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.open-line .way-name {
+  display: block;
+  padding: 0 7px 0 9px;
+  transform: translateY(-19px);
+}
+.open-end[data-lower] .way-name {
+  transform: translateY(5px);
+}
+.open-plus {
+  position: relative;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1.5px solid var(--step-edge);
+  border-radius: 50%;
+  background: var(--menu);
+  color: var(--text);
+}
+.open-plus::after {
+  position: absolute;
+  inset: -4px -6px;
+  content: "";
+}
+.open-plus svg {
+  width: 13px;
+  height: 13px;
+}
+.open-plus:hover {
+  border-color: var(--link);
+  background: var(--hovered);
+}
+@media (pointer: coarse) {
+  .open-plus::after {
+    inset: -10px;
+  }
+}
+
+/* Lines. */
+.step-line {
+  color: var(--line);
+}
+.step-line[data-way="1"] {
+  color: var(--way-1);
+}
+.step-line[data-way="2"] {
+  color: var(--way-2);
+}
+.step-line .react-flow__edge-path {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.step-line circle {
+  fill: var(--step-port);
+}
+.step-line text {
+  fill: currentColor;
+}
+.step-line[data-active] .react-flow__edge-path {
+  stroke: var(--link);
+  stroke-width: 3;
+}
+.line-target {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  cursor: pointer;
+}
+.line-bridge {
+  position: absolute;
+  top: 100%;
+}
+.line-toolbar-area {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+/* Above the buttons, which stay where they are. */
+.line-toolbar-area > .way-name {
+  position: absolute;
+  bottom: 100%;
+  padding-bottom: 3px;
+  color: var(--text);
+}
+.line-toolbar {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 11px;
+}
+.line-toolbar .bar-button {
+  height: 32px;
+  min-width: 32px;
+}
+.line-insert {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px 0 10px;
+  border-radius: 8px;
+  background: var(--main);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.line-insert svg {
+  width: 15px;
+  height: 15px;
+}
+.drawn-line {
+  color: var(--line);
+}
+.drawn-line[data-state="valid"] {
+  color: var(--done);
+}
+.drawn-line[data-state="invalid"] {
+  color: var(--fail);
+}
+.drawn-line path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-dasharray: 7 5;
+}
+.drawn-line p {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+.drawn-line p span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: var(--menu);
+}
+.drawn-line svg {
+  width: 15px;
+  height: 15px;
+}
+.drawn-line svg path {
+  stroke-dasharray: none;
+}
+
+/* What can be done with steps. */
+.step-toolbar {
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 10px;
+}
+.step-toolbar .bar-button {
+  height: 32px;
+}
+.bar-button.has-text {
+  padding: 0 10px;
+}
+.step-toolbar .bar-rule {
+  margin: 0 2px;
+}
+.step-toolbar.is-wide {
+  padding: 5px 8px;
+  border-radius: 12px;
+}
+.bar-count {
+  padding: 0 8px;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.canvas-area :is(.react-flow__nodesselection-rect, .react-flow__selection) {
+  border: 1.5px dashed var(--select);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--select) 5.5%, transparent);
+}
+
+/* Lists of steps. */
+.add-step,
+.insert-menu {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--menu);
+}
+.add-step {
+  top: 22px;
+  right: 22px;
+  width: min(679px, calc(100% - 16px));
+  max-height: min(600px, calc(100% - 112px));
+  border-radius: 18px;
+  padding: 16px 24px;
+}
+.insert-menu {
+  width: min(334px, calc(100% - 20px));
+  height: min(320px, calc(100% - 20px));
+  border-radius: 16px;
+  padding: 12px;
+}
+:is(.add-step, .insert-menu) > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.add-step h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.insert-menu h2 {
+  padding-left: 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.step-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.step-list-search {
+  position: relative;
+  flex-shrink: 0;
+  margin: 8px 0;
+}
+.step-list-search svg {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  color: var(--strong);
+}
+.step-list-search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px 0 40px;
+  border: 1.5px solid var(--control);
+  border-radius: 9px;
+  background: var(--canvas);
+  font-size: 14px;
+}
+.step-list-search input:focus-visible {
+  border-color: var(--select);
+  outline: 0;
+}
+.step-list-search input::placeholder {
+  color: var(--quiet);
+}
+.step-list-back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin: 8px 0;
+  padding: 0 8px;
+  border-radius: 9px;
+  color: var(--link);
+  font-size: 14px;
+  font-weight: 600;
+}
+.step-list-back svg {
+  width: 16px;
+}
+.step-list-groups {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+}
+.step-list-groups h3 {
+  padding: 4px 8px 6px;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 600;
+}
+.step-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+}
+.step-list-row > span:not(.step-icon) {
+  flex: 1;
+  min-width: 0;
+}
+.step-list-row small {
+  display: block;
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 16px;
+}
+.step-list-row .step-icon {
+  width: 20px;
+  height: 20px;
+}
+.step-list-row > svg {
+  width: 16px;
+  color: var(--quiet);
+}
+.step-list-row:is(:hover, :focus-visible):not([aria-disabled="true"]) {
+  background: var(--hovered);
+}
+.step-list-row[aria-disabled="true"] {
+  cursor: default;
+}
+.step-list-none {
+  padding: 28px 8px;
+  text-align: center;
+  font-size: 14px;
+}
+.step-list-none button {
+  margin-top: 6px;
+  color: var(--link);
+  font-weight: 600;
+}
+.add-step footer {
+  flex-shrink: 0;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 18px;
+}
+.add-step fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+.add-step legend {
+  float: left;
+  margin-right: 14px;
+}
+.add-step label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+@media (pointer: fine) {
+  /* Low, so that the whole list fits over the canvas of a laptop. */
+  .add-step [data-columns="2"] > :last-child .step-list-row {
+    min-height: 25px;
+    padding-block: 2px;
+  }
+  .add-step [data-columns="2"] > :last-child .step-icon {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+/* A workflow without steps. */
+.first-step-place {
+  position: absolute;
+  inset: 16px 8px 92px;
+  z-index: 5;
+  display: grid;
+  overflow-y: auto;
+  place-items: center;
+  pointer-events: none;
+}
+.first-step {
+  width: min(450px, 100%);
+  padding: 24px;
+  border-radius: 22px;
+  pointer-events: auto;
+}
+.first-step-bolt {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--warn-fill);
+  color: var(--warn);
+}
+.first-step h2 {
+  margin: 14px 0 12px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+  text-align: center;
+}
+.first-step .step-list-row {
+  min-height: 49px;
+  padding: 0 22px;
+  gap: 20px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.first-step .step-list-row .step-icon {
+  width: 26px;
+  height: 26px;
+}
+
+/* The bar at the top. */
+.editor-head {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--bar);
+}
+.head-name {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.head-name h1 {
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
+}
+.head-back {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  border-radius: 6px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.head-back:hover {
+  color: var(--text);
+}
+.head-back svg,
+.head-arrow {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.head-arrow {
+  width: 16px;
+  color: var(--quiet);
+}
+.head-views {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  background: var(--canvas);
+}
+.head-views > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+.head-views svg {
+  width: 16px;
+  height: 16px;
+}
+.head-views a:hover {
+  background: var(--hovered);
+  color: var(--text);
+}
+.head-views [aria-current] {
+  background: var(--hovered);
+  color: var(--text);
+  font-weight: 600;
+}
+.head-views [aria-current] svg {
+  color: var(--link);
+}
+.head-actions {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+.save-state,
+.is-published {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.save-state {
+  color: var(--quiet);
+}
+.save-state svg {
+  width: 16px;
+  height: 16px;
+}
+.save-state:not([data-state="saved"], [data-state="saving"]) {
+  color: var(--warn);
+}
+.is-published {
+  font-weight: 600;
+}
+.is-published svg {
+  width: 20px;
+  height: 20px;
+  color: var(--done);
+}
+
+@media (max-width: 1180px) {
+  .head-views > * > span {
+    display: none;
+  }
+  .head-views > * {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 767px) {
+  .editor-head {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 8px;
+  }
+  .head-back,
+  .head-arrow,
+  .save-state > span:last-child {
+    display: none;
+  }
+  .head-actions {
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+  .head-views {
+    order: 1;
+    width: 100%;
+  }
+  .head-views > * {
+    flex: 1;
+    justify-content: center;
+  }
+  .head-views > * > span {
+    display: inline;
+  }
+  .not-small {
+    display: none;
+  }
+  .main-button {
+    padding: 0 12px;
+  }
+  .step-list-groups[data-columns="2"] {
+    grid-template-columns: 1fr;
+  }
+  .add-step {
+    top: 8px;
+    right: 8px;
+    padding: 12px;
+  }
+}
+@media (min-width: 768px) {
+  .step-list-groups[data-columns="2"] {
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  .step-list-groups[data-columns="2"] > :last-child {
+    padding-left: 14px;
+    border-left: 1px solid var(--rule);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step[data-state] .step-outline,
+  .step-ring {
+    animation: none;
+  }
+}
+
+.canvas-area .react-flow__attribution {
+  background: none;
+}
+.canvas-area .react-flow__attribution a {
+  color: var(--quiet);
+}
+
+/* The side bar beside the editor: only its icons. */
+.editor-rail [data-sidebar="menu-button"][data-active="true"] {
+  background: var(--hovered);
+  color: var(--link);
+  box-shadow: none;
+}

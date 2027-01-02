@@ -1,4 +1,9 @@
-import { NODE_LABEL_MAX_WIDTH, NODE_SIZE } from "./canvas-metrics";
+import {
+  MIDDLE,
+  NODE_LABEL_MAX_WIDTH,
+  NODE_SIZE,
+  ROW_PITCH,
+} from "./canvas-metrics";
 
 /**
  * The tidy layout. A workflow goes from left to right: a step's column says how
@@ -13,18 +18,38 @@ export interface Place {
 export interface Placed {
   id: string;
   position: Place;
+  /** What React Flow measured. Without it, the step has the usual size. */
+  measured?: { width?: number; height?: number };
+}
+
+/** What a step needs on both sides of its middle, for its texts and its lines. */
+export interface Room {
+  left: number;
+  right: number;
 }
 
 export interface Join {
   source: string;
   target: string;
+  /** How far below the middle of its step the line begins, such as in a list. */
+  offset?: number;
 }
 
-/** From one column to the next: the widest name, and space for the line. */
-export const COLUMN_SPACING = NODE_LABEL_MAX_WIDTH + 160;
+/** What a step takes up: to both sides of its middle, and below the usual step. */
+interface Size extends Room {
+  extraHeight: number;
+}
+/** Nobody knows its name here, so it may be as long as a name can be. */
+const LONG_NAME: Room = {
+  left: NODE_LABEL_MAX_WIDTH / 2,
+  right: NODE_LABEL_MAX_WIDTH / 2,
+};
+const USUAL: Size = { ...LONG_NAME, extraHeight: 0 };
 
-/** From one row to the next: the box, about 28 px of name, and space. */
-export const ROW_SPACING = NODE_SIZE + 28 + 52;
+/** Between the names of two steps in a row. */
+const NAME_GAP = 16;
+/** From one step to the next, however short their names are. */
+const CLOSEST = 140;
 
 /** Between two parts that no line joins. */
 const COMPONENT_GAP = 120;
@@ -45,23 +70,44 @@ const mean = (values: number[]) =>
 interface Graph {
   children: Map<string, string[]>;
   parents: Map<string, string[]>;
+  /** Of the line between two steps, by `source target`. */
+  offsets: Map<string, number>;
+  sizes: Map<string, Size>;
+  /** The places that `holdPlaces` keeps free. No step has such an id. */
+  held: Set<string>;
 }
 
 /**
  * Leaves out lines to steps that do not exist, lines from a step to itself, and
  * second lines between the same two steps, which two branches may draw.
  */
-function buildGraph(ids: string[], joins: Join[]): Graph {
+function buildGraph(
+  items: Placed[],
+  joins: Join[],
+  rooms: ReadonlyMap<string, Room> | undefined,
+): Graph {
+  const ids = items.map(({ id }) => id);
   const children = new Map<string, string[]>(ids.map((id) => [id, []]));
   const parents = new Map<string, string[]>(ids.map((id) => [id, []]));
-  for (const { source, target } of joins) {
+  const offsets = new Map<string, number>();
+  for (const { source, target, offset = 0 } of joins) {
     if (source === target || !parents.has(target)) continue;
     const after = children.get(source);
     if (!after || after.includes(target)) continue;
     after.push(target);
     parents.get(target)?.push(source);
+    offsets.set(`${source} ${target}`, offset);
   }
-  return { children, parents };
+  const sizes = new Map(
+    items.map(({ id, measured }) => [
+      id,
+      {
+        ...(rooms?.get(id) ?? LONG_NAME),
+        extraHeight: Math.max(0, (measured?.height ?? 0) - NODE_SIZE),
+      },
+    ]),
+  );
+  return { children, parents, offsets, sizes, held: new Set() };
 }
 
 /**
@@ -93,6 +139,38 @@ function assignLayers(ids: string[], graph: Graph): Map<string, number> {
     layer.set(id, before.length === 0 ? 0 : Math.max(...before.map(at)) + 1);
   }
   return layer;
+}
+
+/** How much lower than a step a line is that only passes through a column. */
+const HELD: Size = { left: 0, right: 0, extraHeight: -40 };
+
+/**
+ * A line that passes a column holds a place there, as if a step stood in it.
+ * Otherwise it would run through the step that is in its way.
+ */
+function holdPlaces(graph: Graph, layer: Map<string, number>) {
+  const { children, parents, offsets, sizes, held } = graph;
+  const at = (id: string) => layer.get(id) ?? 0;
+  const replace = (ids: string[] | undefined, old: string, id: string) => {
+    ids?.splice(ids.indexOf(old), 1, id);
+  };
+  for (const source of [...children.keys()]) {
+    for (const target of [...(children.get(source) ?? [])]) {
+      let before = source;
+      for (let depth = at(source) + 1; depth < at(target); depth++) {
+        const id = `held ${held.size}`;
+        held.add(id);
+        layer.set(id, depth);
+        sizes.set(id, HELD);
+        replace(children.get(before), target, id);
+        replace(parents.get(target), before, id);
+        children.set(id, [target]);
+        parents.set(id, [before]);
+        offsets.set(`${before} ${id}`, offsets.get(`${before} ${target}`) ?? 0);
+        before = id;
+      }
+    }
+  }
 }
 
 /** The parts that no line joins. Each gets its own band. */
@@ -156,16 +234,26 @@ function placeColumn(
   order: string[],
   ideal: Map<string, number>,
   y: Map<string, number>,
+  { sizes, held }: Graph,
 ) {
+  const rowOf = (id: string | undefined) =>
+    ROW_PITCH + (sizes.get(id ?? "") ?? USUAL).extraHeight;
   const wanted = order.map((id) => ideal.get(id) ?? y.get(id) ?? 0);
   const placed: number[] = [];
-  for (const target of wanted) {
+  for (const [index, target] of wanted.entries()) {
     const above = placed.at(-1);
     placed.push(
-      above === undefined ? target : Math.max(target, above + ROW_SPACING),
+      above === undefined
+        ? target
+        : Math.max(target, above + rowOf(order[index - 1])),
     );
   }
-  const shift = mean(wanted) - mean(placed);
+  // A line that passes stays level, and the steps make room for it.
+  const counted = order.flatMap((id, index) => (held.has(id) ? [index] : []));
+  const all = counted.length > 0 ? counted : [...order.keys()];
+  const shift =
+    mean(all.map((index) => wanted[index] ?? 0)) -
+    mean(all.map((index) => placed[index] ?? 0));
   order.forEach((id, index) => {
     y.set(id, (placed[index] ?? 0) + shift);
   });
@@ -183,40 +271,72 @@ function layoutComponent(
   const y = new Map<string, number>();
   for (const order of byLayer.values()) {
     order.forEach((id, index) => {
-      y.set(id, index * ROW_SPACING);
+      y.set(id, index * ROW_PITCH);
     });
   }
 
-  const pull = (depth: number, towards: Map<string, string[]>) => {
+  /** The height of a neighbour at which the line between the two is level. */
+  const levelWith = (id: string, other: string, isParent: boolean) =>
+    (y.get(other) ?? 0) +
+    (isParent
+      ? (graph.offsets.get(`${other} ${id}`) ?? 0)
+      : -(graph.offsets.get(`${id} ${other}`) ?? 0));
+  const pull = (depth: number, towards: "parents" | "children") => {
     const order = byLayer.get(depth) ?? [];
     const ideal = new Map<string, number>();
     for (const id of order) {
-      const neighbours = towards.get(id) ?? [];
+      const all = graph[towards].get(id) ?? [];
+      const passing = all.filter((other) => graph.held.has(other));
+      const neighbours = passing.length > 0 ? passing : all;
       if (neighbours.length > 0) {
-        ideal.set(id, mean(neighbours.map((other) => y.get(other) ?? 0)));
+        ideal.set(
+          id,
+          mean(
+            neighbours.map((other) =>
+              levelWith(id, other, towards === "parents"),
+            ),
+          ),
+        );
       }
     }
-    placeColumn(order, ideal, y);
+    placeColumn(order, ideal, y, graph);
   };
   for (let pass = 0; pass < REFINEMENT_PASSES; pass++) {
-    for (const depth of depths) pull(depth, graph.parents);
-    for (const depth of depths.toReversed()) pull(depth, graph.children);
+    for (const depth of depths) pull(depth, "parents");
+    for (const depth of depths.toReversed()) pull(depth, "children");
   }
 
-  const first = depths[0] ?? 0;
+  const columns = new Map<number, number>();
+  let x = 0;
+  for (const depth of depths) {
+    columns.set(depth, x);
+    const most = (at: number, side: keyof Room) =>
+      Math.max(
+        MIDDLE,
+        ...(byLayer.get(at) ?? []).map(
+          (id) => (graph.sizes.get(id) ?? USUAL)[side],
+        ),
+      );
+    x += Math.max(
+      CLOSEST,
+      most(depth, "right") + NAME_GAP + most(depth + 1, "left"),
+    );
+  }
   return new Map(
-    members.map((id) => [
-      id,
-      {
-        x: ((layer.get(id) ?? 0) - first) * COLUMN_SPACING,
-        y: y.get(id) ?? 0,
-      },
-    ]),
+    members
+      .filter((id) => !graph.held.has(id))
+      .map((id) => [
+        id,
+        {
+          x: columns.get(layer.get(id) ?? 0) ?? 0,
+          y: y.get(id) ?? 0,
+        },
+      ]),
   );
 }
 
 /** A single column cannot be spread, so spreading has an end. */
-const MAX_STRETCH = 4;
+const MAX_STRETCH = 1.6;
 
 /**
  * Spreads the columns until the workflow has the shape of the canvas. A tall
@@ -253,26 +373,34 @@ function stretchToAspect(
 export function autoLayoutNodes<Item extends Placed>(
   items: Item[],
   joins: Join[],
-  { aspectRatio }: { aspectRatio?: number } = {},
+  {
+    aspectRatio,
+    rooms,
+  }: { aspectRatio?: number; rooms?: ReadonlyMap<string, Room> } = {},
 ): Item[] {
   if (items.length === 0) return items;
   const ids = items.map(({ id }) => id);
-  const graph = buildGraph(ids, joins);
+  const graph = buildGraph(items, joins, rooms);
   const layer = assignLayers(ids, graph);
+  holdPlaces(graph, layer);
 
   const places = new Map<string, Place>();
   let below = 0;
   let tallest = 0;
   for (const members of findComponents(ids, graph)) {
     const component = layoutComponent(members, graph, layer);
-    const ys = [...component.values()].map(({ y }) => y);
-    const top = Math.min(...ys);
-    const height = Math.max(...ys) - top;
+    const top = Math.min(...[...component.values()].map(({ y }) => y));
+    const bottom = Math.max(
+      ...[...component].map(
+        ([id, { y }]) => y + (graph.sizes.get(id) ?? USUAL).extraHeight,
+      ),
+    );
+    const height = bottom - top;
     tallest = Math.max(tallest, height);
     for (const [id, { x, y }] of component) {
       places.set(id, { x: snap(x), y: snap(y - top + below) });
     }
-    below += height + ROW_SPACING + COMPONENT_GAP;
+    below += height + ROW_PITCH + COMPONENT_GAP;
   }
   if (aspectRatio !== undefined) stretchToAspect(places, aspectRatio, tallest);
 

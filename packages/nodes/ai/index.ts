@@ -100,6 +100,7 @@ export default defineNode({
   name: "AI",
   description: "Generate text with OpenAI, Anthropic, or Gemini",
   icon: "brain-circuit",
+  iconColour: "purple",
   connection: { app: "ai" },
   usesAi: true,
   input,

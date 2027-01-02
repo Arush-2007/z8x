@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { WorkflowDraft, WorkflowStep } from "@z8x/core/contracts";
-import { autoLayoutNodes, ROW_SPACING } from "./auto-layout";
+import { autoLayoutNodes } from "./auto-layout";
+import { ROW_PITCH } from "./canvas-metrics";
 
 /** What a step holds on the canvas. Its id and its place belong to React Flow. */
 export type StepData = Omit<WorkflowStep, "id">;
@@ -119,7 +120,7 @@ function placesOf({ steps, lines, layout = {} }: WorkflowDraft) {
   const left = others.length > 0 ? Math.min(...others.map(({ x }) => x)) : 0;
   const top =
     others.length > 0
-      ? Math.max(...others.map(({ y }) => y)) + ROW_SPACING * 2
+      ? Math.max(...others.map(({ y }) => y)) + ROW_PITCH * 2
       : 0;
   const tidy = autoLayoutNodes(
     missing.map(({ id }) => ({ id, position: { x: 0, y: 0 } })),

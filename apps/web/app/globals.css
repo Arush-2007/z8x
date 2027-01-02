@@ -259,11 +259,6 @@
   }
 }
 
-/* React Flow node selection styles */
-.react-flow__node.selected [data-slot="base-node"] {
-  @apply ring-3 ring-muted-foreground/25 shadow-lg;
-}
-
 /* Shared themed scrollbar: a blue thumb (--primary, the same blue as the Save
    button) on a transparent track (so it blends with whatever surface it's on —
    the config dialog or the variable picker). Theme-aware via the tokens. Apply

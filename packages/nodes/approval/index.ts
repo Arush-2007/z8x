@@ -12,6 +12,7 @@ export default defineNode({
   name: "Approval",
   description: "Ask a person to read, change and approve a text",
   icon: "user-check",
+  iconColour: "green",
   input: z
     .object({
       question: z

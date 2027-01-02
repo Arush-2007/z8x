@@ -1,5 +1,7 @@
+import type { Edge } from "@xyflow/react";
 import { nextStepName } from "@z8x/core/references";
 import type { StepNode } from "./draft";
+import { lineOf } from "./place-step";
 
 /** How far a copy lies from its original. */
 const DUPLICATE_OFFSET = 40;
@@ -48,6 +50,21 @@ export function duplicateSelectedNodes(
     ...copies,
   ];
 }
+
+/**
+ * The lines between steps that were copied together, for their copies.
+ *
+ * @param copyOf the id of each copy, by the id of its original.
+ */
+export const copiedLines = (
+  edges: Edge[],
+  copyOf: ReadonlyMap<string, string>,
+): Edge[] =>
+  edges.flatMap(({ source, sourceHandle = null, target }) => {
+    const from = copyOf.get(source);
+    const to = copyOf.get(target);
+    return from && to ? [lineOf(from, sourceHandle, to)] : [];
+  });
 
 /** Returns the same list when every step is selected already. */
 export function selectAllNodes(nodes: StepNode[]): StepNode[] {
