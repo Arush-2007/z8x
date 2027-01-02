@@ -42,13 +42,17 @@ const {
 } = window.panelTest ?? {};
 const nodes = [...window.nodes, ...(test.nodes ?? [])];
 
-/** The panel uses nothing else of the editor. */
-const editor = { iconOf } as EditorContextValue;
-
-function iconOf(step: { type: string; version: number }): ReactNode {
-  const node = nodes.find(
+const nodeOf = (step: { type: string; version: number }) =>
+  nodes.find(
     ({ type, version }) => type === step.type && version === step.version,
   );
+
+/** The panel uses nothing else of the editor. */
+const editorWith = (steps: WorkflowStep[]) =>
+  ({ iconOf, nodeOf, session: { draft: { steps } } }) as EditorContextValue;
+
+function iconOf(step: { type: string; version: number }): ReactNode {
+  const node = nodeOf(step);
   if (!node) return null;
   return node.icon.endsWith(".svg") ? (
     // biome-ignore lint/performance/noImgElement: only for tests
@@ -76,9 +80,7 @@ function Page() {
   const [steps, setSteps] = useState(test.steps ?? oneOfEach);
   const [openId, setOpenId] = useState<string | null>(null);
   const withNodes = steps.flatMap((step) => {
-    const node = nodes.find(
-      ({ type, version }) => type === step.type && version === step.version,
-    );
+    const node = nodeOf(step);
     return node ? { step, node } : [];
   });
   const at = withNodes.findIndex(({ step }) => step.id === openId);
@@ -94,24 +96,26 @@ function Page() {
         {JSON.stringify(steps)}
       </output>
       {open ? (
-        <StepPanel
-          key={open.step.id}
-          {...open}
-          earlierSteps={withNodes.slice(0, at)}
-          usedNames={steps.map(({ name }) => name)}
-          problems={problems}
-          workflowId={workflowId}
-          onSave={(change) =>
-            setSteps((now) =>
-              now.map((step) =>
-                step.id === openId ? { ...step, ...change } : step,
-              ),
-            )
-          }
-          onClose={() => setOpenId(null)}
-          saveDraft={async () => true}
-          returned={returned}
-        />
+        <EditorContext value={editorWith(steps)}>
+          <StepPanel
+            key={open.step.id}
+            {...open}
+            earlierSteps={withNodes.slice(0, at)}
+            usedNames={steps.map(({ name }) => name)}
+            problems={problems}
+            workflowId={workflowId}
+            onSave={(change) =>
+              setSteps((now) =>
+                now.map((step) =>
+                  step.id === openId ? { ...step, ...change } : step,
+                ),
+              )
+            }
+            onClose={() => setOpenId(null)}
+            saveDraft={async () => true}
+            returned={returned}
+          />
+        </EditorContext>
       ) : null}
     </main>
   );
@@ -122,9 +126,7 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <ThemeProvider>
-        <EditorContext value={editor}>
-          <Page />
-        </EditorContext>
+        <Page />
         <Toasts />
       </ThemeProvider>
     </StrictMode>,

@@ -23,6 +23,7 @@ export function GoogleFormField({
         icon={
           <ClipboardListIcon className="size-4 text-violet-600 dark:text-violet-400" />
         }
+        value={value}
         name={value === "" ? "" : seen?.form || value}
         state={chosen}
         setting={setting}

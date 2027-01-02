@@ -58,6 +58,17 @@ async function pickFile(page: Page, panel: Locator, name: string) {
   await expect(spreadsheet(panel)).toHaveText(name);
 }
 
+const fileList = (page: Page) =>
+  page.getByRole("menu", { name: "Spreadsheet" });
+
+/** For a step in a workflow that already uses other spreadsheets. */
+async function openGoogle(page: Page, panel: Locator) {
+  await spreadsheet(panel).click();
+  await fileList(page)
+    .getByRole("menuitem", { name: "Choose another from Google Drive" })
+    .click();
+}
+
 async function setUp(
   page: Page,
   ...steps: ReturnType<typeof aStep>[]
@@ -85,7 +96,7 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   await expect(panel.getByText("Choose a tab")).toBeVisible();
 
   // Google's window belongs to another website, and keeps what is typed there.
-  await spreadsheet(panel).click();
+  await openGoogle(page, panel);
   const search = inPicker(page).getByLabel("Search");
   // The frame takes a click only once Chromium has drawn it.
   await expect(async () => {
@@ -598,6 +609,114 @@ test("only the step's own account can choose, and each way of failing says why",
     connectionId: "ben",
     settings: { sheetId: "0", seen: { connectionId: "ben" } },
   });
+});
+
+test("a spreadsheet of another step is taken without Google's window", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("reuses");
+  const google = await setUp(
+    page,
+    { ...aStep("watch", "google-sheets-trigger", chosen), name: "NEW_LEAD" },
+    { ...finding, name: "FIND_LEAD" },
+    { ...aStep("add", "google-sheets"), name: "ADD_BILL" },
+  );
+  let panel = await openPanel(page, "ADD_BILL");
+  await spreadsheet(panel).click();
+  const list = fileList(page);
+  const files = list.getByRole("menuitemradio");
+  await expect(files).toHaveText(["Leads 2026Used in NEW_LEAD, FIND_LEAD"]);
+  // Escape closes the list alone.
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(panel).toBeVisible();
+
+  await spreadsheet(panel).click();
+  await files.click();
+  await expect(spreadsheet(panel)).toHaveText("Leads 2026");
+  await choose(panel, "Tab", "Asha's leads");
+  await expect(panel.getByText("0 of 3")).toBeVisible();
+  expect(google.asked).toMatchObject({ logins: [], pickers: [] });
+
+  // There is no other to list, so Google's window opens at once. What is chosen
+  // there is in the list before it is saved.
+  await spreadsheet(panel).click();
+  await inPicker(page).getByRole("button", { name: "Bills" }).click();
+  await expect(spreadsheet(panel)).toHaveText("Bills");
+  expect(google.asked.pickers).toHaveLength(1);
+  await choose(panel, "Tab", "All");
+  await spreadsheet(panel).click();
+  await expect(files).toHaveText([
+    "BillsChosen here, not saved yet",
+    "Leads 2026Used in NEW_LEAD, FIND_LEAD",
+  ]);
+  await expect(files.first()).toBeChecked();
+  await expect(files.last()).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  // Now Google asks for no login, so its window opens while the list still closes.
+  await openGoogle(page, panel);
+  await expect(page.locator("body")).toHaveCSS("pointer-events", "auto");
+  await expect(list).toHaveCount(0);
+  await expect(page.locator("body")).toHaveCSS("pointer-events", "auto");
+  await inPicker(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(spreadsheet(panel)).toBeEnabled();
+  expect(google.asked.logins).toHaveLength(1);
+  await textbox(panel, "Amount").fill("7000");
+  await save(panel);
+  expect((await savedStep(page, "add")).settings).toMatchObject({
+    spreadsheetId: BILLS,
+    seen: { spreadsheet: "Bills", connectionId: "asha" },
+  });
+
+  // The trigger lists those of the steps after it, also one that is gone by now.
+  const { [BILLS]: _, ...left } = google.files;
+  google.files = left;
+  panel = await openAndRead(page, "NEW_LEAD");
+  await spreadsheet(panel).click();
+  await expect(files).toHaveText([
+    "Leads 2026Used in NEW_LEAD, FIND_LEAD",
+    "BillsUsed in ADD_BILL",
+  ]);
+  await files.last().click();
+  await expect(
+    panel.getByText("This account cannot open the spreadsheet."),
+  ).toBeAttached();
+});
+
+test("a spreadsheet that another account chose is named, and cannot be taken", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("reuses-not");
+  const google = await playGoogle(page, {
+    choice: googleChoice("asha@example.com", "ben@example.com"),
+  });
+  await openPage(page, {
+    steps: [
+      { ...finding, name: "FIND_LEAD", connectionId: "asha" },
+      { ...aStep("add", "google-sheets"), connectionId: "ben" },
+    ],
+  });
+  const panel = await openPanel(page, "GOOGLE_SHEETS_1");
+  await spreadsheet(panel).click();
+  const list = fileList(page);
+  await expect(list).toContainText(
+    "“Leads 2026” was chosen with asha@example.com. To use it here, switch to that account at the top.",
+  );
+  await expect(list.getByRole("menuitemradio")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await choose(panel, "Account", "asha@example.com");
+  await spreadsheet(panel).click();
+  await expect(list).not.toContainText("was chosen with");
+  await list.getByRole("menuitemradio", { name: "Leads 2026" }).click();
+  await choose(panel, "Tab", "Asha's leads");
+  await textbox(panel, "Status").fill("New");
+  await save(panel);
+  expect(await savedStep(page, "add")).toMatchObject({
+    connectionId: "asha",
+    settings: { seen: { connectionId: "asha" } },
+  });
+  expect(google.asked).toMatchObject({ logins: [], pickers: [] });
 });
 
 test("what went wrong in Google's window is said, also when the tab cannot be read", async ({

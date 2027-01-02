@@ -67,15 +67,18 @@ export async function pickFile(
   }
 }
 
+/** In `panel.css`. */
+const OPEN = "google-window-open";
+
 /**
  * The panel is a dialog: it takes the focus back from everything outside of it,
  * lets nothing there be clicked, and closes when somebody tries. Google's window
  * is outside of it. Returns what gives the page back to the panel.
  */
 function letGoOfPage(): () => void {
-  const { style } = document.body;
-  const before = style.pointerEvents;
-  style.pointerEvents = "auto";
+  // A class, because the panel and its lists write their own style there, also when
+  // one of them closes while Google's window opens.
+  document.body.classList.add(OPEN);
   const keep = (event: Event) => {
     const isEscape = event instanceof KeyboardEvent && event.key === "Escape";
     if (!(event instanceof KeyboardEvent) || isEscape) event.stopPropagation();
@@ -85,7 +88,6 @@ function letGoOfPage(): () => void {
   for (const name of events) window.addEventListener(name, keep, true);
   return () => {
     for (const name of events) window.removeEventListener(name, keep, true);
-    // The panel may have closed meanwhile, and has given the page back itself.
-    if (style.pointerEvents === "auto") style.pointerEvents = before;
+    document.body.classList.remove(OPEN);
   };
 }

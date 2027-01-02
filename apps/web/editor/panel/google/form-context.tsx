@@ -32,6 +32,8 @@ interface ChosenForm {
   isOtherAccount: boolean;
   /** Opens Google's own window. */
   choose(): void;
+  /** Takes a form that this account has chosen before. */
+  take(form: { id: string; name: string }): void;
   /** Reads the questions again. */
   reload(): void;
 }
@@ -44,6 +46,7 @@ const FormContext = createContext<ChosenForm>({
   problem: null,
   isOtherAccount: false,
   choose: nothing,
+  take: nothing,
   reload: nothing,
 });
 
@@ -119,6 +122,16 @@ function Chosen({
     write(file, seenAfter(now().seen, found, connectionId));
   };
 
+  const take = async (
+    { id, name }: { id: string; name: string },
+    isLate: IsLate,
+  ) => {
+    const { file, seen } = now();
+    const questions = id === file ? (seen?.questions ?? null) : null;
+    write(id, { form: name, questions, connectionId });
+    await read(isLate);
+  };
+
   const seen = seenFormIn(form.hidden[names.seen]);
   const isCutOff = google.isLooking || (seen?.questions ?? null) === null;
   const chosen: ChosenForm = {
@@ -131,17 +144,11 @@ function Chosen({
       connectionId !== "" &&
       seen.connectionId !== connectionId,
     choose: () =>
-      google.choose(
-        async (isLate) => {
-          if (isCutOff) await read(isLate);
-        },
-        async ({ id, name }, isLate) => {
-          const { file, seen } = now();
-          const questions = id === file ? (seen?.questions ?? null) : null;
-          write(id, { form: name, questions, connectionId });
-          await read(isLate);
-        },
-      ),
+      google.choose(async (isLate) => {
+        if (isCutOff) await read(isLate);
+      }, take),
+    take: (form) =>
+      void google.start("reading", (isLate) => take(form, isLate)),
     reload,
   };
   return <FormContext value={chosen}>{children}</FormContext>;
