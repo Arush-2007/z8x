@@ -125,9 +125,9 @@ export function PrivacyPage() {
           <p>
             We ask for the permission <code>drive.file</code>. It opens only the
             spreadsheets that you choose in Google’s own window. Workflows read,
-            add, change and delete rows there, as you set them up. We also read
-            the email address of the account, to show you which one is
-            connected.
+            add, change, delete and format rows there and can add columns, as
+            you set them up. We also read the email address of the account, to
+            show you which one is connected.
           </p>
           <p>
             If a workflow starts when a sheet changes, we look at the sheet
@@ -144,8 +144,19 @@ export function PrivacyPage() {
           </p>
           <Part>Google Forms</Part>
           <p>
-            We ask for no permission here. You put a small script into your own
-            form, and it sends us each new answer.
+            We ask for the same permission, <code>drive.file</code>. It opens
+            only the forms that you choose in Google’s own window. We read their
+            questions and answers, and change nothing in them.
+          </p>
+          <p>
+            We look for new answers every few minutes. Between two looks we keep
+            only the ids and times of recent answers, not what they say. We save
+            the answers that start a run as part of that run, for the time given
+            above.
+          </p>
+          <p>
+            A form that you connected earlier with a small script still sends us
+            each new answer by itself. For that we need no permission.
           </p>
           <Part>What we promise about it</Part>
           <p>

@@ -80,8 +80,13 @@ const GOOGLE = [
   },
   {
     what: "Google Sheets",
-    uses: "Only the spreadsheets that you choose in Google’s own window. It reads, adds, changes and deletes rows there, as your workflow says.",
+    uses: "Only the spreadsheets that you choose in Google’s own window. It reads, adds, changes, deletes and formats rows there and can add columns, as your workflow says.",
     cannot: "Open or list any other file in your Drive.",
+  },
+  {
+    what: "Google Forms",
+    uses: "Only the forms that you choose in Google’s own window. It looks for new answers every few minutes, reads them with their questions, and changes nothing in the form.",
+    cannot: "Open or list any other form or file in your Drive.",
   },
   {
     what: "Gmail",
