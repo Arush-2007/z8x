@@ -31,6 +31,7 @@ import {
   type Form,
   type FormValue,
   type ListItem,
+  messagesIn,
   placeIn,
   type Row,
   type Setting,
@@ -39,10 +40,13 @@ import {
 } from "./form";
 import { Help, HelpButton } from "./help";
 import { ListField, RowMatchField } from "./lists";
-import { Messages } from "./message";
+import { Messages, problemIn } from "./message";
 import { usePanel, useProblems } from "./panel-context";
+import { PopUp } from "./pop-up";
 import { HeadingMissing } from "./sheet/heading-missing";
+import { missingIn } from "./sheet/missing-columns";
 import { SheetColumnsField } from "./sheet/sheet-columns-field";
+import { useSheet } from "./sheet/sheet-context";
 import {
   GoogleSheetField,
   SheetColumnField,
@@ -97,7 +101,6 @@ const FIELDS = {
 /** These have labels of their own, or need none. */
 const WITHOUT_LABEL: Kind[] = ["formula", "code", "schedule", "sheet-columns"];
 /** These show their messages or their help text in a place of their own. */
-const WITH_OWN_MESSAGES: Kind[] = ["formula"];
 const WITH_OWN_HELP: Kind[] = ["schedule"];
 
 /** The setting that holds what a formula or code uses, in every node with one. */
@@ -155,9 +158,11 @@ export function SettingsForm({
       place={placeIn(place, setting.name)}
       value={form.values[setting.name] ?? ""}
       onChange={(value) => change({ [setting.name]: value }, setting.name)}
-      // The card says it already.
-      isInTitle={typeof part === "object" && part.card === setting.schema.title}
-      isInLine={line.includes(setting.name)}
+      isLabelHidden={
+        line.includes(setting.name) ||
+        // The card says it already.
+        (typeof part === "object" && part.card === setting.schema.title)
+      }
       help={helpFor(setting, form)}
       values={
         setting === program && valuesSetting
@@ -274,17 +279,18 @@ function CardLine({
   const { sources, problems } = usePanel();
   const { open } = useSide();
   const words = cardInWords(settings, form, sources);
-  const isWrong = [...problems.keys()].some((place) =>
-    settings.some(
-      ({ name }) => place === name || place?.startsWith(`${name}.`),
-    ),
-  );
+  const missing = problemIn(missingIn(settings, form, useSheet()));
+  const problem =
+    problemIn(settings.flatMap(({ name }) => messagesIn(problems, name))) ??
+    missing;
+  const isWrong = problem !== undefined;
   return (
     <button
       type="button"
       className="card-line"
       data-below={isBelow}
       data-wrong={isWrong}
+      data-problem={problem}
       onClick={() => open(cardOf(title))}
     >
       <span className={isBelow ? "sr-only" : undefined}>{title}</span>
@@ -293,6 +299,7 @@ function CardLine({
         <CircleAlert aria-label="Something is wrong here" className="size-4" />
       ) : null}
       <ChevronRight aria-hidden className="size-4 shrink-0" />
+      <PopUp problem={missing} />
     </button>
   );
 }
@@ -325,7 +332,6 @@ function questionOf(
       <Question
         key="question"
         isAboutColumn={setting.field.kind === "sheet-column"}
-        line={inLine.map(({ name }) => placeIn(place, name))}
         places={options.map(({ name }) => placeIn(place, name))}
         isChanged={options.some((one) => isChanged(one, form.values[one.name]))}
         options={options.map(show)}
@@ -363,7 +369,6 @@ export const inOptions = (schema: DescribedSchema, form: Form): Setting[] =>
 
 function Question({
   isAboutColumn,
-  line,
   places,
   isChanged,
   children,
@@ -372,9 +377,6 @@ function Question({
 }: {
   /** A list of columns needs less room than a text. */
   isAboutColumn: boolean;
-  /** Where its fields are saved, for what is wrong with them. */
-  line: string[];
-  /** The same for its options. */
   places: string[];
   isChanged: boolean;
   children: ReactNode;
@@ -410,26 +412,12 @@ function Question({
         ) : null}
         {remove}
       </div>
-      {line.map((place) => (
-        <LineMessages key={place} place={place} />
-      ))}
       {places.length > 0 && isOpen ? (
         <div className="mt-4 space-y-4 border-t pt-4">{options}</div>
       ) : null}
     </div>
   );
 }
-
-/** The fields of a question are narrow, so this has the whole width below them. */
-const LineMessages = ({ place }: { place: string }) => {
-  const messages = useProblems(place);
-  return messages.length > 0 ? (
-    <div className="mt-1.5">
-      <Messages id={idBelowLine(place)} messages={messages} />
-    </div>
-  ) : null;
-};
-const idBelowLine = (place: string) => `${place}-messages`;
 
 const isProgram = (kind: Kind) => kind === "formula" || kind === "code";
 
@@ -447,15 +435,11 @@ function SettingField({
   place,
   value,
   onChange,
-  isInLine,
-  isInTitle,
+  isLabelHidden,
   help: helpText,
   values,
 }: Omit<FieldProps, "control"> & {
-  /** One field of a question. Its label is hidden, and its messages stand below. */
-  isInLine: boolean;
-  /** The card around it has the same title, so its label is hidden too. */
-  isInTitle: boolean;
+  isLabelHidden: boolean;
   help: string | undefined;
   values: (NonNullable<ProgramProps["values"]> & { place: string }) | null;
 }) {
@@ -466,12 +450,6 @@ function SettingField({
   const own = useProblems(place);
   const ofValues = useProblems(values?.place ?? place);
   const messages = values ? [...own, ...ofValues] : own;
-  const shownBelow = WITH_OWN_MESSAGES.includes(kind)
-    ? values
-      ? ofValues
-      : []
-    : messages;
-  const messagesId = isInLine ? idBelowLine(place) : `${id}-messages`;
   const hasOwnHelp =
     WITH_OWN_HELP.includes(kind) ||
     (setting.field.kind === "list" && setting.field.inCards);
@@ -494,7 +472,7 @@ function SettingField({
         className={cn(
           "data-[error=true]:text-destructive",
           "text-muted-foreground font-normal text-[13px]",
-          (isInLine || isInTitle) && "sr-only",
+          isLabelHidden && "sr-only",
         )}
       >
         {title}
@@ -512,7 +490,7 @@ function SettingField({
         id,
         "aria-invalid": messages.length > 0,
         "aria-describedby":
-          [help && `${id}-help`, messages.length > 0 && messagesId]
+          [help && `${id}-help`, messages.length > 0 && `${id}-messages`]
             .filter(Boolean)
             .join(" ") || undefined,
       }}
@@ -522,6 +500,7 @@ function SettingField({
     <Help
       id={`${id}-help`}
       text={help}
+      problem={problemIn(messages)}
       className={cn(
         "setting grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5",
         kind === "yes-no" && "step-toggle",
@@ -546,7 +525,7 @@ function SettingField({
           {text}
         </p>
       ))}
-      {isInLine ? null : <Messages id={messagesId} messages={shownBelow} />}
+      <Messages id={`${id}-messages`} messages={messages} />
     </Help>
   );
 }

@@ -36,7 +36,8 @@ export function RowPreview({
   const setting = shownSettings(node.input, form).find(
     ({ field }) => field.kind === "sheet-columns",
   );
-  if (!seen?.columns?.length || setting?.field.kind !== "sheet-columns") {
+  const read = seen?.columns ?? null;
+  if (!seen || read?.length === 0 || setting?.field.kind !== "sheet-columns") {
     return null;
   }
   const { someOnly, numbered, created } = columnsBeside(setting.field, {
@@ -46,7 +47,7 @@ export function RowPreview({
   // A few columns of an old row are no new row.
   if (someOnly) return null;
   const { columns } = matchColumns(
-    withCreated(seen.columns, created),
+    withCreated(read ?? [], created),
     form.values[setting.name] as Row[],
   );
   return (
@@ -56,7 +57,7 @@ export function RowPreview({
           type="button"
           variant="outline"
           className="text-primary"
-          disabled={disabled}
+          disabled={disabled || read === null}
         >
           <Table2 /> Preview
         </Button>

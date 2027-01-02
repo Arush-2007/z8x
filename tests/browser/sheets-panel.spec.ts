@@ -27,6 +27,8 @@ import { addWorkflow, draftOf, expect, test } from "./setup";
 const hook = aStep("hook", "webhook-trigger");
 const finding = aStep("read", "google-sheets", { action: "find", ...chosen });
 
+const RED = "oklch(0.6368 0.2078 25.3313)";
+
 const inPicker = (page: Page) =>
   page.frameLocator('iframe[title="Google Picker"]');
 const spreadsheet = (panel: Locator) =>
@@ -195,7 +197,7 @@ test("a person picks a spreadsheet, a tab and what goes into its columns", async
   await expect(panel.getByText("Status missing")).toBeVisible();
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
-    panel.getByText("The tab has no column “Status”."),
+    panel.getByText("Column “Status” not found in row 1").first(),
   ).toBeVisible();
   await panel.getByRole("button", { name: "Remove Name" }).click();
   await choose(panel, "New column for Status", "Amount");
@@ -247,7 +249,7 @@ test("the columns come from the row that is said to name them", async ({
   });
 });
 
-test("a heading row that is not the right one is named as the reason", async ({
+test("another heading row says at once which chosen columns it does not have", async ({
   signedIn,
 }) => {
   const page = await signedIn("wrong-heading");
@@ -269,25 +271,50 @@ test("a heading row that is not the right one is named as the reason", async ({
   const panel = await openPanel(page, "GOOGLE_SHEETS_1");
   const column = panel.getByRole("combobox", { name: "Column", exact: true });
   await expect(column).toHaveText("Status");
+  await expect(column).toBeEnabled();
+
+  let answer = () => {};
+  const isHeld = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route("**/api/tables", async (route) => {
+    await isHeld;
+    await route.fallback();
+  });
   await openOptions(panel);
   const row = textbox(panel, "Heading row");
   await row.fill("2");
-  await expect(column).toHaveText("Status (not found)");
-  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  // Until the new names are there, nobody can choose one of the old.
+  await expect(column).toBeDisabled();
+  await expect(column).toHaveText("Status");
+  const popUp = page.getByRole("alert");
+  await expect(popUp).toBeHidden();
 
-  const message = panel.getByText(
-    "The column names are read from row 2, and “Status” is not there.",
+  answer();
+  await expect(popUp).toHaveText("Column “Status” not found in row 2");
+  await expect(column).toHaveText("Status (not found)");
+  await expect(column).toHaveAccessibleDescription(
+    "Column “Status” not found in row 2",
   );
-  await expect(message).toBeVisible();
-  await expect(column).toHaveAccessibleDescription(/read from row 2/);
-  // It has the width of the whole question, not of the narrow list.
-  const width = async (of: Locator) => (await of.boundingBox())?.width ?? 0;
-  expect(await width(message)).toBeGreaterThan(2 * (await width(column)));
+  await expect(column).toHaveCSS("border-top-color", RED);
+  const field = await column.boundingBox();
+  const box = await popUp.boundingBox();
+  if (!field || !box) throw new Error("Nothing to see");
+  expect(Math.abs(box.y - field.y - field.height)).toBeLessThan(12);
+
+  // It goes when the person goes on, and comes back at the field.
+  await panel.getByText("Match all conditions").click();
+  const shown = page.locator('[data-slot="problem-box"]');
+  await expect(shown).toBeHidden();
+  await column.hover();
+  await expect(shown).toHaveText("Column “Status” not found in row 2");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(popUp).toBeVisible();
 
   await openOptions(panel);
   await row.fill("1");
   await expect(column).toHaveText("Status");
-  await expect(message).toBeHidden();
+  await expect(shown).toBeHidden();
   await save(panel);
 });
 
@@ -375,7 +402,7 @@ test("a renamed column is missing, keeps its value, and changes no other step", 
   await expect(column).toHaveText("phone no. (not found)");
   await panel.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
-    panel.getByText("The tab has no column “phone no.”."),
+    panel.getByText("Column “phone no.” not found in row 1").first(),
   ).toBeVisible();
   await choose(panel, "Column", "Mobile");
   await choose(panel, "Column to update 1", "State");
@@ -458,7 +485,7 @@ test("a column that is gone is reported, and so is a tab", async ({
   await expect(toWrite).toHaveText("Status (not found)");
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(
-    panel.getByText("The tab has no column “phone no.”."),
+    panel.getByText("Column “phone no.” not found in row 1").first(),
   ).toBeVisible();
 
   leads.names = ["Name", "State", "Mobile"];
@@ -773,7 +800,9 @@ test("saving waits for the look at the tab that opening the panel began", async 
   page.on("request", (request) => {
     if (request.url().includes("/api/settings-check")) checks++;
   });
-  const missing = page.getByText("The tab has no column “Status”.");
+  const missing = page
+    .getByRole("alert")
+    .filter({ hasText: "Column “Status” not found in row 1" });
 
   const letGo = await holdNextRead(page);
   const asked = page.waitForRequest("**/api/tables");

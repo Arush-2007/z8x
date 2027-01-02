@@ -1,4 +1,4 @@
-import { findColumn } from "@z8x/core/columns";
+import { findColumn, notFound } from "@z8x/core/columns";
 import { comparison } from "@z8x/core/compare";
 import { type SeenTab, shown, z } from "@z8x/core/node-format";
 
@@ -84,10 +84,7 @@ export function reportMissing(
       code: "custom",
       path,
       message: columns
-        ? // Another row than the first may be a mistake, and then names cells of a row.
-          headingRow === 1
-          ? `The tab has no column “${name}”. If it was renamed, choose the new name`
-          : `The column names are read from row ${headingRow}, and “${name}” is not there. Change the heading row in Options, or choose another column`
+        ? notFound(name, headingRow)
         : `The columns of the tab “${tab}” were not read. Reload the columns`,
     });
   }

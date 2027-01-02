@@ -27,14 +27,19 @@ import {
   type Form,
   ITSELF,
   type ListItem,
+  messagesIn,
   newItem,
   placeIn,
   type Setting,
   settingsOf,
+  shownSettings,
 } from "./form";
 import { Help, HelpButton } from "./help";
-import { Messages } from "./message";
+import { Messages, problemIn } from "./message";
 import { usePanel, useProblems } from "./panel-context";
+import { PopUp } from "./pop-up";
+import { missingIn } from "./sheet/missing-columns";
+import { useSheet } from "./sheet/sheet-context";
 import { SidePanel, useSide } from "./side-panel";
 import { exampleOf, itemInWords } from "./summary";
 
@@ -230,6 +235,7 @@ function ItemCards({
 }) {
   const { sources, problems } = usePanel();
   const { opened, open } = useSide();
+  const sheet = useSheet();
   const lines = useRef<HTMLUListElement>(null);
   /** The item that is being dragged. */
   const [dragged, setDragged] = useState<string | null>(null);
@@ -277,9 +283,11 @@ function ItemCards({
         const { title: name, about } = itemInWords(schema, item.form, sources);
         const { text, style } = exampleOf(schema, item.form);
         const isOpen = opened === own;
-        const isWrong = [...problems.keys()].some((at) =>
-          at?.startsWith(`${own}.`),
+        const missing = problemIn(
+          missingIn(shownSettings(schema, item.form), item.form, sheet),
         );
+        const problem = problemIn(messagesIn(problems, own)) ?? missing;
+        const isWrong = problem !== undefined;
         const example = (className: string) =>
           text === "" ? null : (
             <span className={cn("item-example", className)} style={style}>
@@ -292,6 +300,7 @@ function ItemCards({
             className="item-card"
             data-open={isOpen}
             data-wrong={isWrong}
+            data-problem={problem}
             data-dragged={dragged === item.key}
           >
             {isOrdered ? (
@@ -341,6 +350,8 @@ function ItemCards({
             >
               <Trash2 className="size-4" />
             </Button>
+            {/* Its card says it at the field itself. */}
+            {isOpen ? null : <PopUp problem={missing} />}
             {isOpen ? (
               <SidePanel
                 title={title}
@@ -477,7 +488,7 @@ function SingleItem({
   if (!setting) return null;
   const Field = fieldOf(setting.field.kind);
   return (
-    <div className="space-y-1">
+    <div className="space-y-1" data-problem={problemIn(messages)}>
       <div className="flex items-center gap-2">
         <Label id={`${id}-label`} htmlFor={id} className="sr-only">
           {label}

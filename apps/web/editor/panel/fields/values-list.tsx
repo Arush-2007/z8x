@@ -1,10 +1,11 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import type { Row } from "../form";
+import { Messages } from "../message";
 import { VariableInput } from "../picker/variable-input";
 import { isShortName } from "./short-names";
 
@@ -75,6 +76,7 @@ function ValueName({
   otherNames: string[];
   onRename: (name: string) => void;
 }) {
+  const id = useId();
   const [typed, setTyped] = useState(name);
   const problem =
     typed === name
@@ -90,10 +92,11 @@ function ValueName({
     else if (typed !== name) onRename(typed);
   };
   return (
-    <div className="w-32 shrink-0">
+    <div className="w-32 shrink-0" data-problem={problem ?? undefined}>
       <Input
         aria-label={`Name of ${name}`}
         aria-invalid={problem !== null}
+        aria-describedby={problem ? `${id}-problem` : undefined}
         className="h-8 font-mono text-xs md:text-xs"
         autoComplete="off"
         spellCheck={false}
@@ -106,9 +109,7 @@ function ValueName({
           if (!problem) finish();
         }}
       />
-      {problem ? (
-        <p className="mt-1 text-destructive text-xs">{problem}</p>
-      ) : null}
+      <Messages id={`${id}-problem`} messages={problem ? [problem] : []} />
     </div>
   );
 }

@@ -60,6 +60,7 @@ export const people = [
   "formats",
   "gita",
   "gone",
+  "gone-in-card",
   "guessed",
   "hana",
   "heading",
