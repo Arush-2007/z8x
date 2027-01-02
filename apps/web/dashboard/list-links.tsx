@@ -23,6 +23,7 @@ export function Choices({
         <Link
           key={href}
           href={href}
+          prefetch={false}
           scroll={false}
           aria-current={isChosen ? "true" : undefined}
           className={cn(
@@ -89,7 +90,7 @@ function PageButton({
       {href === null ? (
         children
       ) : (
-        <Link href={href} scroll={false}>
+        <Link href={href} prefetch={false} scroll={false}>
           {children}
         </Link>
       )}
