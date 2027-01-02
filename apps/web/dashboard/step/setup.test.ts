@@ -144,15 +144,26 @@ test("a schedule is said in words", () => {
 test("a field has its title, a value inside it its own name", () => {
   const step = {
     ...{ id: "ai", name: "Write_answer", type: "ai", version: 1 },
-    ...{ settings: {}, connectionId: null },
+    ...{ connectionId: null },
+    settings: { seen: { questions: [{ id: "1a2b", title: "Phone" }] } },
   };
   const nameOf = referenceNames(
     [step],
-    () => ({ properties: { text: { title: "AI output" }, row: {} } }),
+    () => ({
+      input: {},
+      output: {
+        properties: {
+          text: { title: "AI output" },
+          row: {},
+          answers: { namesFrom: "seen.questions", titlesIn: "questions" },
+        },
+      },
+    }),
     [{ name: "shop", label: "Shop" }],
   );
   expect(nameOf("ai", "text")).toBe("Write_answer › AI output");
   expect(nameOf("ai", "row.Price")).toBe("Write_answer › Price");
+  expect(nameOf("ai", "answers.1a2b")).toBe("Write_answer › Phone");
   expect(nameOf("inputs", "shop")).toBe("Shop");
   expect(nameOf("gone", "text")).toBe("a deleted step");
 });

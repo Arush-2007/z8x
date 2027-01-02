@@ -5,12 +5,23 @@ import { loadPicker, type PickerAnswer } from "./scripts";
 /** Everything else that Google tells leaves its window open. */
 const ANSWERS = ["picked", "cancel", "error"];
 
+/** What people can choose there, and what Google calls it. */
+const KINDS = {
+  spreadsheet: {
+    view: "SPREADSHEETS",
+    type: "application/vnd.google-apps.spreadsheet",
+  },
+  form: { view: "FORMS", type: "application/vnd.google-apps.form" },
+} as const;
+export type GoogleFile = keyof typeof KINDS;
+
 /**
  * Opens Google's own window for choosing a file. Choosing one there is also what
  * lets us open it: we ask for no other file. Null if the person chose none, or left
  * the panel.
  */
-export async function pickSpreadsheet(
+export async function pickFile(
+  kind: GoogleFile,
   { clientId, key }: BrowserClient,
   token: string,
   left: AbortSignal,
@@ -19,8 +30,8 @@ export async function pickSpreadsheet(
   if (left.aborted) return null;
   const { DocsView, DocsViewMode, Feature, PickerBuilder, ViewId } = library;
   const view = () =>
-    new DocsView(ViewId.SPREADSHEETS)
-      .setMimeTypes("application/vnd.google-apps.spreadsheet")
+    new DocsView(ViewId[KINDS[kind].view])
+      .setMimeTypes(KINDS[kind].type)
       // We may not see the files yet, so Google shows no pictures of them.
       .setMode(DocsViewMode.LIST);
   const letGo = letGoOfPage();
@@ -33,7 +44,7 @@ export async function pickSpreadsheet(
         .setAppId(clientId.split("-")[0] ?? "")
         .setOAuthToken(token)
         .setDeveloperKey(key)
-        .setTitle("Choose a spreadsheet")
+        .setTitle(`Choose a ${kind}`)
         .addView(view())
         .addView(view().setIncludeFolders(true).setEnableDrives(true))
         .enableFeature(Feature.SUPPORT_DRIVES)

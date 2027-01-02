@@ -1,4 +1,9 @@
-import type { AskedTable, FoundTable, JsonObject } from "@z8x/core/contracts";
+import type {
+  AskedTable,
+  FoundForm,
+  FoundTable,
+  JsonObject,
+} from "@z8x/core/contracts";
 import type { FormProblem } from "./form";
 import type { GivenByStep } from "./picker/given-fields";
 
@@ -46,9 +51,11 @@ export function readGivenFields(workflowId: string, stepIds: string[]) {
 
 export type WantedTable = Omit<AskedTable, "id" | "workspaceId">;
 
-/** What a table in somebody's app is like now. The worker reads it. */
-export const readTable = (wanted: WantedTable) =>
-  ask<FoundTable>("/api/tables", {
+/** What a table or a form in somebody's app is like now. The worker reads it. */
+export const readTable = <Found extends FoundTable | FoundForm>(
+  wanted: WantedTable,
+) =>
+  ask<Found>("/api/tables", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(wanted),

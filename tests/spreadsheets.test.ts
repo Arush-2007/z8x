@@ -422,6 +422,45 @@ test("records become columns, and steps of older versions keep their tabs", asyn
   });
 });
 
+test("the answers to a form stand below its questions, and no id is there", async () => {
+  const workflow = await publish([], []);
+  const form = { formId: "1FoRmFoRmFoRmFoRmFoRmFoRmFoRmFoRm" };
+  await publishAgain(
+    t.db(),
+    workflow,
+    [["order", "google-form", form, "Answers"]],
+    [],
+  );
+  const answer = (name: string, cars: string[], titles: string[]) => ({
+    ...{ ...form, formTitle: "Test drive", responseId: name },
+    ...{ timestamp: "", respondentEmail: "" },
+    answers: { "1a": name, "3c": cars },
+    questions: [
+      { id: "3c", title: titles[0] ?? "" },
+      { id: "1a", title: titles[1] ?? "" },
+    ],
+  });
+  const run = (day: number, given: JsonObject): PastRun => ({
+    ...{ at: at(`${monthBefore}-0${day} 10:00`), version: 2 },
+    steps: gave(given),
+  });
+  await addPastRuns(t.db(), workflow, [
+    run(2, answer("Asha", ["Swift"], ["Cars", "Name"])),
+    run(3, answer("Ravi", [], ["Cars", "Name"])),
+  ]);
+  startMaker();
+  const [, tab] = await open(workflow, monthBefore);
+  const [titles = [], first = [], second = []] = withoutTime(tab?.rows);
+  expect(tab?.name).toBe("Answers");
+  const read = (row: unknown[]) =>
+    Object.fromEntries(titles.map((title, index) => [title, row[index]]));
+  expect(read(first)).toMatchObject({ Name: "Asha", Cars: "Swift" });
+  expect(read(second)).toMatchObject({ Name: "Ravi" });
+  expect(titles.indexOf("Cars")).toBeLessThan(titles.indexOf("Name"));
+  expect(titles).not.toContain("1a");
+  expect(titles).not.toContain("Questions");
+});
+
 test("no workspace reaches the files, months and workflows of another", async () => {
   const mine = await publish([], []);
   const theirs = await publish([], []);

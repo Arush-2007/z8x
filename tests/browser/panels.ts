@@ -16,11 +16,12 @@ export const aStep = (
   id: string,
   type: string,
   settings: JsonObject = {},
+  version = 1,
 ): WorkflowStep => ({
   id,
   name: `${type.toUpperCase().replaceAll("-", "_")}_1`,
   type,
-  version: 1,
+  version,
   connectionId: null,
   settings,
 });

@@ -68,7 +68,9 @@ const example = z.strictObject({
    * For a trigger that looks: what the app answers the first time, and once the
    * thing has happened that gives `output`.
    */
-  looks: z.strictObject({ first: answer, later: answer }).optional(),
+  looks: z
+    .strictObject({ first: answer, later: answer.or(z.array(answer).min(1)) })
+    .optional(),
   /** Settings that are accepted, and then fail with this kind of error. */
   fails: z
     .strictObject({
@@ -112,7 +114,9 @@ function checkSettings(
   const all = Object.entries(properties);
   // The panel fills these in by itself.
   const hidden = all.flatMap(([, { field }]) => {
-    if (field?.kind === "google-sheet") return field.seenSetting;
+    if (field?.kind === "google-sheet" || field?.kind === "google-form") {
+      return field.seenSetting;
+    }
     return field?.kind === "sheet-columns" ? (field.newSetting ?? []) : [];
   });
   for (const [name, schema] of all) {
@@ -200,6 +204,7 @@ const fits: Record<Field["kind"], (schema: DescribedSchema) => boolean> = {
   "name-and-value": ({ additionalProperties }) => Boolean(additionalProperties),
   "sheet-columns": ({ additionalProperties }) => Boolean(additionalProperties),
   "google-sheet": isText,
+  "google-form": isText,
   "sheet-tab": isText,
   "sheet-column": isText,
   list: ({ type }) => type === "array",
@@ -293,7 +298,7 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       checkSettings(input, { place: "input" });
       for (const [
         field,
-        { title, namesFrom, namesWhile, offeredWhen },
+        { title, namesFrom, titlesIn, namesWhile, offeredWhen },
       ] of Object.entries(output.properties ?? {})) {
         expect(title, `output.${field} needs a title`).toBeTruthy();
         for (const only of [namesWhile, offeredWhen]) {
@@ -309,6 +314,9 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           const own = input.properties?.[setting];
           const used = inside ? own?.items?.properties?.[inside] : own;
           expect(used, `no setting ${place}`).toBeDefined();
+        }
+        if (titlesIn) {
+          expect(output.properties?.[titlesIn]?.type).toBe("array");
         }
         if (!namesFrom) continue;
         const names = namesFrom
@@ -423,7 +431,8 @@ describe.each(newest.map((node) => [node.type, node] as const))(
       const [described] = describeNodes({ all: [node], find: () => node });
       const { properties = {} } = described?.input ?? {};
       const needsIt = Object.values(properties).some(
-        ({ field }) => field?.kind === "google-sheet",
+        ({ field }) =>
+          field?.kind === "google-sheet" || field?.kind === "google-form",
       );
       expect(node.readTable !== undefined, "add `readTable`").toBe(needsIt);
     });
@@ -483,7 +492,7 @@ describe.each(newest.map((node) => [node.type, node] as const))(
           const resource = start.resource(input);
           expect(resource, "begin with the app").toMatch(/^[a-z][a-z0-9-]*:./);
           const connection = await connectionOf(node);
-          const look = (snapshot: Json, answer: Answer) =>
+          const look = (snapshot: Json, answer: Answer | Answer[]) =>
             start.check({
               resource,
               watchers: [{ id: "trigger-1", input }],

@@ -17,6 +17,7 @@ import { startTableLoop } from "@z8x/core/tables";
 import { nodes } from "@z8x/nodes";
 import { afterEach, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { engineTest, pause, until } from "./engine/setup";
+import { FakeForms, FORM } from "./google-forms/fake-forms";
 import { FakeGoogle, refusal } from "./google-sheets/fake-google";
 
 const t = engineTest();
@@ -64,7 +65,10 @@ async function login(workspaceId: string, token = "good") {
 }
 
 /** A worker for whom Google is this. A login with the token `old` has expired. */
-function startWorker(google: FakeGoogle, renewed: string | null = "good") {
+function startWorker(
+  google: Pick<FakeGoogle, "send">,
+  renewed: string | null = "good",
+) {
   const used: string[] = [];
   const adapters = {
     ...t.adapters(
@@ -142,6 +146,36 @@ test("the saved login reads the tabs and the columns of one", async () => {
   expect(await ask(workspaceId, connectionId, null)).toEqual(none);
   expect(await ask(workspaceId, connectionId, "12")).toEqual(none);
   expect(await db().askedTable.count({ where: { workspaceId } })).toBe(0);
+});
+
+test("the saved login reads the questions of a form", async () => {
+  startWorker(
+    new FakeForms(
+      { title: "About you" },
+      { title: "Name", id: "1a" },
+      { title: "City", id: "2b" },
+    ),
+  );
+  const workspaceId = await t.workspace();
+  const asked = await askTable(db(), {
+    ...question(workspaceId, await login(workspaceId), null),
+    type: "google-form",
+    version: 2,
+    file: FORM,
+  });
+  if (typeof asked === "string") throw new Error(asked);
+  await until(async () => {
+    const answer = await takeTableAnswer(db(), workspaceId, asked.id);
+    if (answer === null) return false;
+    expect(answer).toEqual({
+      name: "Test drive",
+      questions: [
+        { id: "1a", title: "Name" },
+        { id: "2b", title: "City" },
+      ],
+    });
+    return true;
+  });
 });
 
 test("the only tab is chosen by itself", async () => {

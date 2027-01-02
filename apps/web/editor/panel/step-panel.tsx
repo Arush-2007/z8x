@@ -46,6 +46,8 @@ import {
   shownSettings,
   sortProblems,
 } from "./form";
+import { FormProvider } from "./google/form-context";
+import { formSettingsOf } from "./google/seen-form";
 import { Help, HelpLayer, showProblem } from "./help";
 import { Done } from "./lists";
 import { Messages, problemIn } from "./message";
@@ -194,10 +196,15 @@ export function StepPanel({
     [problems, node.input, form],
   );
   const table = useMemo(() => tableSettingsOf(node.input), [node.input]);
+  /** The settings of a chosen spreadsheet or form. */
+  const file = useMemo(
+    () => table ?? formSettingsOf(node.input),
+    [table, node.input],
+  );
   /** What the panel saw by itself is no change of the person. */
   const typed = ({ values, hidden }: Form) => ({
     values,
-    hidden: table ? { ...hidden, [table.seen]: null } : hidden,
+    hidden: file ? { ...hidden, [file.seen]: null } : hidden,
   });
   const hasChanges =
     JSON.stringify([name, connectionId, typed(form)]) !==
@@ -222,17 +229,20 @@ export function StepPanel({
     );
   };
 
-  /** Another tab or other columns make the last check old. They mend no reference. */
-  const changeBySheet = (next: Form, isOtherTab: boolean) => {
+  /**
+   * Another tab, or other columns or questions, make the last check old. They mend
+   * no reference.
+   */
+  const changeByFile = (next: Form, isOther: boolean) => {
     latest.current = next;
     setForm(next);
-    if (!isOtherTab) return;
+    if (!isOther) return;
     setFailure(null);
     setProblems((now) =>
       now.filter(
         ({ setting, kind }) =>
           kind === "reference" &&
-          setting !== table?.file &&
+          setting !== file?.file &&
           setting !== table?.tab,
       ),
     );
@@ -493,46 +503,55 @@ export function StepPanel({
                     workflowId={workflowId}
                     stepId={step.id}
                   />
-                  <SheetProvider
+                  <FormProvider
                     node={node}
                     form={form}
-                    onChange={changeBySheet}
+                    onChange={changeByFile}
                     readingRef={reading}
                   >
-                    <SettingsForm
-                      schema={node.input}
+                    <SheetProvider
+                      node={node}
                       form={form}
-                      onChange={changeByPerson}
-                      part="panel"
-                    />
-                    {node.start === "schedule" ? (
-                      <NextRuns schema={node.input} form={form} />
-                    ) : null}
-                    {node.connection?.optional ? accountPart : null}
+                      onChange={changeByFile}
+                      readingRef={reading}
+                    >
+                      <SettingsForm
+                        schema={node.input}
+                        form={form}
+                        onChange={changeByPerson}
+                        part="panel"
+                      />
+                      {node.start === "schedule" ? (
+                        <NextRuns schema={node.input} form={form} />
+                      ) : null}
+                      {node.connection?.optional ? accountPart : null}
 
-                    {isInOptions && !hasNoColumns ? (
-                      <SidePanel
-                        key={side}
-                        title={card ?? "Options"}
-                        onBack={card === null ? undefined : () => open(OPTIONS)}
-                        onClose={() => open(null)}
-                        foot={
-                          card === null ? null : (
-                            <Done onClick={() => open(OPTIONS)} />
-                          )
-                        }
-                      >
-                        <div className="option-settings">
-                          <SettingsForm
-                            schema={node.input}
-                            form={form}
-                            onChange={changeByPerson}
-                            part={card === null ? "options" : { card }}
-                          />
-                        </div>
-                      </SidePanel>
-                    ) : null}
-                  </SheetProvider>
+                      {isInOptions && !hasNoColumns ? (
+                        <SidePanel
+                          key={side}
+                          title={card ?? "Options"}
+                          onBack={
+                            card === null ? undefined : () => open(OPTIONS)
+                          }
+                          onClose={() => open(null)}
+                          foot={
+                            card === null ? null : (
+                              <Done onClick={() => open(OPTIONS)} />
+                            )
+                          }
+                        >
+                          <div className="option-settings">
+                            <SettingsForm
+                              schema={node.input}
+                              form={form}
+                              onChange={changeByPerson}
+                              part={card === null ? "options" : { card }}
+                            />
+                          </div>
+                        </SidePanel>
+                      ) : null}
+                    </SheetProvider>
+                  </FormProvider>
                 </>
               )}
             </form>

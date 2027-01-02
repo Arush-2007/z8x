@@ -94,11 +94,11 @@ People log in to other apps with our client id and secret for that app, two sett
 
 For Google, these are the same `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` that "Continue with Google" uses. The worker needs them too, to renew logins. In one project of the [Google Cloud console](https://console.cloud.google.com):
 
-1. Under "APIs & Services", switch on the Google Sheets API, the Google Drive API, the Google Picker API and the Gmail API.
+1. Under "APIs & Services", switch on the Google Sheets API, the Google Forms API, the Google Drive API, the Google Picker API and the Gmail API.
 2. Under "Credentials", make an OAuth client id of the type "Web application". Under "Authorized JavaScript origins", add `BETTER_AUTH_URL`. Under "Authorized redirect URIs", add `<BETTER_AUTH_URL>/connections/callback` and `<BETTER_AUTH_URL>/api/auth/callback/google`.
-3. Under "Credentials", make an API key. Limit it to the websites `<BETTER_AUTH_URL>/*` and `https://docs.google.com/*`, and to the Google Picker API. Google's window needs the second website. This is `GOOGLE_PICKER_KEY`. It opens the window in which people choose a spreadsheet, and their browser can see it.
+3. Under "Credentials", make an API key. Limit it to the websites `<BETTER_AUTH_URL>/*` and `https://docs.google.com/*`, and to the Google Picker API. Google's window needs the second website. This is `GOOGLE_PICKER_KEY`. It opens the window in which people choose a spreadsheet or a form, and their browser can see it.
 
-A Sheets step can open only the spreadsheets that people have chosen in that window, with the account that the step uses. The window opens only for that. The worker reads the tabs and the columns with the saved login, so it has to run while somebody fills in a Sheets step. The client id and the API key must come from the same project, or Google does not open them for us.
+A Sheets step can open only the spreadsheets that people have chosen in that window, and the Google Forms Trigger only the forms, with the account that the step uses. The window opens only for that. The worker reads the tabs and the columns, or the questions of a form, with the saved login, so it has to run while somebody fills in such a step. Forms need no permission of their own. The client id and the API key must come from the same project, or Google does not open them for us.
 
 A Send Email step asks for one more permission, `https://www.googleapis.com/auth/gmail.send`, and only when somebody connects an account at such a step. It can send emails and read none. Google calls it [sensitive](https://developers.google.com/workspace/gmail/api/auth/scopes), so before customers use it:
 
