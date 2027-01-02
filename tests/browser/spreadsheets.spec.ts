@@ -92,6 +92,6 @@ test("the runs of a month are downloaded from the dashboard, or from the email",
 
   await page.goto("/workflows/spreadsheets?month=2020-01");
   await expect(page.getByText("is not there any more")).toBeVisible();
-  const wrong = await page.goto("/workflows/spreadsheets?month=soon");
-  expect(wrong?.status()).toBe(404);
+  await page.goto("/workflows/spreadsheets?month=soon");
+  await expect(page.getByText("Page not found")).toBeVisible();
 });

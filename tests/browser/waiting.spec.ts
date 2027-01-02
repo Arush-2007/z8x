@@ -94,8 +94,8 @@ test("a question of another workspace is not found", async ({
   const { id } = await database.approval.findFirstOrThrow({
     where: { run: { workflow: { name: "Offers" } } },
   });
-  const response = await page.goto(`/approvals/${id}`);
-  expect(response?.status()).toBe(404);
+  await page.goto(`/approvals/${id}`);
+  await expect(page.getByText("Page not found")).toBeVisible();
 });
 
 test("a run that was split shows its runs, and stops all of them", async ({

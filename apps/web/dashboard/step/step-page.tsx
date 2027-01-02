@@ -7,6 +7,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { GoToPart } from "../../components/go-to-part";
 import { LongText } from "../../components/long-text";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
@@ -50,6 +51,7 @@ export function StepPage({
         </div>
         <Setup title={`${about} setup`} setup={view.setup} />
       </div>
+      <GoToPart />
     </div>
   );
 }

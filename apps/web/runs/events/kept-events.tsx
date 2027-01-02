@@ -28,6 +28,7 @@ export function KeptEventsList({ kept }: { kept: KeptEvents[] }) {
                   {text}{" "}
                   <Link
                     href={addressOf({ status: "kept", workflowId })}
+                    prefetch={false}
                     scroll={false}
                     className="text-primary hover:underline"
                   >

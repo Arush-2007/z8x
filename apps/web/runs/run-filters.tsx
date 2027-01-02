@@ -1,12 +1,16 @@
 import { XIcon } from "lucide-react";
 import Link from "next/link";
+import { LinkPending } from "../components/link-pending";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { addressOf, type RunFilter } from "./run-address";
 import { STATUS_NAMES, STATUSES } from "./words";
 import { WorkflowFilter } from "./workflow-filter";
 
-/** The filters are in the address, so a reload keeps them. */
+/**
+ * The filters are in the address, so a reload keeps them. Nothing is loaded ahead
+ * for the links, because each time `KeepFresh` reads the page it would be again.
+ */
 export function RunFilters({
   filter,
   workflows,
@@ -32,16 +36,18 @@ export function RunFilters({
               size="sm"
               variant={isActive ? "default" : "ghost"}
               className={cn(
-                "h-9 rounded-full px-3",
+                "relative h-9 rounded-full px-3",
                 !isActive && "text-muted-foreground",
               )}
             >
               <Link
                 href={addressOf({ ...filter, status })}
                 aria-current={isActive ? "true" : undefined}
+                prefetch={false}
                 scroll={false}
               >
                 {status ? STATUS_NAMES[status] : "All"}
+                <LinkPending />
               </Link>
             </Button>
           );
@@ -52,6 +58,7 @@ export function RunFilters({
           <Link
             href={addressOf({ ...filter, parentRunId: null })}
             aria-label="Show the runs of other splits too"
+            prefetch={false}
             scroll={false}
           >
             The runs of one split

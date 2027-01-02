@@ -178,7 +178,8 @@ test("a person cannot reach the logins of another workspace", async ({
   });
 
   const page = await signedIn("sunil");
-  expect((await page.goto(`/credentials/${id}`))?.status()).toBe(404);
+  await page.goto(`/credentials/${id}`);
+  await expect(page.getByText("Page not found")).toBeVisible();
   const list = await page.request.get("/api/connections?app=web-login");
   expect(await list.json()).toMatchObject({ saved: [] });
   const replaced = await page.request.post("/api/connections", {

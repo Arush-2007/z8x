@@ -36,6 +36,48 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+test("a click shows at once, also when the server takes its time", async ({
+  signedIn,
+}) => {
+  const page = await signedIn("waits");
+  await page.goto("/workflows", { waitUntil: "networkidle" });
+  let answer = () => {};
+  let answered = Promise.resolve();
+  const holdAnswers = () => {
+    answered = new Promise((resolve) => {
+      answer = resolve;
+    });
+  };
+  await page.route(/_rsc=/, async (route) => {
+    // What is loaded ahead is there before anybody clicks.
+    if (!route.request().headers()["next-router-prefetch"]) await answered;
+    await route.continue();
+  });
+  const loading = page.getByRole("status", { name: "Loading" });
+  for (const title of ["Credentials", "Settings", "Executions"]) {
+    const heading = page.getByRole("heading", { name: title, level: 1 });
+    holdAnswers();
+    await page.getByRole("link", { name: title }).click();
+    await expect(loading).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    answer();
+    await expect(heading).toBeVisible();
+    await expect(loading).toHaveCount(0);
+  }
+
+  // A filter keeps the list, so only the filter itself shows the click.
+  const failed = page.getByRole("link", { name: "Failed", exact: true });
+  const colour = failed.locator("span");
+  await expect(colour).toHaveCount(0);
+  holdAnswers();
+  await failed.click();
+  await expect(colour).toBeVisible();
+  await expect(loading).toHaveCount(0);
+  answer();
+  await expect(page).toHaveURL("/executions?status=failed");
+  await expect(colour).toHaveCount(0);
+});
+
 test("a page that does not exist says so", async ({ page }) => {
   const answer = await page.goto("/nothing-here");
   expect(answer?.status()).toBe(404);
@@ -55,6 +97,8 @@ test("the files of the logo and the tab icons are there", async ({
     const answer = await request.get(path ?? "");
     expect(answer.headers()["content-type"], `${path}`).toContain("image/");
   }
+  const logo = await request.get(brand.logo.src);
+  expect(logo.headers()["cache-control"]).toBe("public, max-age=86400");
 });
 
 test("the logo shows once, also on a phone", async ({ signedIn }) => {
