@@ -175,7 +175,8 @@ echo "What can be reached"
 same "The website answers" "$(ask app.localhost /login)" 200
 same "hooks takes webhooks" "$(ask hooks.localhost /webhooks/none --data '{}')" 404
 same "inbox has no website" "$(ask inbox.localhost /login)" 404
-same "The domain itself leads to the app" "$(ask localhost /)" 302
+same "The domain itself has the home page and the privacy policy" "$(ask localhost /) $(ask localhost /privacy)" "200 200"
+same "Everything else there leads to the app" "$(ask localhost /login)" 302
 same "Nobody signs in at hooks" "$(ask hooks.localhost /api/auth/sign-in/email --json '{}')" 404
 same "Only Caddy has open ports" \
   "$(docker ps --filter label=com.docker.compose.project=z8x --format '{{.Names}} {{.Ports}}' | grep -c -e '->')" 1

@@ -33,7 +33,7 @@
 	}
 }
 
-app.{$DOMAIN} {
+(website) {
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
@@ -41,6 +41,10 @@ app.{$DOMAIN} {
 		Referrer-Policy strict-origin-when-cross-origin
 	}
 	import web
+}
+
+app.{$DOMAIN} {
+	import website
 }
 
 # Only webhooks, so that nobody signs in at these addresses.
@@ -53,6 +57,20 @@ hooks.{$DOMAIN}, inbox.{$DOMAIN} {
 	}
 }
 
-{$DOMAIN}, www.{$DOMAIN} {
-	redir https://app.{$DOMAIN}{uri}
+# Only the home page, the privacy policy and what they show. Google wants both here.
+{$DOMAIN} {
+	@public {
+		method GET HEAD
+		path / /privacy /_next/static/* /logos/* /favicon.ico /icon* /apple-icon*
+	}
+	handle @public {
+		import website
+	}
+	handle {
+		redir https://app.{$DOMAIN}{uri}
+	}
+}
+
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri}
 }

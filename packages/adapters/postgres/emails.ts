@@ -25,7 +25,7 @@ const NEWS_LOCK = 5_120_377;
  */
 const LONGEST_TRYING = sql`interval '20 hours'`;
 
-/** Longer than `about` of a month or a plan can come up again. */
+/** Longer than `about` of a month or a plan can come up again. The privacy policy names it. */
 const KEPT = sql`interval '60 days'`;
 /** An ended plan is told for this long, if nobody could be told at once. */
 const TELL_PLAN_END_FOR = sql`interval '7 days'`;

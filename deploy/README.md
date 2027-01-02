@@ -102,6 +102,7 @@ A new customer has a free trial of 14 days. On the server, `./manage.sh plan:set
 Each of these can only be tried on the real server:
 
 - [ ] `./manage.sh status` says that all is well.
+- [ ] `https://<domain>` and `https://<domain>/privacy` open without signing in. Google asks for both.
 - [ ] Port 3000 of the server does not answer from outside.
 - [ ] After three wrong passwords, a fourth try says to wait, and somebody on another network can still sign in.
 - [ ] One "Forgot password?" email arrives, and one to an address that does not exist does no harm.

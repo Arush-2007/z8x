@@ -164,7 +164,8 @@ const create = () =>
       }),
     },
     onAPIError: { errorURL: "/login" },
-    // Pages only read the session, so its end is fixed when it begins.
+    // Pages only read the session, so its end is fixed when it begins. The privacy
+    // policy names the 30 days.
     session: { expiresIn: 30 * DAY_SECONDS, disableSessionRefresh: true },
     databaseHooks: {
       user: {
