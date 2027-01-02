@@ -28,7 +28,7 @@ export function useCanvasWatcher() {
       if (isSameCanvas(seen, canvas)) return;
       seen = canvas;
       const { nodes, edges } = canvas;
-      session.commit(toDraft(nodes, edges, session.draft));
+      session.commit(toDraft(nodes, edges, session.others));
     };
     // Deleting a step changes the lines first and then the steps. It is one change.
     const readSoon = () => {

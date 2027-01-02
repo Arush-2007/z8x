@@ -48,7 +48,7 @@ it("places the ways of a list below each other, and those of a fork around the m
 
 describe("a stretched list", () => {
   const downs = (ids: string, rows: Record<string, number>) =>
-    waysOf([...ids].map(branch), [], rows).map(({ down }) => down);
+    waysOf([...ids].map(branch), [], { rows }).map(({ down }) => down);
 
   it("has its rows where they were saved", () => {
     expect(downs("abc", { a: 113, b: 223, c: 333 })).toEqual([113, 223, 333]);
@@ -62,9 +62,19 @@ describe("a stretched list", () => {
 
   it("ends below its last row, as far as that one is from the one above", () => {
     const height = (rows?: Record<string, number>) =>
-      listHeight(waysOf([..."abc"].map(branch), [], rows));
+      listHeight(waysOf([..."abc"].map(branch), [], { rows }));
     expect(height()).toBe(58 + 3 * 36);
     expect(height({ a: 113, b: 223, c: 333 })).toBe(333 + 55);
     expect(height({ a: 113, b: 223, c: 900 })).toBe(900 + 55);
   });
+});
+
+it("lets every way of a folded list leave at the same place", () => {
+  const ways = waysOf([..."abc"].map(branch), [], { isFolded: true });
+  expect(shapeOf(ways)).toBe("tab");
+  expect(ways.map((_, index) => wayOffset(ways, index))).toEqual([0, 0, 0]);
+  // Two ways are a fork, which is small already.
+  expect(shapeOf(waysOf([..."ab"].map(branch), [], { isFolded: true }))).toBe(
+    "fork",
+  );
 });

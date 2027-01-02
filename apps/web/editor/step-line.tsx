@@ -30,14 +30,20 @@ export function StepLine(line: EdgeProps) {
     branch: sourceHandleId,
     isDown: targetY > sourceY,
   });
-  const from = { x: sourceX, y: sourceY };
-  const to = { x: targetX, y: targetY };
+  // It may begin or end at a folded box instead.
+  const ends = useValue(useEditor().boxView, (view) => view?.lines[id]);
+  const from = ends?.from ?? { x: sourceX, y: sourceY };
+  const to = ends?.to ?? { x: targetX, y: targetY };
+  const isJunction = isShared && !ends?.from;
   const route = routeOf({
     from,
     to,
-    turnAfter: isShared || !isAlmostLevel(from, to) ? turnAfter : undefined,
-    isShared,
-    nameAtEnd,
+    turnAfter:
+      !ends?.from && (isShared || !isAlmostLevel(from, to))
+        ? turnAfter
+        : undefined,
+    isShared: isJunction,
+    nameAtEnd: ends?.to ? 0 : nameAtEnd,
   });
   const { isOver, overProps, leave } = useOver();
   // While the small list for this line is open, the line stays marked.
@@ -69,8 +75,8 @@ export function StepLine(line: EdgeProps) {
       data-active={isActive || undefined}
     >
       <path className="react-flow__edge-path" d={route.path} />
-      {isShared && <circle cx={route.turn.x} cy={route.turn.y} r={3.5} />}
-      {way?.name && !isActive && (
+      {isJunction && <circle cx={route.turn.x} cy={route.turn.y} r={3.5} />}
+      {way?.name && !isActive && !ends?.from && (
         <text
           className="way-name"
           x={sourceX + 9}
@@ -83,7 +89,7 @@ export function StepLine(line: EdgeProps) {
           several lines lie on each other, nobody could say which one is meant. */}
       <path
         className="line-target"
-        d={isShared ? route.pathAfterTurn : route.path}
+        d={isJunction ? route.pathAfterTurn : route.path}
         {...overProps}
       />
       {hasToolbar && (
@@ -149,7 +155,8 @@ function useEnds({
     id: string,
     data: StepNode["data"] | undefined,
     drawn: string | null,
-  ) => (data ? waysOf(saved[id] ?? newStepBranchesOf(data), [drawn]) : []);
+  ) =>
+    data ? waysOf(saved[id] ?? newStepBranchesOf(data), [drawn], data) : [];
 
   const ways = waysFrom(source, from, branch);
   const index = Math.max(

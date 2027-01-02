@@ -1,14 +1,16 @@
 "use client";
 
-import { ReactFlowProvider, useStore } from "@xyflow/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { later } from "../components/later";
 import type { RunView } from "../runs/run-view";
 import "@xyflow/react/dist/style.css";
 import "./canvas.css";
-import { Canvas, OPENING_VIEW } from "./canvas";
-import { useCanvasActions } from "./canvas-actions";
+import "./boxes.css";
+import { Canvas } from "./canvas";
+import { OPENING_VIEW } from "./canvas-actions";
 import {
+  type BoxView,
   EditorContext,
   type EditorContextValue,
   type InsertAt,
@@ -16,8 +18,7 @@ import {
 } from "./editor-context";
 import { EditorHeader } from "./editor-header";
 import { MAX_ZOOM, MIN_ZOOM } from "./lib/canvas-metrics";
-import { fromDraft, type StepNode } from "./lib/draft";
-import { earlierSteps } from "./lib/earlier-steps";
+import { fromDraft } from "./lib/draft";
 import {
   type EditorNodes,
   keyOfNewStep,
@@ -38,8 +39,8 @@ const FindStep = later(() =>
 const InsertMenu = later(() =>
   import("./insert-menu").then((loaded) => loaded.InsertMenu),
 );
-const StepPanel = later(() =>
-  import("./panel/step-panel").then((loaded) => loaded.StepPanel),
+const StepSettings = later(() =>
+  import("./step-settings").then((loaded) => loaded.StepSettings),
 );
 
 /** The editor of one workflow. React Flow has the only copy of the canvas. */
@@ -106,6 +107,7 @@ function contextOf(page: EditorPage, nodes: EditorNodes): EditorContextValue {
     openStep: new Value<string | null>(null),
     isPickerOpen: new Value(false),
     isFindOpen: new Value(false),
+    boxView: new Value<BoxView | null>(null),
     insertAt: new Value<InsertAt | null>(null),
     hoveredStep: new Value<string | null>(null),
     isLineOpen: new Value(false),
@@ -113,7 +115,7 @@ function contextOf(page: EditorPage, nodes: EditorNodes): EditorContextValue {
     preloadPicker: AddStep.preload,
     preloadFindStep: FindStep.preload,
     preloadInsertMenu: InsertMenu.preload,
-    preloadStepPanel: StepPanel.preload,
+    preloadStepPanel: StepSettings.preload,
   };
 }
 
@@ -162,12 +164,17 @@ function OpenStep() {
     if (returned) openStep.set(returned.stepId);
   }, [returned, openStep]);
 
+  const close = () => {
+    openStep.set(null);
+    setReturned(null);
+  };
   return id === null ? null : (
     <StepSettings
       key={id}
       id={id}
       returned={returned?.stepId === id ? returned : null}
-      onClosed={() => setReturned(null)}
+      onClose={close}
+      onFailed={close}
     />
   );
 }
@@ -186,53 +193,4 @@ function returnedLogin(search: string): ReturnedLogin | null {
       };
 }
 
-function StepSettings({
-  id,
-  returned,
-  onClosed,
-}: {
-  id: string;
-  returned: ReturnedLogin | null;
-  onClosed: () => void;
-}) {
-  const { session, nodeOf, openStep, workflowId } = useEditor();
-  const { change } = useCanvasActions();
-  const problems = useValue(session.check, (check) => check.problemsOf[id]);
-  const data = useStore(
-    ({ nodes }) =>
-      nodes.find((node) => node.id === id)?.data as
-        | StepNode["data"]
-        | undefined,
-  );
-  const node = data && nodeOf(data);
-  const close = () => {
-    openStep.set(null);
-    onClosed();
-  };
-  // Somebody undid the step, or its node no longer exists.
-  if (!node) return null;
-  const { draft } = session;
-  return (
-    <StepPanel
-      step={{ id, ...data }}
-      node={node}
-      earlierSteps={earlierSteps(draft, id).flatMap((step) => {
-        const earlier = nodeOf(step);
-        return earlier ? [{ step, node: earlier }] : [];
-      })}
-      usedNames={draft.steps.flatMap((step) =>
-        step.id === id ? [] : [step.name],
-      )}
-      problems={problems ?? NONE}
-      workflowId={workflowId}
-      onSave={(changed) => change(id, changed)}
-      onClose={close}
-      saveDraft={() => session.saver.flush()}
-      returned={returned}
-      onFailed={close}
-    />
-  );
-}
-
-const NONE: never[] = [];
 const NO_WAYS: never[] = [];

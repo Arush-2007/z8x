@@ -10,18 +10,18 @@ import {
   useStoreApi,
 } from "@xyflow/react";
 import { SearchIcon } from "lucide-react";
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import { later } from "../components/later";
 import { toast } from "../components/toast";
 import {
-  FIT_VIEW,
   hasOpenDialog,
-  loadCopySteps,
+  loadBoxes,
+  loadPasteSteps,
   loadTidy,
+  OPENING_VIEW,
 } from "./canvas-actions";
 import { CanvasBar } from "./canvas-bar";
 import { useCanvasWatcher } from "./canvas-watcher";
-import { useConnectionRule } from "./connection-rule";
 import { useEditor } from "./editor-context";
 import { useHoveredStep } from "./hovered-step";
 import { MAX_ZOOM, MIN_ZOOM } from "./lib/canvas-metrics";
@@ -44,9 +44,11 @@ const StepToolbars = later(() =>
 const ProblemList = later(() =>
   import("./problem-list").then((loaded) => loaded.ProblemList),
 );
+const Boxes = later(() => loadBoxes().then((loaded) => loaded.Boxes));
 const DrawnLine = later(() =>
   import("./drawn-line").then((loaded) => loaded.DrawnLine),
 );
+let rule: typeof import("./connection-rule") | undefined;
 /** What a person may need as soon as the pointer comes to the canvas. */
 const preloadTools = () => {
   StepToolbars.preload();
@@ -54,11 +56,14 @@ const preloadTools = () => {
   DrawnLine.preload();
   // Who needs it is told when it fails.
   loadTidy().catch(() => {});
-  loadCopySteps().catch(() => {});
+  loadPasteSteps().catch(() => {});
+  import("./connection-rule").then(
+    (loaded) => {
+      rule = loaded;
+    },
+    () => {},
+  );
 };
-
-/** How a workflow is framed when it is opened: never larger than it is. */
-export const OPENING_VIEW = { ...FIT_VIEW, maxZoom: 1 } as const;
 
 // React Flow draws everything again when one of these becomes a new object.
 const nodeTypes = { step: StepNodeView };
@@ -71,8 +76,6 @@ const openingViewport = { x: 0, y: 0, zoom: OPENING_VIEW.maxZoom };
 const MIDDLE_BUTTON = [1];
 /** Further than a hand trembles in a click. */
 const DRAG_AFTER = 4;
-/** Keys that are pressed in a dialog must not delete a step behind it. */
-const mayDelete = async () => !hasOpenDialog();
 
 export function Canvas({
   element,
@@ -87,19 +90,28 @@ export function Canvas({
 }) {
   useCanvasWatcher();
   useEditorShortcuts();
-  const { tool, hoveredStep, session, shownRun } = useEditor();
+  const editor = useEditor();
+  const { tool, hoveredStep, session, shownRun, boxView } = editor;
   const hasRun = useValue(shownRun, (run) => run !== null);
   const isRefused = useValue(session.refusal, (refusal) => refusal !== null);
   const isMoving = useValue(tool) === "move";
   const hover = useHoveredStep();
-  const whyNot = useConnectionRule();
-  const isValidConnection: IsValidConnection = (line) => whyNot(line) === null;
+  const store = useStoreApi<StepNode>();
+  // The code of the rule comes with the pointer, like that of the drawn line.
+  const isValidConnection: IsValidConnection = (line) =>
+    rule?.reasonAgainst(line, editor, store.getState()) === null;
   const isEmpty = useStore(({ nodes }) => nodes.length === 0);
   const isHovered = useValue(hoveredStep, (id) => id !== null);
   const needsToolbars =
     useStore(({ nodes }) => nodes.some(({ selected }) => selected)) ||
     isHovered;
   useFarAway(element);
+  const hasBoxes = useValue(session.history, ({ present }) =>
+    Boolean(present.boxes),
+  );
+  // Nobody should see the steps of a folded box before the box.
+  const [isWaiting, setIsWaiting] = useState(hasBoxes);
+  const stopWaiting = () => setIsWaiting(false);
 
   return (
     <div
@@ -107,6 +119,7 @@ export function Canvas({
       className="canvas-area"
       data-tool={isMoving ? "move" : "select"}
       data-run={hasRun || undefined}
+      data-waiting={isWaiting || undefined}
       onPointerEnter={preloadTools}
     >
       <ReactFlow
@@ -119,10 +132,17 @@ export function Canvas({
         // Who drags a line sees the reason beside it.
         onClickConnectEnd={(_, { isValid, fromNode, toNode }) => {
           if (isValid || !fromNode || !toNode) return;
-          const reason = whyNot({ source: fromNode.id, target: toNode.id });
+          const reason = rule?.reasonAgainst(
+            { source: fromNode.id, target: toNode.id },
+            editor,
+            store.getState(),
+          );
           if (reason) toast.error(reason, { id: "invalid-connection" });
         }}
-        onBeforeDelete={mayDelete}
+        // Keys that are pressed in a dialog must not delete a step behind it.
+        onBeforeDelete={async (canvas) =>
+          !hasOpenDialog() && (boxView.get()?.mayDelete(canvas) ?? true)
+        }
         deleteKeyCode={deleteKeys}
         multiSelectionKeyCode={severalKeys}
         selectionKeyCode={null}
@@ -148,6 +168,13 @@ export function Canvas({
           className="will-change-transform"
           color="var(--dots)"
         />
+        {hasBoxes && (
+          <Boxes
+            isWaiting={isWaiting}
+            onReady={stopWaiting}
+            onFailed={stopWaiting}
+          />
+        )}
         {needsToolbars && <StepToolbars hover={hover} />}
         <Panel position="top-center" className="canvas-notices">
           <Notice />

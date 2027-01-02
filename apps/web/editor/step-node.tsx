@@ -4,19 +4,13 @@ import {
   Handle,
   type NodeProps,
   Position,
-  useNodeConnections,
+  type ReactFlowState,
   useStore,
-  useStoreApi,
   useUpdateNodeInternals,
 } from "@xyflow/react";
-import { PlusIcon, TriangleAlertIcon, ZapIcon } from "lucide-react";
-import {
-  memo,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import { PlusIcon, ZapIcon } from "lucide-react";
+import { memo, type ReactNode, useEffect, useRef } from "react";
+import { later } from "../components/later";
 import { useEditor } from "./editor-context";
 import { MIDDLE, SHAPE_LEFT, SHAPE_TOP, WAY_OUT } from "./lib/canvas-metrics";
 import type { StepNode } from "./lib/draft";
@@ -24,10 +18,20 @@ import { kindOf } from "./lib/kind";
 import { shownName, WIDE_NAME } from "./lib/shown-name";
 import { useValue } from "./lib/value";
 import { listHeight, shapeOf, type Way, wayOffset, waysOf } from "./lib/ways";
-import { outcomeOf, SelectedBadge, StatusBadge } from "./status-badge";
+import {
+  outcomeOf,
+  ProblemBadge,
+  SelectedBadge,
+  StatusBadge,
+} from "./status-badge";
 import { StepIcon } from "./step-icon";
 import { ListShape, StepShape } from "./step-shape";
 import type { StepState } from "./step-states";
+import { useTextScale } from "./use-text-scale";
+
+const FoldButton = later(() =>
+  import("./fold-button").then((loaded) => loaded.FoldButton),
+);
 
 type Shown = Pick<NodeProps<StepNode>, "id" | "data">;
 
@@ -47,7 +51,9 @@ export const StepNodeView = memo(
     const shape = shapeOf(ways);
     const isList = shape === "list";
     const name = shownName(data.name);
-    const kind = node ? kindOf(node, data.settings) : data.type;
+    const isFolded = Boolean(ways[0]?.isFolded);
+    const does = node ? kindOf(node, data.settings) : data.type;
+    const kind = isFolded ? `${does} · ${ways.length} paths` : does;
     // What goes on in a run is newer than what was found when it was saved.
     const isBusy = ["loading", "error", "waiting"].includes(status);
 
@@ -112,6 +118,9 @@ export const StepNodeView = memo(
             <StatusBadge status={status} />
           )}
           <SelectedBadge />
+          {(isList || isFolded) && (
+            <FoldButton id={id} name={name} isFolded={isFolded} />
+          )}
           {!isStart && (
             <Handle
               type="target"
@@ -127,7 +136,7 @@ export const StepNodeView = memo(
               stepName={name}
               way={way}
               isList={isList}
-              isOpen={!lines.has(way.id)}
+              isOpen={!isFolded && !lines.has(way.id)}
               top={MIDDLE + wayOffset(ways, index)}
               isLower={shape === "fork" && index === 1}
             />
@@ -144,20 +153,30 @@ export const StepNodeView = memo(
   (before, now) => before.id === now.id && before.data === now.data,
 );
 
+type Lines =
+  ReactFlowState["connectionLookup"] extends Map<string, infer One>
+    ? One | undefined
+    : never;
+/** React Flow makes new maps whenever any line changes. */
+const hasSameLines = (a: Lines, b: Lines) =>
+  a === b || [...(a?.keys() ?? [])].join() === [...(b?.keys() ?? [])].join();
+
 /** The ways out of a step, and those that a line leaves by. */
 function useWays({ id, data }: Shown) {
   const { session, newStepBranchesOf } = useEditor();
   const branches =
     useValue(session.check, (check) => check.branches[id]) ??
     newStepBranchesOf(data);
-  const connections = useNodeConnections({ id, handleType: "source" });
-  const lines = new Set(
-    connections.map(({ sourceHandle }) => sourceHandle ?? null),
+  const drawn = useStore(
+    ({ connectionLookup }) => connectionLookup.get(`${id}-source`),
+    hasSameLines,
   );
-  const ways = waysOf(branches, lines, data.rows);
+  const lines = new Set<string | null>();
+  for (const { sourceHandle } of drawn?.values() ?? []) lines.add(sourceHandle);
+  const ways = waysOf(branches, lines, data);
 
   // React Flow measures the points only when a step is first drawn.
-  const key = JSON.stringify(ways.map(({ id, down }) => [id, down]));
+  const key = JSON.stringify(ways);
   const measured = useRef(key);
   const measure = useUpdateNodeInternals();
   useEffect(() => {
@@ -235,39 +254,10 @@ function WayOut({
   );
 }
 
-/** What a name is at least on the screen, and what it is at 100%. */
-const SMALLEST = 10 / 13;
 /** With more, hardly a word would fit in a line. */
 const MOST = 1.8;
 /** In a list, more would not fit in a row. */
 const MOST_IN_LIST = 1.6;
-
-/**
- * Texts do not get too small to read when the canvas is made smaller. They are
- * changed without a redraw, and each by itself: a variable on the canvas would make
- * the browser style everything again. `resize` must stay the same function.
- */
-function useTextScale(
-  most: number,
-  resize: (style: CSSStyleDeclaration, scale: number) => void,
-) {
-  const element = useRef<HTMLDivElement>(null);
-  const store = useStoreApi();
-  useLayoutEffect(() => {
-    let last = 1;
-    const follow = () => {
-      const wanted = SMALLEST / store.getState().transform[2];
-      const scale = Math.min(most, Math.max(1, Math.ceil(wanted * 20) / 20));
-      const style = element.current?.style;
-      if (scale === last || !style) return;
-      last = scale;
-      resize(style, scale);
-    };
-    follow();
-    return store.subscribe(follow);
-  }, [store, most, resize]);
-  return element;
-}
 
 const resizeList = (style: CSSStyleDeclaration, scale: number) =>
   style.setProperty("--text-scale", `${scale}`);
@@ -331,15 +321,4 @@ const Kind = ({ kind, status }: { kind: string; status: StepState }) => (
       {outcomeOf(status)}
     </p>
   </>
-);
-
-const ProblemBadge = ({ label }: { label: string }) => (
-  <span
-    role="img"
-    title={label}
-    aria-label={label}
-    className="step-badge step-problem"
-  >
-    <TriangleAlertIcon />
-  </span>
 );

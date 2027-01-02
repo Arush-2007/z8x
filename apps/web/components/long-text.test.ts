@@ -4,8 +4,8 @@ import { expect, test } from "vitest";
 
 const web = resolve(import.meta.dirname, "..");
 
-/** Steps on the canvas show two lines of a name, and all of it on hover. */
-const canvas = join("editor", "canvas.css");
+/** Steps and boxes on the canvas show the start of a name, and all of it on hover. */
+const canvas = ["boxes.css", "canvas.css"].map((file) => join("editor", file));
 
 test("no page cuts text in a way of its own", () => {
   const files = globSync("**/*.{tsx,css}", {
@@ -18,5 +18,7 @@ test("no page cuts text in a way of its own", () => {
       readFileSync(join(web, file), "utf8"),
     ),
   );
-  expect(cutting, "use LongText of components/long-text.tsx").toEqual([canvas]);
+  expect(cutting.sort(), "use LongText of components/long-text.tsx").toEqual(
+    canvas,
+  );
 });

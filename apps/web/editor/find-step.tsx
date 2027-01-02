@@ -9,12 +9,14 @@ import type { StepNode } from "./lib/draft";
 import { findSteps } from "./lib/find-steps";
 import { kindOf } from "./lib/kind";
 import { shownName } from "./lib/shown-name";
+import { useValue } from "./lib/value";
 import { StepIcon } from "./step-icon";
 import { useEscape } from "./use-escape";
 
 /** Finds a step of this workflow by its name or by what it does. */
 export function FindStep({ onClose }: { onClose: () => void }) {
-  const { nodeOf } = useEditor();
+  const { nodeOf, session } = useEditor();
+  const boxes = useValue(session.history, ({ present }) => present.boxes);
   const { select } = useCanvasActions();
   const [search, setSearch] = useState("");
   const [marked, setMarked] = useState(0);
@@ -40,7 +42,9 @@ export function FindStep({ onClose }: { onClose: () => void }) {
   const found = findSteps(
     steps.map(({ id, data }) => {
       const node = nodeOf(data);
-      const kind = node ? kindOf(node, data.settings) : data.type;
+      const does = node ? kindOf(node, data.settings) : data.type;
+      const box = boxes?.find(({ steps }) => steps.includes(id));
+      const kind = box ? `${does} · ${box.name}` : does;
       return { id, data, name: shownName(data.name), kind };
     }),
     search,

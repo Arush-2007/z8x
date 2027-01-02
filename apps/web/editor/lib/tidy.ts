@@ -1,11 +1,14 @@
 import type { Edge } from "@xyflow/react";
+import type { WorkflowBox } from "@z8x/core/contracts";
 import { autoLayoutNodes, type Placed, type Room, snap } from "./auto-layout";
+import { firstStep, type Rect, rectOf, stepsIn } from "./boxes";
 import {
   CLOSE_PITCH,
   LIST_HEAD,
   LIST_PITCH,
   LIST_ROW,
   MIDDLE,
+  NODE_SIZE,
   SHAPE_TOP,
 } from "./canvas-metrics";
 import type { StepNode } from "./draft";
@@ -18,7 +21,21 @@ interface Options {
   /** The second line below the name of a step. */
   kindOf: (node: StepNode) => string;
   canvas: { width: number; height: number };
+  boxes?: WorkflowBox[];
 }
+
+/** A box stands among the other steps as one step that is larger. */
+interface Unit {
+  width: number;
+  height: number;
+  /** From the middle of a usual step to where lines come in. */
+  entry: number;
+}
+type Parts = Options & {
+  units?: Map<string, Unit>;
+  /** The same for the lines that go out of a box, by line. */
+  exits?: Map<string, number>;
+};
 
 /** A list, with the steps that stand level with its rows. */
 interface List {
@@ -39,8 +56,115 @@ const ROUNDS = 6;
  * run straight.
  */
 export function tidyNodes(
+  canvas: { nodes: StepNode[]; edges: Edge[] },
+  options: Options,
+): StepNode[] | null {
+  const { nodes, edges } = canvas;
+  const boxOf = new Map<string, Boxed>();
+  for (const box of options.boxes ?? []) {
+    const inside = stepsIn(box, nodes);
+    const ids = new Set(inside.map(({ id }) => id));
+    const lines = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+    // It has no shape to fill.
+    const alone = { ...options, canvas: { width: 0, height: 0 } };
+    const steps = tidyParts({ nodes: inside, edges: lines }, alone) ?? inside;
+    const first = firstStep(steps, edges);
+    if (!first) continue;
+    const boxed = {
+      id: `box ${box.id}`,
+      steps,
+      rect: rectOf(box, steps, edges),
+    };
+    // A folded box takes as much as a step, so that it stands on the grid too.
+    if (box.isFolded) {
+      boxed.rect = { ...boxed.rect, y: first.position.y, height: NODE_SIZE };
+    }
+    const entry = first.position.y - boxed.rect.y;
+    for (const id of ids) boxOf.set(id, { ...boxed, box, entry });
+  }
+  if (boxOf.size === 0) return tidyParts(canvas, options);
+
+  const units = new Map<string, Unit>();
+  const exits = new Map<string, number>();
+  const joined = edges.flatMap((edge) => {
+    const from = boxOf.get(edge.source);
+    const to = boxOf.get(edge.target);
+    if (from && from.id === to?.id) return [];
+    if (from) {
+      const source = from.steps.find(({ id }) => id === edge.source);
+      exits.set(
+        edge.id,
+        from.box.isFolded || !source
+          ? from.entry
+          : source.position.y - from.rect.y,
+      );
+    }
+    return [
+      {
+        ...edge,
+        source: from?.id ?? edge.source,
+        target: to?.id ?? edge.target,
+      },
+    ];
+  });
+  // The box takes the place of its first step in the order.
+  const parts = nodes.flatMap((node): StepNode[] => {
+    const boxed = boxOf.get(node.id);
+    if (!boxed) return [node];
+    if (units.has(boxed.id)) return [];
+    const { width, height, x, y } = boxed.rect;
+    units.set(boxed.id, { width, height, entry: boxed.entry });
+    const data = { ...node.data, name: "", rows: undefined };
+    return [{ id: boxed.id, type: "step", position: { x, y }, data }];
+  });
+  const placed = new Map(
+    (
+      tidyParts(
+        { nodes: parts, edges: joined },
+        {
+          ...options,
+          waysFrom: (node) =>
+            units.has(node.id) ? [] : options.waysFrom(node),
+          units,
+          exits,
+        },
+      ) ?? parts
+    ).map((node) => [node.id, node]),
+  );
+  const tidy = nodes.map((node) => {
+    const boxed = boxOf.get(node.id);
+    const step = boxed
+      ? boxed.steps.find(({ id }) => id === node.id)
+      : placed.get(node.id);
+    const to = boxed && placed.get(boxed.id)?.position;
+    if (!step) return node;
+    const position = to
+      ? {
+          x: Math.round(step.position.x + to.x - boxed.rect.x),
+          y: Math.round(step.position.y + to.y - boxed.rect.y),
+        }
+      : step.position;
+    const isSame =
+      step.data === node.data &&
+      position.x === node.position.x &&
+      position.y === node.position.y;
+    return isSame ? node : { ...node, data: step.data, position };
+  });
+  return tidy.some((node, index) => node !== nodes[index]) ? tidy : null;
+}
+
+interface Boxed {
+  id: string;
+  box: WorkflowBox;
+  /** As they are inside. */
+  steps: StepNode[];
+  rect: Rect;
+  entry: number;
+}
+
+function tidyParts(
   { nodes, edges }: { nodes: StepNode[]; edges: Edge[] },
-  { waysFrom, kindOf, canvas: { width, height } }: Options,
+  { waysFrom, kindOf, canvas: { width, height }, units, exits }: Parts,
 ): StepNode[] | null {
   const waysOf = new Map(nodes.map((node) => [node.id, waysFrom(node)]));
   const rankOf = ({ source, sourceHandle = null }: Edge) =>
@@ -59,6 +183,8 @@ export function tidyNodes(
   );
   const rooms = new Map(
     nodes.map((node) => {
+      const unit = units?.get(node.id);
+      if (unit) return [node.id, roomOfBox(unit)];
       const room = roomOf(
         node.data.name,
         kindOf(node),
@@ -80,7 +206,10 @@ export function tidyNodes(
         const downTo = (target: string) => {
           const from = places.get(id);
           const to = places.get(target);
-          return from && to && to.x > from.x ? to.y - from.y + TO_STEP : null;
+          const { entry = 0 } = units?.get(target) ?? {};
+          return from && to && to.x > from.x
+            ? to.y + entry - from.y + TO_STEP
+            : null;
         };
         return [id, rowsOf(targets, downTo, isLast)];
       }),
@@ -96,12 +225,13 @@ export function tidyNodes(
     return autoLayoutNodes(
       nodes.map(({ id, position, measured }) => {
         const ways = stretched.get(id);
+        const unit = units?.get(id);
         return {
           id,
           position,
           measured: ways
             ? { height: SHAPE_TOP * 2 + listHeight(ways) }
-            : measured,
+            : (unit ?? measured),
         };
       }),
       sorted.map((edge) => {
@@ -110,7 +240,10 @@ export function tidyNodes(
           source: edge.source,
           target: edge.target,
           // A fork is almost level.
-          offset: ways ? wayOffset(ways, Math.max(0, rankOf(edge))) : 0,
+          offset:
+            (ways ? wayOffset(ways, Math.max(0, rankOf(edge))) : 0) +
+            (exits?.get(edge.id) ?? 0) -
+            (units?.get(edge.target)?.entry ?? 0),
         };
       }),
       { aspectRatio: height > 0 ? width / height : undefined, rooms },
@@ -145,11 +278,10 @@ export function tidyNodes(
           rows.get(id)?.[at] ?? 0,
         ]),
       );
-    const isSame =
-      position === node.position &&
-      JSON.stringify(saved) === JSON.stringify(data.rows);
-    if (isSame) return node;
+    const isAsHigh = JSON.stringify(saved) === JSON.stringify(data.rows);
+    if (isAsHigh && position === node.position) return node;
     hasChanged = true;
+    if (isAsHigh) return { ...node, position };
     const { rows: _, ...step } = data;
     return { ...node, position, data: saved ? { ...step, rows: saved } : step };
   });
@@ -169,6 +301,14 @@ function targetsOf(list: string, ways: Way[], edges: Edge[]): string[][] {
     }),
   );
 }
+
+/** Lines need some space to turn beside a box. */
+const BESIDE_BOX = 24;
+const roomOfBox = ({ width }: Unit): Room => ({
+  left: MIDDLE + BESIDE_BOX,
+  right: width - MIDDLE + BESIDE_BOX,
+  pitch: CLOSE_PITCH,
+});
 
 /** Its name stays in one line if it is short, so the next step can be closer. */
 function roomBesideList(name: string, { left, right }: Room): Room {

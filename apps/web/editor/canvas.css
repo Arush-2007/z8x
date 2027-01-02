@@ -452,7 +452,11 @@
   display: block;
 }
 [data-run] .step-kind,
-[data-far] .step-text :is(.step-kind, .step-outcome) {
+[data-far] .step-text :is(.step-kind, .step-outcome),
+/* Its name needs the room. */
+  [data-far]
+  .step-head-row
+  .step-icon {
   display: none;
 }
 
@@ -528,6 +532,40 @@
 .step[data-shape="list"] .step-badge:not(.step-start) {
   top: 2px;
   left: 152px;
+}
+.step-fold {
+  position: absolute;
+  top: 52px;
+  left: 54px;
+  z-index: 1;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1.5px solid var(--step-edge);
+  border-radius: 50%;
+  background: var(--menu);
+  color: var(--strong);
+}
+.step-fold::after {
+  position: absolute;
+  inset: -5px;
+  content: "";
+}
+.step-fold svg {
+  width: 14px;
+  height: 14px;
+}
+.step-fold:hover {
+  border-color: var(--link);
+  background: var(--hovered);
+}
+/* In the head of a list. */
+.step[data-shape="list"] .step-fold {
+  top: 43px;
+  left: 138px;
+  border: 0;
+  background: none;
 }
 .step-start {
   top: 7px;

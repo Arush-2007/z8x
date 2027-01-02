@@ -1,8 +1,10 @@
 "use client";
 
+import type { WorkflowBox } from "@z8x/core/contracts";
 import type { NodeDescription } from "@z8x/core/node-format";
 import { createContext, type ReactNode, useContext } from "react";
 import type { RunView } from "../runs/run-view";
+import type { Line, MovedEnds, Placed } from "./lib/boxes";
 import type { StepData } from "./lib/draft";
 import type { From } from "./lib/place-step";
 import type { Branch } from "./lib/shown-check";
@@ -51,6 +53,8 @@ export interface EditorContextValue {
   hoveredStep: Value<string | null>;
   /** Whether a line shows its buttons. Those of a step would cover them. */
   isLineOpen: Value<boolean>;
+  /** What folded boxes change. Null while the workflow has no boxes. */
+  boxView: Value<BoxView | null>;
   /** Whether dragging on free space selects steps or moves the canvas. */
   tool: Value<"select" | "move">;
   /** Start downloading, when the pointer or the focus comes near. */
@@ -58,6 +62,28 @@ export interface EditorContextValue {
   preloadFindStep(): void;
   preloadInsertMenu(): void;
   preloadStepPanel(): void;
+}
+
+/** How the canvas looks with its boxes. Only the code of the boxes makes one. */
+export interface BoxView {
+  /** As they are shown. */
+  boxes: WorkflowBox[];
+  /** The lines that do not begin and end at their steps. */
+  lines: Record<string, MovedEnds>;
+  /** Every folded box stands for its steps. */
+  seen<Step extends Placed, Joined extends Line>(canvas: {
+    nodes: Step[];
+    edges: Joined[];
+  }): { nodes: Step[]; edges: Joined[] };
+  /** Brings everything that is seen into view. */
+  fit(): void;
+  /** Opens the folded box that this step is in. */
+  open(step: string): void;
+  /** False if it asks the person first, and then deletes them itself. */
+  mayDelete(canvas: {
+    nodes: { id: string }[];
+    edges: { id: string }[];
+  }): boolean;
 }
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

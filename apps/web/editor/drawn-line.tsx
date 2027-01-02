@@ -1,8 +1,9 @@
 "use client";
 
-import type { ConnectionLineComponentProps } from "@xyflow/react";
+import { type ConnectionLineComponentProps, useStoreApi } from "@xyflow/react";
 import { CheckIcon, XIcon } from "lucide-react";
-import { useConnectionRule } from "./connection-rule";
+import { reasonAgainst } from "./connection-rule";
+import { useEditor } from "./editor-context";
 import type { StepNode } from "./lib/draft";
 import { routeOf } from "./lib/route";
 
@@ -17,7 +18,8 @@ export function DrawnLine({
   toNode,
   connectionStatus,
 }: ConnectionLineComponentProps<StepNode>) {
-  const whyNot = useConnectionRule();
+  const editor = useEditor();
+  const store = useStoreApi<StepNode>();
   const isBackwards = fromHandle.type === "target";
   const [from, to] = [
     { x: fromX, y: fromY },
@@ -30,10 +32,12 @@ export function DrawnLine({
   });
   const reason =
     connectionStatus === "invalid" && toNode
-      ? whyNot(
+      ? reasonAgainst(
           isBackwards
             ? { source: toNode.id, target: fromNode.id }
             : { source: fromNode.id, target: toNode.id },
+          editor,
+          store.getState(),
         )
       : null;
   const text = connectionStatus === "valid" ? "Release to connect" : reason;

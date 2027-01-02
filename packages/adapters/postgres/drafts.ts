@@ -224,7 +224,8 @@ async function lastTestedVersion(
         AND workspace_id = ${workspaceId}::uuid AND is_private
       ORDER BY number DESC LIMIT 1
     ) last
-    WHERE last.document - 'layout' = ${jsonFor(document)}::jsonb - 'layout'`;
+    WHERE last.document - 'layout' - 'boxes'
+      = ${jsonFor(document)}::jsonb - 'layout' - 'boxes'`;
   return found ?? null;
 }
 

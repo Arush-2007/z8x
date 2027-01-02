@@ -7,12 +7,12 @@ const { sql } = Prisma;
 
 /**
  * Whether publishing the draft of a workflow `w` would change anything. Moving steps
- * on the canvas does not. True while nothing is published.
+ * on the canvas and putting them in boxes does not. True while nothing is published.
  */
 export const hasChanges = sql`NOT EXISTS (
   SELECT 1 FROM workflow_versions v
   WHERE v.id = w.active_version_id AND v.workspace_id = w.workspace_id
-    AND v.document - 'usedBy' - 'layout' = w.draft - 'layout')`;
+    AND v.document - 'usedBy' - 'layout' - 'boxes' = w.draft - 'layout' - 'boxes')`;
 
 /** When the latest run of a workflow `w` began, also one that is deleted by now. */
 export const lastRunAt = sql`(SELECT max(l.created_at) FROM run_lines l

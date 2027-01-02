@@ -44,8 +44,21 @@ const layout = z.record(
     y: z.number(),
     /** How far down each way out of a list is, by branch. Without it, close together. */
     rows: z.record(z.string(), z.number()).optional(),
+    /** A list that is drawn as small as any other step. */
+    isFolded: z.boolean().optional(),
   }),
 );
+
+/** Steps that a person has put together on the canvas. The engine never reads it. */
+const box = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(60),
+  colour: z.enum(["teal", "purple", "blue", "amber", "rose", "slate"]),
+  /** Missing until somebody folds or opens a box of the workflow. */
+  isFolded: z.boolean().optional(),
+  /** A step is in one box at most. Its place is in the layout, as always. */
+  steps: z.array(stepId),
+});
 
 /**
  * The value that tells the runs apart: a field of what a step gives, such as an
@@ -64,6 +77,7 @@ export const workflowDraft = z
     steps: z.array(workflowStep),
     lines: z.array(workflowLine),
     runName: runName.optional(),
+    boxes: z.array(box).optional(),
     /** Missing in older drafts, and for steps that nobody has placed yet. */
     layout: layout.optional(),
   })
@@ -100,5 +114,6 @@ export const publishedWorkflow = workflowDraft.safeExtend({
 });
 
 export type WorkflowDraft = z.infer<typeof workflowDraft>;
+export type WorkflowBox = z.infer<typeof box>;
 export type WorkflowStep = z.infer<typeof workflowStep>;
 export type PublishedWorkflow = z.infer<typeof publishedWorkflow>;

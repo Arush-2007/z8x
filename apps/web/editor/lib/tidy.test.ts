@@ -1,5 +1,7 @@
 import type { Edge } from "@xyflow/react";
+import type { WorkflowBox } from "@z8x/core/contracts";
 import { describe, expect, it } from "vitest";
+import { type Rect, rectOf, stepsIn } from "./boxes";
 import { lineOf, type StepNode } from "./draft";
 import { tidyNodes } from "./tidy";
 import { listHeight, wayOffset, waysOf } from "./ways";
@@ -31,7 +33,7 @@ const waysFrom = ({ data }: StepNode) =>
   waysOf(
     [...data.type].map((id) => ({ id, name: id })),
     [],
-    data.rows,
+    data,
   );
 const tidy = (canvas: { nodes: StepNode[]; edges: Edge[] }) => {
   const nodes = tidyNodes(canvas, {
@@ -132,4 +134,73 @@ it("does not stretch a step that is no list, and forgets rows it had as one", ()
   const was = { ...fork, data: { ...fork.data, rows: { a: 100, b: 300 } } };
   const { find } = tidy({ ...canvas, nodes: [was, ...others] });
   expect(find("fork").data).toEqual(fork.data);
+});
+
+describe("boxes", () => {
+  const canvas = canvasOf(
+    { start: "", list: "abc", a1: "yn", a2: "", a3: "", b1: "", b2: "", c: "" },
+    [
+      "start > list",
+      "list:a > a1",
+      "a1:y > a2",
+      "a1:n > a3",
+      "list:b > b1",
+      "b1 > b2",
+      "b2 > c",
+    ],
+  );
+  const boxOf = (id: string, isFolded: boolean, steps: string[]) =>
+    ({ id, name: id, colour: "teal", isFolded, steps }) satisfies WorkflowBox;
+  const place = (isFolded: boolean) => {
+    const boxes = [
+      boxOf("A", isFolded, ["a1", "a2", "a3"]),
+      boxOf("B", isFolded, ["b1", "b2"]),
+    ];
+    const options = {
+      waysFrom,
+      kindOf: () => "Code",
+      canvas: { width: 1300, height: 700 },
+      boxes,
+    };
+    const nodes = tidyNodes(canvas, options) ?? canvas.nodes;
+    const rects = boxes.map((box) =>
+      rectOf(box, stepsIn(box, nodes), canvas.edges),
+    );
+    return { nodes, rects, again: tidyNodes({ ...canvas, nodes }, options) };
+  };
+  const overlap = (a: Rect, b: Rect) =>
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height;
+
+  for (const isFolded of [false, true]) {
+    it(`stand apart from everything else while ${isFolded ? "folded" : "open"}`, () => {
+      const { nodes, rects, again } = place(isFolded);
+      const [a, b] = rects;
+      if (!a || !b) throw new Error("A box is missing");
+      expect(overlap(a, b)).toBe(false);
+      for (const { id, position } of nodes) {
+        if (!["start", "list", "c"].includes(id)) continue;
+        const step = { ...position, width: 80, height: 130 };
+        expect([id, rects.some((rect) => overlap(rect, step))]).toEqual([
+          id,
+          false,
+        ]);
+      }
+      // A tidy canvas stays as it is.
+      expect(again).toBeNull();
+    });
+  }
+
+  it("have their first step level with the way that leads to them", () => {
+    const { nodes } = place(false);
+    const y = (id: string) =>
+      nodes.find((node) => node.id === id)?.position.y ?? Number.NaN;
+    const list = nodes.find(({ id }) => id === "list");
+    if (!list) throw new Error("The list is missing");
+    const ways = waysFrom(list);
+    expect(y("a1") - y("list") - wayOffset(ways, 0)).toBe(0);
+    expect(y("b1") - y("list") - wayOffset(ways, 1)).toBe(0);
+  });
 });

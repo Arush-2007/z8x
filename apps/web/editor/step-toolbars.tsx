@@ -1,10 +1,17 @@
 "use client";
 
 import { NodeToolbar, useReactFlow, useStore } from "@xyflow/react";
-import { CopyIcon, EllipsisIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import {
+  CopyIcon,
+  EllipsisIcon,
+  GroupIcon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useCanvasActions } from "./canvas-actions";
 import { useEditor } from "./editor-context";
 import type { useHoveredStep } from "./hovered-step";
+import { foldedBoxOf } from "./lib/boxes";
 import { useValue } from "./lib/value";
 
 /**
@@ -17,7 +24,8 @@ export function StepToolbars({
 }: {
   hover: ReturnType<typeof useHoveredStep>;
 }) {
-  const { hoveredStep, isLineOpen } = useEditor();
+  const { hoveredStep, isLineOpen, boxView } = useEditor();
+  const boxes = useValue(boxView, (view) => view?.boxes);
   const hovered = useValue(hoveredStep);
   const isCovering = useValue(isLineOpen);
   // As a text, so that it stays the same while nothing changes.
@@ -29,10 +37,12 @@ export function StepToolbars({
   // While steps are moved, it would only be in the way.
   if (selected === null || isCovering) return null;
   const ids = selected === "" ? [] : selected.split("\n");
+  // A folded box shows by itself what can be done with it.
+  const isSeen = ids.some((id) => !foldedBoxOf(boxes, id));
   return (
     <>
-      {ids.length === 1 && ids[0] && <OneStep id={ids[0]} />}
-      {ids.length > 1 && <SeveralSteps ids={ids} />}
+      {isSeen && ids.length === 1 && ids[0] && <OneStep id={ids[0]} />}
+      {isSeen && ids.length > 1 && <SeveralSteps ids={ids} />}
       {hovered && !ids.includes(hovered) && (
         <NodeToolbar nodeId={hovered} isVisible offset={2}>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: it only keeps its buttons open */}
@@ -102,11 +112,21 @@ function OneStep({ id }: { id: string }) {
 }
 
 function SeveralSteps({ ids }: { ids: string[] }) {
+  const { group } = useCanvasActions();
   return (
     <NodeToolbar nodeId={ids} isVisible offset={20}>
       <div className="floating-bar step-toolbar is-wide">
         <span className="bar-count">{ids.length} selected</span>
         <span className="bar-rule" />
+        <button
+          type="button"
+          className="bar-button has-text"
+          title="Put them in a box (Ctrl+G)"
+          onClick={group}
+        >
+          <GroupIcon />
+          Group
+        </button>
         <CopyAndDelete ids={ids} withTexts />
       </div>
     </NodeToolbar>

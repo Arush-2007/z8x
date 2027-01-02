@@ -129,8 +129,30 @@ export class EditorSession {
     this.pause.set({ ...this.pause.get(), planEnd });
   }
 
+  /** The boxes as they are after the next change. */
+  private nextBoxes: WorkflowDraft["boxes"] | null = null;
+
+  /** What a draft has besides the canvas. */
+  get others(): Pick<WorkflowDraft, "inputs" | "runName" | "boxes"> {
+    const { draft, nextBoxes } = this;
+    return nextBoxes ? { ...draft, boxes: nextBoxes } : draft;
+  }
+
+  /** Puts a new step in a box. Call it before the canvas shows the step. */
+  joinBox(step: string, boxId: string): void {
+    this.nextBoxes = this.draft.boxes?.map((box) =>
+      box.id === boxId ? { ...box, steps: [...box.steps, step] } : box,
+    );
+  }
+
+  changeBoxes(boxes: WorkflowDraft["boxes"]): void {
+    this.readCanvas();
+    this.commit({ ...this.draft, boxes: boxes?.length ? boxes : undefined });
+  }
+
   /** Records what the canvas shows now, and saves it a moment later. */
   commit(draft: WorkflowDraft): void {
+    this.nextBoxes = null;
     this.show(history.commit(this.history.get(), draft));
   }
 

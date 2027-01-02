@@ -6,8 +6,9 @@ import { useMemo } from "react";
 import { toast } from "../components/toast";
 import { ONE_MANUAL_TRIGGER, useCanvasActions } from "./canvas-actions";
 import { type Gap, useEditor } from "./editor-context";
+import { foldedBoxOf, sharedBox, throughBoxes } from "./lib/boxes";
 import { NODE_SIZE, ROW_PITCH } from "./lib/canvas-metrics";
-import type { StepData, StepNode } from "./lib/draft";
+import { lineOf, type StepData, type StepNode } from "./lib/draft";
 import {
   addAfter,
   type Canvas,
@@ -16,6 +17,7 @@ import {
 } from "./lib/place-step";
 import { shownName } from "./lib/shown-name";
 import { shapeOf, wayOffset } from "./lib/ways";
+import { useOfferUndo } from "./use-offer-undo";
 
 /** What a person picked from a list of steps. */
 export interface NewStep {
@@ -29,10 +31,11 @@ export interface NewStep {
  * it with them.
  */
 export function useNewSteps() {
-  const { session, newest, newStepBranchesOf } = useEditor();
+  const { session, newest, newStepBranchesOf, boxView } = useEditor();
   const { getNode, setCenter, screenToFlowPosition } = useReactFlow<StepNode>();
   const store = useStoreApi<StepNode>();
-  const { shown, show, undo, waysFrom, hasManualTrigger } = useCanvasActions();
+  const { shown, show, waysFrom, hasManualTrigger } = useCanvasActions();
+  const offerUndo = useOfferUndo();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React Flow's functions do the same in every render
   return useMemo(() => {
@@ -58,6 +61,27 @@ export function useNewSteps() {
         },
       };
     };
+    /** Adds a step where a person sees room for it, folded boxes included. */
+    const through = (
+      ends: { source?: string; target?: string },
+      add: (seen: Canvas, seenAs: (id: string) => string) => Canvas,
+    ): Canvas => {
+      const boxes = boxView.get()?.boxes ?? [];
+      const seenAs = (id: string) => foldedBoxOf(boxes, id)?.id ?? id;
+      return throughBoxes(
+        shown(),
+        boxes,
+        ends,
+        (seen) => add(seen, seenAs),
+        ({ source, sourceHandle = null, target }) =>
+          lineOf(source, sourceHandle, target),
+      );
+    };
+    /** A step between two of an open box, or after one of them, belongs to it. */
+    const join = ({ id }: StepNode, source: string, target?: string) => {
+      const box = sharedBox(boxView.get()?.boxes, source, target);
+      if (box) session.joinBox(id, box.id);
+    };
     /** Shows a new step, and offers to take it back, because others may move. */
     const added = (
       canvas: Canvas,
@@ -73,19 +97,7 @@ export function useNewSteps() {
       const node = canvas.nodes.find((node) => node.id === id);
       // Somebody who drops a step sees it.
       if (node && !isDropped) bringIntoView(node);
-      session.readCanvas();
-      const { draft } = session;
-      toast.success(`${shownName(data.name)} added`, {
-        id: "step-added",
-        action: {
-          label: "Undo",
-          onClick: () => {
-            if (session.draft === draft) undo();
-            else
-              toast.info("You have changed more since then. Use Undo below.");
-          },
-        },
-      });
+      offerUndo(`${shownName(data.name)} added`);
     };
     /** Moves the canvas only if the step would be outside, or below the bar. */
     const bringIntoView = ({ position }: StepNode) => {
@@ -120,7 +132,12 @@ export function useNewSteps() {
         if (!node) return;
         if ("lineId" in gap) {
           const wayOn = newStepBranchesOf(node.data)[0]?.id ?? null;
-          added(insertInLine(shown(), gap.lineId, node, wayOn), node);
+          const line = shown().edges.find(({ id }) => id === gap.lineId);
+          const canvas = through({ ...line }, (seen) =>
+            insertInLine(seen, gap.lineId, node, wayOn),
+          );
+          if (line) join(node, line.source, line.target);
+          added(canvas, node);
           return;
         }
         const { id, branch } = gap.from;
@@ -134,7 +151,16 @@ export function useNewSteps() {
         // In a fork, the other way may go straight on.
         const offset =
           shapeOf(ways) === "fork" ? index * ROW_PITCH : wayOffset(ways, index);
-        added(addAfter(shown(), { id, branch, offset }, node), node);
+        const canvas = through({ source: id }, (seen, seenAs) =>
+          addAfter(
+            seen,
+            // Out of a folded box, every way leads straight on.
+            { id: seenAs(id), branch, offset: seenAs(id) === id ? offset : 0 },
+            node,
+          ),
+        );
+        join(node, id);
+        added(canvas, node);
       },
 
       /**
@@ -167,5 +193,5 @@ export function useNewSteps() {
         added({ nodes: [...nodes, placed], edges }, placed, { isDropped });
       },
     };
-  }, [session, newest, newStepBranchesOf, store, shown, show, undo, waysFrom]);
+  }, [session, newest, newStepBranchesOf, store, shown, show, waysFrom]);
 }

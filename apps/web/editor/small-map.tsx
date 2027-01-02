@@ -2,7 +2,8 @@
 
 import { useReactFlow, useStoreApi } from "@xyflow/react";
 import { MapIcon, XIcon } from "lucide-react";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEditor } from "./editor-context";
 import { NODE_LABEL_MAX_WIDTH, NODE_SIZE } from "./lib/canvas-metrics";
 import { type Corner, freeCorner } from "./lib/free-corner";
 import { type MapView, mapOf } from "./lib/map-view";
@@ -77,6 +78,28 @@ export function SmallMap() {
   );
 }
 
+/** The canvas as a person sees it, where a folded box stands for its steps. */
+function useSeen() {
+  const store = useStoreApi();
+  const { boxView } = useEditor();
+  return useMemo(
+    () => ({
+      store,
+      seen: () => {
+        const canvas = store.getState();
+        return { ...canvas, ...boxView.get()?.seen(canvas) };
+      },
+      watch: (look: () => void) => {
+        const stops = [store.subscribe(look), boxView.subscribe(look)];
+        return () => {
+          for (const stop of stops) stop();
+        };
+      },
+    }),
+    [store, boxView],
+  );
+}
+
 /** The size of the drawing itself. */
 const DRAWING = { width: 135, height: 74 };
 
@@ -85,7 +108,7 @@ const DRAWING = { width: 135, height: 74 };
  * follows every move of the canvas and of its steps.
  */
 function Drawing() {
-  const store = useStoreApi();
+  const { store, seen, watch } = useSeen();
   const { setCenter } = useReactFlow();
   const steps = useRef<SVGPathElement>(null);
   const lines = useRef<SVGPathElement>(null);
@@ -97,7 +120,7 @@ function Drawing() {
     let frame = 0;
     const draw = () => {
       frame = 0;
-      const now = mapOf(store.getState(), DRAWING);
+      const now = mapOf(seen(), DRAWING);
       view.current = now;
       steps.current?.setAttribute("d", now.steps);
       lines.current?.setAttribute("d", now.lines);
@@ -107,12 +130,12 @@ function Drawing() {
       frame ||= requestAnimationFrame(draw);
     };
     draw();
-    const stop = store.subscribe(drawSoon);
+    const stop = watch(drawSoon);
     return () => {
       stop();
       cancelAnimationFrame(frame);
     };
-  }, [store]);
+  }, [seen, watch]);
 
   const goTo = (x: number, y: number) =>
     void setCenter(x, y, { zoom: store.getState().transform[2] });
@@ -156,13 +179,13 @@ function Drawing() {
 
 /** Looks again a moment after the canvas or a step has moved, not on the way. */
 function useFreeCorner(): Corner | "narrow" | null {
-  const store = useStoreApi();
+  const { seen, watch } = useSeen();
   const [corner, setCorner] = useState<Corner | "narrow" | null>("narrow");
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       timer = undefined;
-      const { nodes, transform, width, height } = store.getState();
+      const { nodes, transform, width, height } = seen();
       if (width === 0) return;
       if (width < NARROWEST) return setCorner("narrow");
       const [x, y, zoom] = transform;
@@ -185,11 +208,11 @@ function useFreeCorner(): Corner | "narrow" | null {
       timer = setTimeout(look, SETTLED_AFTER);
     };
     look();
-    const stop = store.subscribe(lookSoon);
+    const stop = watch(lookSoon);
     return () => {
       stop();
       clearTimeout(timer);
     };
-  }, [store]);
+  }, [seen, watch]);
   return corner;
 }

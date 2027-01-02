@@ -7,13 +7,13 @@ import { toast } from "../components/toast";
 import { useEditor } from "./editor-context";
 import { NODE_SIZE } from "./lib/canvas-metrics";
 import { fromDraft, type StepData, type StepNode } from "./lib/draft";
-import { kindOf } from "./lib/kind";
 import type { Canvas } from "./lib/place-step";
 import { type Way, waysOf } from "./lib/ways";
 
 /** The code is downloaded when the pointer comes to the canvas. */
-export const loadTidy = () => import("./lib/tidy");
-export const loadCopySteps = () => import("./lib/copy-steps");
+export const loadTidy = () => import("./tidy-steps");
+export const loadBoxes = () => import("./boxes");
+export const loadPasteSteps = () => import("./paste-steps");
 
 export const ONE_MANUAL_TRIGGER =
   "Only one manual trigger is allowed per workflow";
@@ -28,6 +28,9 @@ export const FIT_VIEW = {
   padding: { top: "70px", bottom: "150px", left: "8%", right: "8%" },
 } as const;
 
+/** How a workflow is framed when it is opened: never larger than it is. */
+export const OPENING_VIEW = { ...FIT_VIEW, maxZoom: 1 } as const;
+
 /** Whether a dialog covers the canvas, so that keys are not meant for it. */
 export const hasOpenDialog = () =>
   document.querySelector(
@@ -36,7 +39,8 @@ export const hasOpenDialog = () =>
 
 /** The changes to the canvas that do not come from the pointer. */
 export function useCanvasActions() {
-  const { session, nodeOf, newest, newStepBranchesOf } = useEditor();
+  const editor = useEditor();
+  const { session, nodeOf, newStepBranchesOf, boxView } = editor;
   const { setNodes, setEdges, fitView, getNode, getZoom, setCenter } =
     useReactFlow<StepNode>();
   const store = useStoreApi<StepNode>();
@@ -78,6 +82,12 @@ export function useCanvasActions() {
       });
     };
     let isNudging = false;
+    /** Brings the whole workflow into view. */
+    const fit = () => {
+      const view = boxView.get();
+      if (view) view.fit();
+      else void fitView({ ...FIT_VIEW, duration: 300 });
+    };
 
     const branchesOf = ({ id, data }: StepNode) =>
       session.check.get().branches[id] ?? newStepBranchesOf(data);
@@ -87,7 +97,7 @@ export function useCanvasActions() {
         shown().edges.flatMap(({ source, sourceHandle }) =>
           source === node.id ? [sourceHandle] : [],
         ),
-        node.data.rows,
+        node.data,
       );
     /** The selected steps as a text, or "". The lines are sorted out later. */
     const copied = () => {
@@ -103,21 +113,11 @@ export function useCanvasActions() {
       text: string,
       pointer: { x: number; y: number } | null,
     ) => {
-      const loaded = text && (await loadCopySteps().catch(tellNotLoaded));
-      if (!loaded) return;
-      const { next, isSecondManual } = loaded.paste(text, pointer, shown(), {
-        nodeOf,
-        usedNames: session.usedNames,
-      });
-      if (isSecondManual) {
-        toast.error(ONE_MANUAL_TRIGGER, { id: "manual-trigger" });
-      }
-      if (!next) return;
-      session.setBranches(next.branches);
-      show(next);
+      const loaded = text && (await loadPasteSteps().catch(tellNotLoaded));
+      if (loaded) loaded.pasteSteps(editor, actions, text, pointer);
     };
 
-    return {
+    const actions = {
       undo: () => step("undo"),
       redo: () => step("redo"),
 
@@ -168,11 +168,19 @@ export function useCanvasActions() {
       },
 
       selectOnly,
+      fit,
+      /** Puts the selected steps in a box. */
+      group: () =>
+        loadBoxes().then(
+          ({ groupSteps }) => groupSteps(editor, actions),
+          tellNotLoaded,
+        ),
 
       /** Selects one step and brings it to the middle. */
       select(id: string) {
         const node = getNode(id);
         if (!node) return;
+        boxView.get()?.open(id);
         selectOnly((other) => other.id === id);
         const { width = NODE_SIZE, height = NODE_SIZE } = node.measured ?? {};
         void setCenter(
@@ -183,24 +191,14 @@ export function useCanvasActions() {
       },
 
       /** Puts every step in its tidy place, in the shape of the canvas. */
-      async tidy(canvas: Element | null) {
-        const { tidyNodes } = await loadTidy();
-        const { width = 0, height = 0 } = canvas?.getBoundingClientRect() ?? {};
-        const next = tidyNodes(shown(), {
-          waysFrom,
-          kindOf: ({ data }) => {
-            const node = nodeOf(data);
-            return node ? kindOf(node, data.settings) : data.type;
-          },
-          canvas: { width, height },
-        });
-        if (!next) {
-          toast.info("Layout is already tidy");
-          return;
-        }
-        setNodes(next);
-        void fitView({ ...FIT_VIEW, duration: 300 });
-      },
+      tidy: (canvas: Element | null) =>
+        loadTidy().then(
+          ({ tidySteps }) => tidySteps(editor, actions, canvas),
+          tellNotLoaded,
+        ),
     };
-  }, [session, nodeOf, newest, newStepBranchesOf, store]);
+    return actions;
+  }, [editor, store]);
 }
+
+export type CanvasActions = ReturnType<typeof useCanvasActions>;

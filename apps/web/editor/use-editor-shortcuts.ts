@@ -2,7 +2,7 @@
 
 import { useReactFlow } from "@xyflow/react";
 import { useEffect } from "react";
-import { FIT_VIEW, hasOpenDialog, useCanvasActions } from "./canvas-actions";
+import { hasOpenDialog, useCanvasActions } from "./canvas-actions";
 import { useEditor } from "./editor-context";
 import { shouldSuppressShortcut } from "./lib/node-shortcuts";
 
@@ -20,8 +20,7 @@ const ARROWS: Record<string, [x: number, y: number]> = {
 export function useEditorShortcuts() {
   const { session, isFindOpen, openStep } = useEditor();
   const actions = useCanvasActions();
-  const { zoomIn, zoomOut, zoomTo, fitView, screenToFlowPosition } =
-    useReactFlow();
+  const { zoomIn, zoomOut, zoomTo, screenToFlowPosition } = useReactFlow();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React Flow's functions do the same in every render
   useEffect(() => {
@@ -43,6 +42,7 @@ export function useEditorShortcuts() {
         z: isShift ? actions.redo : actions.undo,
         y: actions.redo,
         d: actions.duplicate,
+        g: actions.group,
         a: () => actions.selectOnly(() => true),
         f: () => isFindOpen.set(true),
       })[key];
@@ -66,7 +66,7 @@ export function useEditorShortcuts() {
         "+": () => void zoomIn(),
         "=": () => void zoomIn(),
         "-": () => void zoomOut(),
-        0: () => void fitView({ ...FIT_VIEW, ...view }),
+        0: actions.fit,
         1: () => void zoomTo(1, view),
         enter: step ? () => openStep.set(step) : undefined,
         " ":

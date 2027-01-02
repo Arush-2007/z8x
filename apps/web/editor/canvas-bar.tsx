@@ -12,8 +12,7 @@ import {
   Undo2Icon,
 } from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
-import { tellNotLoaded } from "../components/later";
-import { FIT_VIEW, useCanvasActions } from "./canvas-actions";
+import { useCanvasActions } from "./canvas-actions";
 import { useEditor } from "./editor-context";
 import { useValue } from "./lib/value";
 
@@ -24,8 +23,8 @@ export function CanvasBar({
   canvas: RefObject<HTMLDivElement | null>;
 }) {
   const { session, tool, isPickerOpen, preloadPicker } = useEditor();
-  const { undo, redo, tidy } = useCanvasActions();
-  const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
+  const { undo, redo, tidy, fit } = useCanvasActions();
+  const { zoomIn, zoomOut, zoomTo } = useReactFlow();
   const chosen = useValue(tool);
   const isOpen = useValue(isPickerOpen);
   const canUndo = useValue(session.history, ({ past }) => past.length > 0);
@@ -75,17 +74,11 @@ export function CanvasBar({
       >
         <PlusIcon />
       </BarButton>
-      <BarButton
-        name="Show the whole workflow"
-        onClick={() => void fitView({ ...FIT_VIEW, duration: 300 })}
-      >
+      <BarButton name="Show the whole workflow" onClick={fit}>
         <MaximizeIcon />
       </BarButton>
       <span className="bar-rule not-small" />
-      <BarButton
-        name="Tidy workflow"
-        onClick={() => tidy(canvas.current).catch(tellNotLoaded)}
-      >
+      <BarButton name="Tidy workflow" onClick={() => void tidy(canvas.current)}>
         <SparklesIcon />
       </BarButton>
       <button

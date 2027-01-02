@@ -18,6 +18,8 @@ export interface Way {
   colour: 1 | 2 | null;
   /** In a list: how far below its top the line leaves. */
   down: number;
+  /** All ways of a folded list leave at the same place. */
+  isFolded?: boolean;
 }
 
 /** How far down each way out of a list is, by its id, if the list is stretched. */
@@ -36,7 +38,7 @@ const MOST_COLOURED = 3;
 export function waysOf(
   branches: Branch[],
   drawn: Iterable<string | null | undefined> = [],
-  rows: Rows = {},
+  { rows = {}, isFolded }: { rows?: Rows; isFolded?: boolean } = {},
 ): Way[] {
   const known = new Set(branches.map(({ id }) => id));
   const gone = [...new Set(drawn)].filter((id) => id && !known.has(id));
@@ -56,6 +58,7 @@ export function waysOf(
           ? 1
           : 2
         : null,
+    ...(isFolded && all.length > 2 && { isFolded }),
   }));
 }
 
@@ -77,10 +80,17 @@ export function listHeight(ways: Way[]): number {
 
 /** How a step is drawn. It depends only on how many ways out it has. */
 export const shapeOf = (ways: Way[]): "tab" | "fork" | "list" =>
-  ways.length > 2 ? "list" : ways.length === 2 ? "fork" : "tab";
+  ways[0]?.isFolded
+    ? "tab"
+    : ways.length > 2
+      ? "list"
+      : ways.length === 2
+        ? "fork"
+        : "tab";
 
 /** How far below the middle of the step a way out is. */
 export function wayOffset(ways: Way[], index: number): number {
+  if (ways[0]?.isFolded) return 0;
   if (ways.length > 2) return SHAPE_TOP + (ways[index]?.down ?? 0) - MIDDLE;
   if (ways.length === 2) return index === 0 ? -FORK : FORK;
   return 0;

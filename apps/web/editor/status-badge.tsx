@@ -1,4 +1,10 @@
-import { CheckIcon, ClockIcon, SkipForwardIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ClockIcon,
+  SkipForwardIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import type { StepState } from "./step-states";
 
@@ -37,5 +43,17 @@ export function StatusBadge({ status }: { status: StepState }) {
 export const SelectedBadge = () => (
   <span aria-hidden className="step-badge step-selected">
     <CheckIcon />
+  </span>
+);
+
+/** What is missing before it can be published. */
+export const ProblemBadge = ({ label }: { label: string }) => (
+  <span
+    role="img"
+    title={label}
+    aria-label={label}
+    className="step-badge step-problem"
+  >
+    <TriangleAlertIcon />
   </span>
 );
