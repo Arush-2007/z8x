@@ -3,16 +3,14 @@
 import { useStore } from "@xyflow/react";
 import { XIcon } from "lucide-react";
 import { type RefObject, useState } from "react";
-import {
-  type NewStep,
-  ONE_MANUAL_TRIGGER,
-  useCanvasActions,
-} from "./canvas-actions";
+import { ONE_MANUAL_TRIGGER, useCanvasActions } from "./canvas-actions";
+import { useDroppedStep } from "./dropped-step";
 import { useEditor } from "./editor-context";
 import type { StepNode } from "./lib/draft";
 import { shownName } from "./lib/shown-name";
 import { StepList } from "./step-list";
 import { useEscape } from "./use-escape";
+import { type NewStep, useNewSteps } from "./use-new-steps";
 
 /** Every step there is, over the canvas. One can also be dragged out of it. */
 export function AddStep({
@@ -23,8 +21,9 @@ export function AddStep({
   onClose: () => void;
 }) {
   const { nodeOf, newest } = useEditor();
-  const { addAt, addAlone, hasManualTrigger, waysFrom, lineAfter } =
-    useCanvasActions();
+  const { hasManualTrigger, waysFrom } = useCanvasActions();
+  const { addAt, addAlone, lineAfter } = useNewSteps();
+  useDroppedStep(canvas);
   const after = useStore(({ nodes }) => {
     const selected = nodes.filter((node) => node.selected);
     return selected.length === 1 ? (selected[0] as StepNode) : null;

@@ -10,11 +10,11 @@ import {
   useRef,
   useState,
 } from "react";
-import type { NewStep } from "./canvas-actions";
 import { PICKED_STEP } from "./dropped-step";
 import { useEditor } from "./editor-context";
 import { actionsOf, inListOrder } from "./lib/kind";
 import { StepIcon } from "./step-icon";
+import type { NewStep } from "./use-new-steps";
 
 /**
  * All steps, with a field to search them. A node that does several things opens

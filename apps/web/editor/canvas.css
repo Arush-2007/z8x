@@ -235,18 +235,25 @@
 .small-map[data-corner$="left"] {
   left: 22px;
 }
-.small-map .react-flow__minimap {
-  position: static;
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--control);
-  border-radius: 7px;
-  background: var(--canvas);
-}
-.small-map .react-flow__minimap-svg {
+.small-map-drawing {
   display: block;
-  width: 135px;
-  height: 74px;
+  overflow: hidden;
+  border-radius: 7px;
+  outline: 1px solid var(--control);
+  background: var(--canvas);
+  cursor: pointer;
+  touch-action: none;
+}
+.small-map-steps {
+  fill: var(--step-port);
+}
+.small-map-lines {
+  fill: none;
+  stroke: var(--line);
+  opacity: 0.6;
+}
+.small-map-outside {
+  fill: var(--map-mask);
 }
 .small-map button {
   position: absolute;

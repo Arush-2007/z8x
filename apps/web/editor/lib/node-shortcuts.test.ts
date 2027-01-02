@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { StepNode } from "./draft";
+import { lineOf, type StepNode } from "./draft";
 import {
+  copiedLines,
   duplicateSelectedNodes,
   selectAllNodes,
   shouldSuppressShortcut,
@@ -113,4 +114,15 @@ describe("shouldSuppressShortcut", () => {
     expect(shouldSuppressShortcut("DIV", false, false)).toBe(false);
     expect(shouldSuppressShortcut(undefined, false, false)).toBe(false);
   });
+});
+
+it("copies only the lines between two steps that were both copied", () => {
+  const copies = copiedLines(
+    [lineOf("a", "yes", "b"), lineOf("b", null, "c"), lineOf("x", null, "a")],
+    new Map([
+      ["a", "a2"],
+      ["b", "b2"],
+    ]),
+  );
+  expect(copies).toEqual([lineOf("a2", "yes", "b2")]);
 });

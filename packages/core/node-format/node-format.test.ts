@@ -219,6 +219,7 @@ test("a description is plain JSON with everything a panel needs", () => {
       name: "Example",
       description: "Only for tests",
       icon: "circle",
+      iconColour: "blue",
       start: "manual",
       connection: { app: "mail" },
       neverFilled: ["code"],

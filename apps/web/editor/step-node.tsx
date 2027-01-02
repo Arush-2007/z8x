@@ -226,9 +226,9 @@ function WayOut({
 /** What a name is at least on the screen, and what it is at 100%. */
 const SMALLEST = 10 / 13;
 /** With more, hardly a word would fit in a line. */
-const MOST = 1.9;
+const MOST = 1.8;
 /** At 100%. Names that grow become longer than wide, so that they never touch. */
-const WIDEST = 138;
+const WIDEST = 130;
 
 /**
  * The name does not get too small to read when the canvas is made smaller. It is
@@ -242,13 +242,14 @@ function StepText({ name, kind }: { name: string; kind: string }) {
     let last = 1;
     const resize = () => {
       const wanted = SMALLEST / store.getState().transform[2];
-      // In small steps, because the browser has to break the lines again.
       const scale = Math.min(MOST, Math.max(1, Math.ceil(wanted * 20) / 20));
       const style = element.current?.style;
       if (scale === last || !style) return;
       last = scale;
       style.transform = `translateX(-50%) scale(${scale})`;
-      style.maxWidth = scale > 1 ? `${WIDEST / scale}px` : "";
+      // In larger steps, because the browser has to break the lines again.
+      const width = WIDEST / (Math.floor(scale * 8) / 8);
+      style.maxWidth = scale > 1 ? `${width}px` : "";
     };
     resize();
     return store.subscribe(resize);

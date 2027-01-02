@@ -7,7 +7,7 @@ type NotStarted = Exclude<
   "started" | "outdated" | "refused"
 >;
 
-/** What the editor says when “Execute workflow” started nothing. */
+/** What the editor says when “Test workflow” started nothing. */
 export const TEST_RUN_TEXTS: Record<NotStarted, string> = {
   "limit-reached":
     "This workspace has used up its runs of this month, so the workflow was not started.",

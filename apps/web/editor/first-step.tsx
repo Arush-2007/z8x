@@ -2,10 +2,10 @@
 
 import { ChevronRightIcon, ZapIcon } from "lucide-react";
 import type { RefObject } from "react";
-import { useCanvasActions } from "./canvas-actions";
 import { useEditor } from "./editor-context";
 import { inListOrder } from "./lib/kind";
 import { StepIcon } from "./step-icon";
+import { useNewSteps } from "./use-new-steps";
 
 /** In a workflow without steps. It is no step itself, so it is never saved. */
 export function FirstStep({
@@ -14,7 +14,7 @@ export function FirstStep({
   canvas: RefObject<HTMLDivElement | null>;
 }) {
   const { newest } = useEditor();
-  const { addAlone } = useCanvasActions();
+  const { addAlone } = useNewSteps();
   const starts = inListOrder(newest.values()).filter(({ start }) => start);
   return (
     <div className="first-step-place">

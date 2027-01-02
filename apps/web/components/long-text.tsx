@@ -10,9 +10,9 @@ const LongTextDialog = later(() =>
 
 /**
  * Text in one line. If it does not fit, it ends in blue dots, and a click on them
- * opens a popup with all of it. No page cuts text in another way. It takes the
- * font of what is around it, and may stand inside a link, but not in a button: put
- * the button beside it, or into it.
+ * opens a popup with all of it. No page cuts text in another way, except
+ * the steps on the canvas. It takes the font of what is around it, and may stand
+ * inside a link, but not in a button: put the button beside it, or into it.
  */
 export function LongText({
   label,

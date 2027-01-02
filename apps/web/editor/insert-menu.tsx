@@ -2,10 +2,10 @@
 
 import { XIcon } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
-import { useCanvasActions } from "./canvas-actions";
 import type { InsertAt } from "./editor-context";
 import { StepList } from "./step-list";
 import { useEscape } from "./use-escape";
+import { useNewSteps } from "./use-new-steps";
 
 /** Between the “+” and the menu, and between the menu and the edge. */
 const GAP = 10;
@@ -20,7 +20,7 @@ export function InsertMenu({
   canvas: RefObject<HTMLDivElement | null>;
   onClose: () => void;
 }) {
-  const { addAt } = useCanvasActions();
+  const { addAt } = useNewSteps();
   const box = useRef<HTMLElement>(null);
   useEscape(onClose);
 

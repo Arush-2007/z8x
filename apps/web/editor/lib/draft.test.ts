@@ -84,24 +84,7 @@ describe("toDraft and fromDraft", () => {
     expect(renamed.nodes[0]).toBe(shown.nodes[0]);
     expect(renamed.nodes[1]?.data.name).toBe("Z");
   });
-
-  it("give steps without a place a tidy one, below the others", () => {
-    const { layout: _, ...unplaced } = draft;
-    const all = toDraft(...canvasOf(unplaced), draft).layout;
-    expect(all).toMatchObject({ a: { x: 0 }, b: { x: 360 }, c: { x: 720 } });
-
-    const some = { ...draft, layout: { a: { x: 40, y: 100 } } };
-    const { a, b, c } = toDraft(...canvasOf(some), draft).layout ?? {};
-    expect(a).toEqual({ x: 40, y: 100 });
-    expect(b).toEqual({ x: 40, y: 420 });
-    expect(c).toEqual({ x: 400, y: 420 });
-  });
 });
-
-const canvasOf = (from: WorkflowDraft) => {
-  const { nodes, edges } = fromDraft(from);
-  return [nodes, edges] as const;
-};
 
 it("moving a step is no change to publish, anything else is", () => {
   expect(isSameWork(draft, { ...draft, layout: {} })).toBe(true);

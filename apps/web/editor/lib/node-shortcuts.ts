@@ -1,7 +1,6 @@
 import type { Edge } from "@xyflow/react";
 import { nextStepName } from "@z8x/core/references";
-import type { StepNode } from "./draft";
-import { lineOf } from "./place-step";
+import { lineOf, type StepNode } from "./draft";
 
 /** How far a copy lies from its original. */
 const DUPLICATE_OFFSET = 40;

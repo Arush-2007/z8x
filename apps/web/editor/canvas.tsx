@@ -11,28 +11,44 @@ import {
 } from "@xyflow/react";
 import { type RefObject, useEffect } from "react";
 import { later } from "../components/later";
-import { FIT_VIEW, hasOpenDialog } from "./canvas-actions";
+import { toast } from "../components/toast";
+import { FIT_VIEW, hasOpenDialog, loadTidy } from "./canvas-actions";
 import { CanvasBar } from "./canvas-bar";
 import { useCanvasWatcher } from "./canvas-watcher";
 import { useConnectionRule } from "./connection-rule";
-import { DrawnLine } from "./drawn-line";
-import { useDroppedStep } from "./dropped-step";
 import { useEditor } from "./editor-context";
+import { useHoveredStep } from "./hovered-step";
 import { MAX_ZOOM, MIN_ZOOM } from "./lib/canvas-metrics";
 import type { StepNode } from "./lib/draft";
 import { useValue } from "./lib/value";
 import { Notice } from "./notice";
-import { ProblemList } from "./problem-list";
 import { SmallMap } from "./small-map";
-import { StepLine } from "./step-line";
+import { LineToolbar, StepLine } from "./step-line";
 import { StepNodeView } from "./step-node";
-import { StepToolbars, useHoveredStep } from "./step-toolbars";
 import { TestHint } from "./test-button";
 import { useEditorShortcuts } from "./use-editor-shortcuts";
 
 const FirstStep = later(() =>
   import("./first-step").then((loaded) => loaded.FirstStep),
 );
+
+const StepToolbars = later(() =>
+  import("./step-toolbars").then((loaded) => loaded.StepToolbars),
+);
+const ProblemList = later(() =>
+  import("./problem-list").then((loaded) => loaded.ProblemList),
+);
+const DrawnLine = later(() =>
+  import("./drawn-line").then((loaded) => loaded.DrawnLine),
+);
+/** What a person may need as soon as the pointer comes to the canvas. */
+const preloadTools = () => {
+  StepToolbars.preload();
+  LineToolbar.preload();
+  DrawnLine.preload();
+  // Who needs it is told when it fails.
+  loadTidy().catch(() => {});
+};
 
 /** How a workflow is framed when it is opened: never larger than it is. */
 export const OPENING_VIEW = { ...FIT_VIEW, maxZoom: 1 } as const;
@@ -64,26 +80,25 @@ export function Canvas({
 }) {
   useCanvasWatcher();
   useEditorShortcuts();
-  const { tool } = useEditor();
+  const { tool, hoveredStep, session } = useEditor();
+  const isRefused = useValue(session.refusal, (refusal) => refusal !== null);
   const isMoving = useValue(tool) === "move";
-  const drop = useDroppedStep();
   const hover = useHoveredStep();
   const whyNot = useConnectionRule();
   const isValidConnection: IsValidConnection = (line) => whyNot(line) === null;
   const isEmpty = useStore(({ nodes }) => nodes.length === 0);
+  const isHovered = useValue(hoveredStep, (id) => id !== null);
+  const needsToolbars =
+    useStore(({ nodes }) => nodes.some(({ selected }) => selected)) ||
+    isHovered;
   useFarAway(element);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: steps from the list are dropped here
     <div
       ref={element}
       className="canvas-area"
       data-tool={isMoving ? "move" : "select"}
-      onDrop={drop}
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-      }}
+      onPointerEnter={preloadTools}
     >
       <ReactFlow
         {...initial}
@@ -92,6 +107,12 @@ export function Canvas({
         defaultEdgeOptions={defaultEdgeOptions}
         connectionLineComponent={DrawnLine}
         isValidConnection={isValidConnection}
+        // Who drags a line sees the reason beside it.
+        onClickConnectEnd={(_, { isValid, fromNode, toNode }) => {
+          if (isValid || !fromNode || !toNode) return;
+          const reason = whyNot({ source: fromNode.id, target: toNode.id });
+          if (reason) toast.error(reason, { id: "invalid-connection" });
+        }}
         onBeforeDelete={mayDelete}
         deleteKeyCode={deleteKeys}
         multiSelectionKeyCode={severalKeys}
@@ -118,13 +139,11 @@ export function Canvas({
           className="will-change-transform"
           color="var(--dots)"
         />
-        <StepToolbars hover={hover} />
+        {needsToolbars && <StepToolbars hover={hover} />}
         <Panel position="top-center">
           <Notice />
         </Panel>
-        <Panel position="top-right">
-          <ProblemList />
-        </Panel>
+        <Panel position="top-right">{isRefused && <ProblemList />}</Panel>
       </ReactFlow>
       {isEmpty && <FirstStep canvas={element} />}
       <div className="canvas-foot">

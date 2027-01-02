@@ -132,7 +132,7 @@ export function routeOf({
   if (Math.abs(down) < 1) {
     return turnAfter === undefined
       ? join([from, { x: to.x, y: from.y }], from)
-      : join([from, { x, y: from.y }, { x: to.x, y: from.y }]);
+      : join([from, { x, y: from.y }, { x: to.x, y: from.y }], undefined, true);
   }
   const points = [from, { x, y: from.y }, { x, y: to.y }, to];
   return join(points, points[1], isShared);

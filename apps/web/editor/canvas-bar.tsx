@@ -12,6 +12,7 @@ import {
   Undo2Icon,
 } from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
+import { tellNotLoaded } from "../components/later";
 import { FIT_VIEW, useCanvasActions } from "./canvas-actions";
 import { useEditor } from "./editor-context";
 import { useValue } from "./lib/value";
@@ -81,7 +82,10 @@ export function CanvasBar({
         <MaximizeIcon />
       </BarButton>
       <span className="bar-rule not-small" />
-      <BarButton name="Tidy workflow" onClick={() => tidy(canvas.current)}>
+      <BarButton
+        name="Tidy workflow"
+        onClick={() => tidy(canvas.current).catch(tellNotLoaded)}
+      >
         <SparklesIcon />
       </BarButton>
       <button

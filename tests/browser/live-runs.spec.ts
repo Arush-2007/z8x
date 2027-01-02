@@ -421,14 +421,13 @@ test("the list follows a run, and the latest run of a workflow has a stream", as
 /** How the canvas draws each step, by its name. */
 const drawn = (page: Page) => async () =>
   Object.fromEntries(
-    await page
-      .locator(".react-flow__node")
-      .evaluateAll((steps) =>
-        steps.map((step) => [
-          step.querySelector("p")?.textContent,
-          step.querySelector("[data-state]")?.getAttribute("data-state"),
-        ]),
-      ),
+    await page.locator(".react-flow__node").evaluateAll((steps) =>
+      steps.map((step) => [
+        // The canvas shows `_` as a space.
+        step.querySelector("p")?.textContent?.replaceAll(" ", "_"),
+        step.querySelector("[data-state]")?.getAttribute("data-state"),
+      ]),
+    ),
   );
 
 test("the canvas follows a run that starts elsewhere, and then the next one", async ({
@@ -535,7 +534,7 @@ test("a run of an older version shows only the steps that are still there", asyn
   expect(problems).toEqual([]);
 });
 
-test("Execute workflow shows what was done, skipped and what waits", async ({
+test("Test workflow shows what was done, skipped and what waits", async ({
   signedIn,
   database,
 }) => {
@@ -562,7 +561,7 @@ test("Execute workflow shows what was done, skipped and what waits", async ({
     ),
   );
   await page.goto(path);
-  await page.getByRole("button", { name: "Execute workflow" }).click();
+  await page.getByRole("button", { name: "Test workflow" }).click();
   await expect.poll(drawn(page)).toEqual({
     START: "success",
     CHECK: "success",

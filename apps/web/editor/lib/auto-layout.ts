@@ -317,10 +317,8 @@ function layoutComponent(
           (id) => (graph.sizes.get(id) ?? USUAL)[side],
         ),
       );
-    x += Math.max(
-      CLOSEST,
-      most(depth, "right") + NAME_GAP + most(depth + 1, "left"),
-    );
+    const needed = most(depth, "right") + NAME_GAP + most(depth + 1, "left");
+    x += Math.max(CLOSEST, Math.ceil(needed / GRID) * GRID);
   }
   return new Map(
     members

@@ -7,7 +7,7 @@ import { needsRealEvent } from "./lib/real-event";
 
 /** What the server finds in a draft. The editor shows it after every save. */
 export interface EditorCheck extends DraftCheck {
-  /** Why “Execute workflow” cannot try this workflow, or null if it can. */
+  /** Why “Test workflow” cannot try this workflow, or null if it can. */
   needsEvent: { step: string; trigger: string } | null;
 }
 

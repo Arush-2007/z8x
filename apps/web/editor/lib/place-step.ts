@@ -1,6 +1,6 @@
 import type { Edge } from "@xyflow/react";
 import { NODE_LABEL_MAX_WIDTH, NODE_SIZE, STEP_PITCH } from "./canvas-metrics";
-import type { StepNode } from "./draft";
+import { lineOf, type StepNode } from "./draft";
 
 /** Where a new step goes, and which lines lead to it and on from it. */
 
@@ -119,18 +119,6 @@ export function freePlace(
   while (isTaken(free)) free += DOWN;
   return { x, y: free };
 }
-
-/** A line as the canvas gets it from a draft. */
-export const lineOf = (
-  source: string,
-  sourceHandle: string | null,
-  target: string,
-): Edge => ({
-  id: JSON.stringify([source, target, sourceHandle]),
-  source,
-  target,
-  sourceHandle,
-});
 
 /** The step and every step that runs after it. */
 function stepsFrom(id: string, edges: Edge[]): Set<string> {

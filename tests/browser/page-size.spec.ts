@@ -46,7 +46,7 @@ test(`the editor downloads at most ${EDITOR_LIMIT} kB of JavaScript`, async ({
   const { path } = await addWorkflow(database, "large", draft);
   const bytes = await downloadedJavaScript(page, path);
   console.log(`The editor: ${Math.round(bytes / 1000)} kB of JavaScript`);
-  await expect(page.getByText("HTTP_REQUEST_1")).toBeVisible();
+  await expect(page.getByText("HTTP REQUEST 1")).toBeVisible();
   expect(bytes / 1000).toBeLessThanOrEqual(EDITOR_LIMIT);
 });
 
