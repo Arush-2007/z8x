@@ -2,6 +2,15 @@ import type { Json, JsonObject } from "../contracts/json";
 import type { DescribedSchema, ShowWhen } from "../node-format/field";
 import { asText, fieldOf } from "./resolve";
 
+/** A name in a record, such as a column of a sheet. */
+export interface GivenName {
+  name: string;
+  /** What people read. It is another one only if the name is an id. */
+  title: string;
+  /** It was deleted in the app. */
+  isGone: boolean;
+}
+
 /**
  * The names in a record that a step gives, as far as its settings tell them, such
  * as the columns of a sheet.
@@ -13,15 +22,72 @@ export function namesGivenIn(
   { namesFrom, namesWhile }: DescribedSchema,
   input: DescribedSchema,
   settings: JsonObject,
-): string[] {
+): GivenName[] {
   if (namesWhile && isSet(namesWhile, input, settings)) {
     const names = namesWhile.names.flatMap((name) =>
       filledIn(name, input, settings),
     );
-    return [...new Set(names)];
+    return [...new Set(names)].map(asGiven);
   }
   const names = namesFrom ? fieldOf(settings, namesFrom) : null;
-  return Array.isArray(names) ? names.map(String) : [];
+  return Array.isArray(names) ? names.map(asGiven) : [];
+}
+
+function asGiven(entry: Json): GivenName {
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+    const name = String(entry);
+    return { name, title: name, isGone: false };
+  }
+  const { id, title, isGone } = entry;
+  return { name: asText(id), title: asText(title), isGone: isGone === true };
+}
+
+/**
+ * What a step gave, for people to read: in a record whose names are ids, each one
+ * has its title instead, and the list of the titles is left out.
+ */
+export function withTitles(
+  item: JsonObject,
+  { properties = {} }: DescribedSchema,
+): JsonObject {
+  const read = { ...item };
+  for (const [field, { titlesIn }] of Object.entries(properties)) {
+    const record = item[field];
+    if (!titlesIn || !isRecord(record)) continue;
+    const listed = item[titlesIn];
+    const names = Array.isArray(listed) ? listed.map(asGiven) : [];
+    const known = new Set(names.map(({ name }) => name));
+    read[field] = Object.fromEntries([
+      ...names.flatMap(({ name, title }) =>
+        Object.hasOwn(record, name) ? [[title, record[name] ?? null]] : [],
+      ),
+      ...Object.entries(record).filter(([name]) => !known.has(name)),
+    ]);
+    delete read[titlesIn];
+  }
+  return read;
+}
+
+const isRecord = (value: Json | undefined): value is JsonObject =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * What people call the field at a path of what a step gives, such as a question
+ * of a form. Undefined if nothing says it.
+ */
+export function titleOfField(
+  path: string,
+  { input, output }: { input: DescribedSchema; output: DescribedSchema },
+  settings: JsonObject,
+): string | undefined {
+  const { properties = {} } = output;
+  if (Object.hasOwn(properties, path)) return properties[path]?.title;
+  for (const [field, inner] of Object.entries(properties)) {
+    if (!inner.titlesIn || !path.startsWith(`${field}.`)) continue;
+    const name = path.slice(field.length + 1);
+    return namesGivenIn(inner, input, settings).find((one) => one.name === name)
+      ?.title;
+  }
 }
 
 /** Whether a setting has one of these values. `input` describes the settings. */

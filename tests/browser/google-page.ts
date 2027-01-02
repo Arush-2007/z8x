@@ -3,12 +3,14 @@ import type { Page } from "@playwright/test";
 import type { AskedTable, TableAnswer } from "@z8x/core/contracts";
 import { nodes } from "@z8x/nodes";
 import type { LoginChoice } from "../../apps/web/credentials/shown-logins";
+import { FakeForms, type Part } from "../google-forms/fake-forms";
 import { FakeGoogle } from "../google-sheets/fake-google";
 import { connection } from "../google-sheets/setup";
 
 export const FILES = "https://www.googleapis.com/auth/drive.file";
 export const LEADS = "1LeadsLeadsLeadsLeadsLeadsLeadsLeads";
 export const BILLS = "1BillsBillsBillsBillsBillsBillsBills";
+export const TEST_DRIVE = "1DriveDriveDriveDriveDriveDriveDrive";
 /** The settings of a step whose tab, the first one below, was read before. */
 export const chosen = {
   spreadsheetId: LEADS,
@@ -39,6 +41,7 @@ export interface PlayedGoogle {
   /** Who chooses an account in Google's window, or null to close it. */
   person: string | null;
   files: Record<string, { name: string; tabs: PlayedTab[] }>;
+  forms: Record<string, { name: string; parts: Part[] }>;
   /** What the page told Google. */
   asked: {
     logins: { login_hint: string; prompt: string; scope: string }[];
@@ -99,6 +102,17 @@ export async function playGoogle(
         tabs: [{ sheetId: 0, title: "All", names: ["No.", "Amount"] }],
       },
     },
+    forms: {
+      [TEST_DRIVE]: {
+        name: "Test drive",
+        parts: [
+          { title: "About you" },
+          { title: "Name", id: "1a" },
+          { title: "Phone", id: "2b" },
+          { title: "Phone", id: "3c" },
+        ],
+      },
+    },
     asked: { logins: [], pickers: [], tables: [] },
   };
   await page.route("**/api/connections*app=google*", (route) =>
@@ -111,9 +125,11 @@ export async function playGoogle(
       return google.person;
     },
   );
-  await page.exposeFunction("playedPicker", (options: object) => {
+  await page.exposeFunction("playedPicker", (options: { views: string[] }) => {
     google.asked.pickers.push({ ...options });
-    return Object.entries(google.files).map(([id, { name }]) => ({ id, name }));
+    const isForms = options.views.every((view) => view.startsWith("forms "));
+    const shown = isForms ? google.forms : google.files;
+    return Object.entries(shown).map(([id, { name }]) => ({ id, name }));
   });
 
   const play = (address: string, file: string) =>
@@ -151,6 +167,10 @@ export async function playGoogle(
         })),
       );
     }
+    const forms = new FakeForms();
+    for (const [id, { name, parts }] of Object.entries(google.forms)) {
+      forms.put(id, name, ...parts);
+    }
     const { type, version, file, tab, headingRow } = asked;
     const answer = await nodes
       .find(type, version)
@@ -159,7 +179,7 @@ export async function playGoogle(
         tab,
         headingRow,
         connection,
-        tools: { http: sheets },
+        tools: { http: type === "google-form" ? forms : sheets },
       })
       .catch(({ message }: Error) => ({ problem: message }));
     return route.fulfill({ json: answer satisfies TableAnswer | undefined });

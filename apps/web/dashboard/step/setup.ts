@@ -1,6 +1,10 @@
 import type { Json, JsonObject, WorkflowStep } from "@z8x/core/contracts";
-import type { DescribedSchema, Field } from "@z8x/core/node-format";
-import { INPUTS, replaceReferences } from "@z8x/core/references";
+import type {
+  DescribedSchema,
+  Field,
+  NodeDescription,
+} from "@z8x/core/node-format";
+import { INPUTS, replaceReferences, titleOfField } from "@z8x/core/references";
 import {
   cronToPreset,
   WEEKDAYS,
@@ -81,7 +85,7 @@ function readable(
   value: Json,
   schema: DescribedSchema,
   nameOf: NameReference,
-  seen: () => { spreadsheet: string; tab: string },
+  seen: () => { file: string; tab: string },
 ): string {
   const { field } = schema;
   if (value === null || !field) return "";
@@ -95,7 +99,8 @@ function readable(
     case "schedule":
       return scheduleInWords(String(value));
     case "google-sheet":
-      return seen().spreadsheet || text(value);
+    case "google-form":
+      return seen().file || text(value);
     case "sheet-tab":
       return seen().tab || text(value);
     case "name-and-value":
@@ -179,23 +184,32 @@ const asObject = (value: Json): JsonObject =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
 const eachOf = (value: Json): Json[] => (Array.isArray(value) ? value : []);
 
-/** The setting that says what the panel saw, for a spreadsheet or its tab. */
+/** The setting that says what the panel saw, for a form, a spreadsheet or its tab. */
 const seenBeside = (
   setting: string,
   properties: Record<string, DescribedSchema>,
 ): string | undefined =>
-  Object.entries(properties).flatMap(([name, { field }]) =>
-    field?.kind === "google-sheet" && [name, field.tabSetting].includes(setting)
+  Object.entries(properties).flatMap(([name, { field }]) => {
+    const settings =
+      field?.kind === "google-sheet"
+        ? [name, field.tabSetting]
+        : field?.kind === "google-form"
+          ? [name]
+          : [];
+    return field && "seenSetting" in field && settings.includes(setting)
       ? field.seenSetting
-      : [],
-  )[0];
+      : [];
+  })[0];
 
-/** The names in a `SeenTab`. Empty if nobody has looked. */
+/** The names in a `SeenTab` or a `SeenForm`. Empty if nobody has looked. */
 function seenIn(settings: JsonObject, name: string | undefined) {
   const seen = asObject((name && settings[name]) || null);
   const asName = (value: Json | undefined) =>
     typeof value === "string" ? value : "";
-  return { spreadsheet: asName(seen.spreadsheet), tab: asName(seen.tab) };
+  return {
+    file: asName(seen.spreadsheet ?? seen.form),
+    tab: asName(seen.tab),
+  };
 }
 
 export function scheduleInWords(cron: string): string {
@@ -217,7 +231,9 @@ export function scheduleInWords(cron: string): string {
 export const referenceNames =
   (
     steps: WorkflowStep[],
-    outputOf: (step: WorkflowStep) => DescribedSchema | undefined,
+    describe: (
+      step: WorkflowStep,
+    ) => Pick<NodeDescription, "input" | "output"> | undefined,
     inputs: { name: string; label: string }[],
   ): NameReference =>
   (stepId, path) => {
@@ -226,8 +242,8 @@ export const referenceNames =
     }
     const step = steps.find(({ id }) => id === stepId);
     if (!step) return "a deleted step";
-    const [field = "", ...rest] = path.split(".");
-    const title = outputOf(step)?.properties?.[field]?.title;
-    const inside = rest.length > 0 ? rest.join(".") : (title ?? field);
+    const node = describe(step);
+    const title = node && titleOfField(path, node, step.settings);
+    const inside = title || path.split(".").slice(1).join(".") || path;
     return inside ? `${step.name} › ${inside}` : step.name;
   };

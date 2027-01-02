@@ -13,6 +13,7 @@ import { readItems } from "../engine/outputs";
 import { limits } from "../limits";
 import { describeNodes, type SeenTab } from "../node-format";
 import type { NodeList } from "../node-format/node-list";
+import { withTitles } from "../references/given-names";
 import { inOrder } from "../references/step-order";
 import { FieldColumns } from "./fields";
 import { type Cell, type Tab, writeWorkbook } from "./workbook";
@@ -172,7 +173,7 @@ async function* tabsOf(
       has.ways ||= way !== null;
       has.errors ||= error !== null;
       has.notes ||= note !== null;
-      if (item) fields.see(item);
+      if (item) fields.see(withTitles(item, step.output));
     }
     if (!has.items) continue;
 
@@ -193,7 +194,8 @@ async function* tabsOf(
 
     async function* stepRows(): AsyncGenerator<Cell[]> {
       for await (const line of linesOf(step.step.id, source, goOn)) {
-        const { row, item, way, error, note } = line;
+        const { row, way, error, note } = line;
+        const item = line.item && withTitles(line.item, step.output);
         yield [
           ...[row.runName, row.finishedAt, RESULTS[row.status]],
           ...(has.ways ? [way && (step.ways[way] ?? way)] : []),

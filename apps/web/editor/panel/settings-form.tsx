@@ -38,6 +38,7 @@ import {
   settingsOf,
   shownSettings,
 } from "./form";
+import { GoogleFormField } from "./google/form-field";
 import { Help, HelpButton } from "./help";
 import { ListField, RowMatchField } from "./lists";
 import { Messages, problemIn } from "./message";
@@ -81,6 +82,7 @@ const FIELDS = {
   code: CodeField,
   formula: FormulaField,
   "google-sheet": GoogleSheetField,
+  "google-form": GoogleFormField,
   "sheet-tab": SheetTabField,
   "sheet-column": SheetColumnField,
   "sheet-columns": SheetColumnsField,

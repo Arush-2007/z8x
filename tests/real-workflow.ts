@@ -71,6 +71,10 @@ export async function publishReal(
   return { workspaceId, workflowId, workflowVersionId, startNode: "order" };
 }
 
+/** What a step has that a person adds now. */
+const newestOf = (type: string): number =>
+  nodes.all.find((node) => node.type === type)?.version ?? 1;
+
 /** Publishes other steps for it, as `[id, type, settings, name]`. */
 export async function publishAgain(
   database: Database,
@@ -81,7 +85,8 @@ export async function publishAgain(
   const draft = workflowDraft.parse({
     inputs: [],
     steps: steps.map(([id, type, settings = {}, name = `Step_${id}`]) => ({
-      ...{ id, name, type, version: 1, settings, connectionId: "a-login" },
+      ...{ id, name, type, version: newestOf(type), settings },
+      connectionId: "a-login",
     })),
     lines: lines.map(lineOf),
   });

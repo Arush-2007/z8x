@@ -122,7 +122,19 @@ const fullSettings: Record<string, JsonObject> = {
     subject: "New: @<id-1.title>@",
     body: "Hi,\n@<id-1.link>@",
   },
-  "google-form": {},
+  "google-form": {
+    formId: "1FoRmFoRmFoRmFoRmFoRmFoRmFoRmFoRm",
+    seen: {
+      form: "Test drive",
+      questions: [
+        { id: "1a2b", title: "Name" },
+        { id: "3c4d", title: "City", isGone: true },
+      ],
+      connectionId: "login",
+    },
+  },
+  /** Forms with a script, which were connected before. */
+  "google-form@1": {},
   "google-sheets": {
     action: "update",
     ...tab,
@@ -138,12 +150,11 @@ const fullSettings: Record<string, JsonObject> = {
   "manual-trigger": {},
 };
 
-test.each(descriptions.map(({ type }) => type))(
-  "%s: what was saved is found again",
-  (type) => {
-    const settings = fullSettings[type];
+test.each(descriptions.map((node) => [node.type, node.version, node] as const))(
+  "%s, version %d: what was saved is found again",
+  (type, version, { input }) => {
+    const settings = fullSettings[`${type}@${version}`] ?? fullSettings[type];
     if (!settings) throw new Error(`Add settings for ${type}`);
-    const input = inputOf(type);
     const form = open(input, settings);
     // A row also keeps what was saved, which nobody sees.
     const shown = JSON.stringify(form, (key, value) =>
@@ -152,7 +163,9 @@ test.each(descriptions.map(({ type }) => type))(
     expect(shown).not.toMatch(/@<id-/);
     expect(problemsInForm(input, form)).toEqual([]);
     expect(save(input, form)).toEqual(settings);
-    expect(nodes.find(type, 1)?.input.safeParse(settings).success).toBe(true);
+    expect(nodes.find(type, version)?.input.safeParse(settings).success).toBe(
+      true,
+    );
   },
 );
 
