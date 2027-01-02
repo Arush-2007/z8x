@@ -102,12 +102,39 @@ export function addAfter(
   };
 }
 
-/** This place, or the first one below it that covers no other step. */
+/**
+ * This place, or the first one below it that covers no other step. A step on one of
+ * these lines would look as if it belonged to it, so it goes below them too.
+ */
 export function freePlace(
   nodes: StepNode[],
   { x, y }: { x: number; y: number },
+  lines: Edge[] = [],
 ): { x: number; y: number } {
+  const places = new Map(nodes.map((node) => [node.id, node]));
+  const areas = lines.flatMap(({ source, target }) => {
+    const from = places.get(source);
+    const to = places.get(target);
+    if (!from || !to) return [];
+    const ends = [from.position.x + widthOf(from), to.position.x];
+    return {
+      left: Math.min(...ends),
+      right: Math.max(...ends),
+      top: Math.min(from.position.y, to.position.y) + NODE_SIZE / 2,
+      bottom: Math.max(
+        from.position.y + heightOf(from) - NODE_SIZE / 2,
+        to.position.y + NODE_SIZE / 2,
+      ),
+    };
+  });
   const isTaken = (at: number) =>
+    areas.some(
+      ({ left, right, top, bottom }) =>
+        x - NAME_SIDE < right &&
+        x + NODE_SIZE + NAME_SIDE > left &&
+        at < bottom + DOWN &&
+        at + WITH_NAME > top,
+    ) ||
     nodes.some(
       (node) =>
         x - NAME_SIDE < node.position.x + widthOf(node) + NAME_SIDE &&

@@ -102,3 +102,11 @@ it("takes the wanted place when it is free", () => {
     y: 10,
   });
 });
+
+it("keeps off a line that it does not belong to", () => {
+  const nodes = [node("a", 0), node("b", 600, 90)];
+  const place = freePlace(nodes, { x: 300, y: 30 }, [line("a", "b")]);
+  expect(place.x).toBe(300);
+  // The line runs at 126 at its lowest.
+  expect(place.y).toBeGreaterThan(126);
+});
