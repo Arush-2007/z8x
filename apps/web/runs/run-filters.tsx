@@ -6,7 +6,10 @@ import { addressOf, type RunFilter } from "./run-address";
 import { STATUS_NAMES, STATUSES } from "./words";
 import { WorkflowFilter } from "./workflow-filter";
 
-/** The filters are in the address, so a reload keeps them. */
+/**
+ * The filters are in the address, so a reload keeps them. Nothing is loaded ahead
+ * for the links, because each time `KeepFresh` reads the page it would be again.
+ */
 export function RunFilters({
   filter,
   workflows,
@@ -39,6 +42,7 @@ export function RunFilters({
               <Link
                 href={addressOf({ ...filter, status })}
                 aria-current={isActive ? "true" : undefined}
+                prefetch={false}
                 scroll={false}
               >
                 {status ? STATUS_NAMES[status] : "All"}
@@ -52,6 +56,7 @@ export function RunFilters({
           <Link
             href={addressOf({ ...filter, parentRunId: null })}
             aria-label="Show the runs of other splits too"
+            prefetch={false}
             scroll={false}
           >
             The runs of one split

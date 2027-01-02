@@ -55,6 +55,8 @@ test("the files of the logo and the tab icons are there", async ({
     const answer = await request.get(path ?? "");
     expect(answer.headers()["content-type"], `${path}`).toContain("image/");
   }
+  const logo = await request.get(brand.logo.src);
+  expect(logo.headers()["cache-control"]).toBe("public, max-age=86400");
 });
 
 test("the logo shows once, also on a phone", async ({ signedIn }) => {

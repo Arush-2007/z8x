@@ -36,8 +36,18 @@ test("the list has numbers, filters and pages, and the address keeps them", asyn
   });
   await addRun(database, bills, orders(1), { createdAt: minutesAgo(2) });
 
+  const loadedAhead: string[] = [];
+  page.on("request", (request) => {
+    if (/[?&](status|page)=/.test(request.url())) {
+      loadedAhead.push(request.url());
+    }
+  });
   await page.goto("/executions");
   await expect(page.getByText("70%")).toBeVisible();
+  // The page reads itself again after three seconds.
+  await page.waitForResponse(/\/executions\?_rsc=/);
+  await page.waitForLoadState("networkidle");
+  expect(loadedAhead).toEqual([]);
   await expect(page.getByText("7 ok · 3 failed")).toBeVisible();
   const list = page.getByRole("list", { name: "Executions" });
   const runs = list.getByRole("listitem");

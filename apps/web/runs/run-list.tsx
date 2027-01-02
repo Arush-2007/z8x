@@ -108,7 +108,11 @@ export function RunPages({
             className="rounded-full"
           >
             {isPossible ? (
-              <Link href={addressOf(filter, to)} scroll={false}>
+              <Link
+                href={addressOf(filter, to)}
+                prefetch={false}
+                scroll={false}
+              >
                 {name}
               </Link>
             ) : (
