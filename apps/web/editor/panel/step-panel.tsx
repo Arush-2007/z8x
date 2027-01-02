@@ -142,6 +142,10 @@ export function StepPanel({
   const [side, setSide] = useState(() => firstCardWith(problems));
   const isInOptions =
     options.length > 0 && (side === OPTIONS || titleOfCard(side) !== null);
+  /** Where to look for what is wrong. A new one each time something was refused. */
+  const [wrongIn, setWrongIn] = useState(() =>
+    problems.length > 0 ? { card: firstCardWith(problems) } : null,
+  );
   const saveRef = useRef<HTMLDivElement>(null);
   const optionsButton = useRef<HTMLButtonElement>(null);
   /** What opened the card, which gets the focus back. */
@@ -245,27 +249,21 @@ export function StepPanel({
     setProblems(found);
     const card = firstCardWith(found);
     setSide(card);
-    showFirst(card);
+    setWrongIn({ card });
   };
-  /** Opens the pop-up at the first field that is wrong, or else at “Save”. */
-  const showFirst = (card: string | null) =>
-    requestAnimationFrame(() => {
-      const frame = contentRef.current?.closest(".step-frame");
-      const first = frame?.querySelector(
-        `${card === null ? ".step-body" : ".step-side"} [data-problem]`,
-      );
-      // A group of fields may say which of them it is.
-      const field =
-        first?.querySelector("[data-problem]") ?? first ?? saveRef.current;
-      field?.scrollIntoView({ block: "center" });
-      showProblem(field);
-    });
-  // What is wrong already when the panel opens.
-  const shownAtFirst = useRef(() => showFirst(side));
-  const hasProblems = useRef(problems.length > 0);
+  // Once they are on the page, the pop-up opens at the first field that is wrong, or
+  // else at “Save”.
   useEffect(() => {
-    if (hasProblems.current) shownAtFirst.current();
-  }, []);
+    if (wrongIn === null || (wrongIn.card !== null && !host)) return;
+    const first = (
+      wrongIn.card === null ? contentRef.current : host
+    )?.querySelector("[data-problem]");
+    // A group of fields may say which of them it is.
+    const field =
+      first?.querySelector("[data-problem]") ?? first ?? saveRef.current;
+    field?.scrollIntoView({ block: "center" });
+    showProblem(field);
+  }, [wrongIn, host]);
   useEffect(() => {
     if (failure !== null) showProblem(saveRef.current);
   }, [failure]);
